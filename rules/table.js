@@ -23,9 +23,10 @@ const cache = new WeakMap();
 
 /**
  * Item 62: how big the balls are in a game with this ball size, as a share of the normal ball
- * (data/table.json ball.sizes: normal 1, small 0.75, tiny 0.5). A missing or unknown ball size is the normal ball (1).
+ * (data/table.json ball.sizes: normal 1, small 0.75, tiny 0.5, big 1.25, huge 1.5; item 66 added big and huge).
+ * A missing or unknown ball size is the normal ball (1).
  * @param {Object} data  either the GameData ({table, physics}) or data/table.json itself
- * @param {string} [ballSize]  'normal', 'small' or 'tiny' (a game's state.ballSize; missing means normal)
+ * @param {string} [ballSize]  'normal', 'small', 'tiny', 'big' or 'huge' (a game's state.ballSize; missing means normal)
  * @returns {number}
  */
 export function ballScale(data, ballSize) {
@@ -40,9 +41,13 @@ export function ballScale(data, ballSize) {
  * Item 62: with a ball size other than normal, the ball radius and the cushion's nose height (the height where a
  * resting ball meets the cushion) are scaled by ballScale, so a small ball meets the cushion at the same point of the
  * ball as a normal one. The playing area, the pockets, the jaws and the rail stay exactly as they are.
+ * Item 66: with a ball bigger than normal the nose would end up above the rail top (a huge ball's nose is 54 mm, the
+ * rail top 42 mm), so for those sizes the rail top's height is scaled too: the cushion and the rail are the same shape
+ * in balls. For the normal ball and the smaller ones the rail top is untouched. The pockets, the jaws and the playing
+ * area keep their size for every ball size.
  * @param {Object} data  either the GameData ({table, physics}) or data/table.json itself
  * @param {string} size  '7', '8', '9' or '12'
- * @param {string} [ballSize]  'normal' (or missing), 'small' or 'tiny'
+ * @param {string} [ballSize]  'normal' (or missing), 'small', 'tiny', 'big' or 'huge'
  * @returns {TableGeometry}
  */
 export function buildTable(data, size, ballSize) {
@@ -127,7 +132,8 @@ function makeTable(t, size, scale) {
     cushions.push(makePiece(-(halfW - ct), sz * halfL, halfW - ct, sz * halfL, 0, 0, 'nose'));
   }
 
-  // the ball, and the cushion's nose at the same point of the ball for every ball size (item 62)
+  // the ball, and the cushion's nose at the same point of the ball for every ball size (item 62); for a bigger ball the
+  // rail top rises with it (item 66), so the nose stays below the rail top
   const R = t.ball.radius * scale;
   const nose = c.noseHeight * scale;
   const lift = nose - R;
@@ -142,7 +148,7 @@ function makeTable(t, size, scale) {
     // Extra fields (not in types.js) the rules and view may use:
     ballRadius: R,
     noseHeight: nose,
-    railTopHeight: c.railTopHeight,
+    railTopHeight: scale > 1 ? c.railTopHeight * scale : c.railTopHeight,
     floorY: t.floorY,
     noseReach: Math.sqrt(R * R - lift * lift),   // flat distance from a resting ball's centre to the nose line when touching
   };

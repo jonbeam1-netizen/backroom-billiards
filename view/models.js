@@ -107,18 +107,20 @@ function sidesOnly(geo) {
  * One strip of cushion between two pockets: the real profile (undercut face, rounded nose at the rules' nose
  * height, top rising to the rail), ends cut along the pocket jaws, all covered in cloth.
  */
-function cushionGeometry(seg, table, pk, noseAt) {
-  const d = table.cushion.depth, hN0 = table.cushion.noseHeight, hT = table.cushion.railTopHeight;
+function cushionGeometry(seg, table, pk, noseAt, railAt) {
+  const d = table.cushion.depth, hN0 = table.cushion.noseHeight, hT0 = table.cushion.railTopHeight;
   // item 62: with smaller balls the rules' nose sits lower (geom.noseHeight); the rubber below it is squeezed down with
-  // it and the face above it stretched up to the same rail top, so the ball meets the drawn nose where the rules meet it
-  const hN = typeof noseAt === 'number' ? noseAt : hN0;
-  const H = h => (hN === hN0 ? h : h <= hN0 ? h * hN / hN0 : hN + (h - hN0) * (hT - hN) / (hT - hN0));
+  // it and the face above it stretched up to the same rail top, so the ball meets the drawn nose where the rules meet it.
+  // Item 66: with bigger balls the rail top rises with the ball too (geom.railTopHeight), so the whole profile is the
+  // normal one scaled up by the ball size.
+  const hN = typeof noseAt === 'number' ? noseAt : hN0, hT = typeof railAt === 'number' ? railAt : hT0;
+  const H = h => (hN === hN0 && hT === hT0 ? h : h <= hN0 ? h * hN / hN0 : hN + (h - hN0) * (hT - hN) / (hT0 - hN0));
   const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az), tx = (seg.bx - seg.ax) / len, tz = (seg.bz - seg.az) / len;
   const runAt = (x, z) => (Math.abs(z) < len * 0.25 && Math.abs(tz) > 0.5) ? pk.sideJawRun : pk.cornerJawRun;
   const ra = runAt(seg.ax, seg.az), rb = runAt(seg.bx, seg.bz);
   // profile: [distance back from the nose line, height, sharp corner]
   const prof = [[d, 0, 1], [0.014, 0, 1], [0.0055, H(0.02), 0], [0.0016, H(0.031), 0], [0, hN, 0], [0.0012, H(hN0 + 0.0022), 0],
-    [0.0045, H(hN0 + 0.004), 0], [0.012, H(hT - 0.0008), 0], [0.03, H(hT - 0.0002), 0], [d, hT, 1]];
+    [0.0045, H(hN0 + 0.004), 0], [0.012, H(hT0 - 0.0008), 0], [0.03, H(hT0 - 0.0002), 0], [d, hT, 1]];
   const n = prof.length;
   const nx = seg.nx, nz = seg.nz;   // into the playing area
   const A = k => [seg.ax - nx * prof[k][0] - tx * ra * prof[k][0] / d, prof[k][1], seg.az - nz * prof[k][0] - tz * ra * prof[k][0] / d];
@@ -256,7 +258,8 @@ function patchFeltMarks(felt, marks) {
 export function buildTableModel(geom, table, feltColour, opts = {}) {
   const q = opts.quality || QUALITY.high, occ = opts.occlusion;
   const group = new THREE.Group();
-  const d = table.cushion.depth, hT = table.cushion.railTopHeight;
+  // item 66: the rail top follows a ball bigger than normal (geom.railTopHeight; the normal and smaller balls keep the data's)
+  const d = table.cushion.depth, hT = typeof geom.railTopHeight === 'number' ? geom.railTopHeight : table.cushion.railTopHeight;
   const ox = geom.outerHalfW, oz = geom.outerHalfL, hw = geom.halfW, hl = geom.halfL;
   const lip = 0.004;
   const railThick = 0.07;
@@ -321,7 +324,7 @@ export function buildTableModel(geom, table, feltColour, opts = {}) {
   // ---- cushions, and the cloth rolling over the edge of each hole
   {
     const parts = [];
-    for (const seg of geom.cushions) if (seg.kind === 'nose') parts.push(cushionGeometry(seg, table, table.pockets, geom.noseHeight));
+    for (const seg of geom.cushions) if (seg.kind === 'nose') parts.push(cushionGeometry(seg, table, table.pockets, geom.noseHeight, geom.railTopHeight));
     for (const p of geom.pockets) {
       const g = revolve(p.x, p.z, [[p.r + 0.0035, 0], [p.r + 0.0013, -0.0007], [p.r + 0.0002, -0.0026], [p.r - 0.001, -0.0066]], 0, Math.PI * 2, 64, 1);
       parts.push(g.toNonIndexed());

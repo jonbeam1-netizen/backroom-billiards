@@ -12,7 +12,7 @@
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 8;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+export const PROTOCOL = 9;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
                              // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
                              // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack;
                              // 6: up to four players on the 12-foot table (item 42 stage 3): welcome carries the seat, new
@@ -21,6 +21,7 @@ export const PROTOCOL = 8;   // 2: the lobby settings and the createGame opts ca
                              // 7: smaller balls (item 62): the settings carry ballSize; createGame opts carry it when it is not normal
                              // 8: computer players (item 26): a roster seat may be 'cpu'; the host sends act and aim for
                              //    those players (by = their seat), and they never send anything themselves
+                             // 9: bigger balls (item 66): the settings' ballSize may also be 'big' or 'huge'
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;
@@ -59,7 +60,7 @@ export function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
  * @property {boolean} noHitFoul                  the cue ball touching no ball is a foul (default: not a foul)
  * @property {boolean} nudge                      the nudge joke (W A S D while the balls roll) works in this match (default: off)
  * @property {boolean} ballsBack                  balls shot off the table go back on the foot spot, still a foul (default: on; item 46)
- * @property {'normal'|'small'|'tiny'} ballSize   the size of the balls, just for fun (default: normal; item 62)
+ * @property {'normal'|'small'|'tiny'|'big'|'huge'} ballSize   the size of the balls, just for fun (default: normal; item 62; big and huge item 66)
  */
 export const SETTING_CHOICES = {
   aimHelp: ['short', 'full', 'none'],
@@ -69,7 +70,7 @@ export const SETTING_CHOICES = {
   noHitFoul: [false, true],
   nudge: [false, true],
   ballsBack: [true, false],
-  ballSize: ['normal', 'small', 'tiny'],
+  ballSize: ['normal', 'small', 'tiny', 'big', 'huge'],
 };
 /** @returns {MatchSettings} */
 export function defaultSettings() { return { aimHelp: 'short', foulRule: 'anywhere', size: '9', allowTop: true, noHitFoul: false, nudge: false, ballsBack: true, ballSize: 'normal' }; }

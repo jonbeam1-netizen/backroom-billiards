@@ -59,7 +59,7 @@ let liveTable = null;
  * Item 62: the practice table's ball size, chosen on the settings screen while the practice table is open. Kept while
  * this page is open (the next practice table starts with it), not saved.
  */
-const BALL_CHOICES = ['normal', 'small', 'tiny'];
+const BALL_CHOICES = ['normal', 'small', 'tiny', 'big', 'huge'];   // item 66: big and huge
 let practiceBalls = 'normal';
 /** Item 65: the practice table's size, chosen the same way (kept while this page is open, not saved). '' : the default. */
 const TABLE_CHOICES = ['7', '8', '9', '12'];

@@ -29,7 +29,7 @@ export function aimSpeedToSlider(v) {
  * @property {string} miniSize     the small view from above while the balls roll (item 45)
  * @property {boolean} lookFromAddress   quality or felt was set by the address for this run
  * @property {boolean} [practiceOpen]   item 62: the practice table is open (its part of the panel shows)
- * @property {string} [practiceBalls]   item 62: the practice table's ball size: 'normal', 'small' or 'tiny'
+ * @property {string} [practiceBalls]   item 62: the practice table's ball size: 'normal', 'small', 'tiny', 'big' or 'huge' (item 66)
  * @property {string} [practiceTable]   item 65: the practice table's size: '7', '8', '9' or '12'
  * @property {string} [solids]          item 52: 'classic' or 'spots'
  * @property {string} [stripes]         item 52: 'classic' or 'checker'

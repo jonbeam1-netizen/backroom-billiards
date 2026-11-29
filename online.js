@@ -21,7 +21,7 @@ export const LABEL = {
   noHitFoul: v => 'Cue ball hits nothing: ' + (v ? 'foul' : 'no foul'),
   nudge: v => 'Nudge (W A S D): ' + (v ? 'on' : 'off'),
   ballsBack: v => 'Balls shot off the table: ' + (v ? 'go back on' : 'stay off'),
-  ballSize: v => 'Balls: ' + v,   // item 62: normal, small or tiny
+  ballSize: v => 'Balls: ' + v,   // item 62: normal, small or tiny; item 66: big or huge
 };
 const FAILED = {
   unreachable: () => 'Could not reach the join-code service. Check your internet connection and try again.',

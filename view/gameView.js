@@ -163,8 +163,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const R = geom.ballRadius || data.table.ball.radius, cam = controls.camera, T = data.table;
   const ballShare = R / data.table.ball.radius;
   const hw = geom.halfW, hl = geom.halfL, ox = geom.outerHalfW, oz = geom.outerHalfL;
-  // hN: the normal cushion's nose, for lifting the cue over the rail (a lower nose is never higher, so it stays safe)
-  const depth = T.cushion.depth, hN = T.cushion.noseHeight, hT = T.cushion.railTopHeight;
+  // hN: the normal cushion's nose, for lifting the cue over the rail (a lower nose is never higher, so it stays safe);
+  // item 66: a bigger ball's nose and rail top are higher (geom), and then those are used
+  const depth = T.cushion.depth, hN = Math.max(T.cushion.noseHeight, geom.noseHeight || 0), hT = Math.max(T.cushion.railTopHeight, geom.railTopHeight || 0);
   const cueLen = controls.cue.length;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   // the pale track a hard shot leaves is as wide as the ball's footprint, so it narrows with a smaller ball
@@ -624,6 +625,27 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       topCam.updateMatrixWorld();
       const pockets = pocketsOnTable().map((e, i) => ({ kind: geom.pockets[i].kind, ...screenBox(e[0], e[1], e[2], e[3], 0, e[4], w, h) }));
       return { pockets, outer: screenBox(-ox, ox, -oz, oz, 0, hT, w, h), felt: screenBox(-hw, hw, -hl, hl, 0, 0, w, h), wide: w >= h };
+    },
+    /**
+     * Item 67, read only (for the checks): the pockets' boxes as the camera in use shows them in the last picture, in
+     * pixels from the canvas's top left. A pocket partly behind the camera, or wholly off the screen, is left out.
+     * @returns {{kind:string, x0:number, y0:number, x1:number, y1:number}[]}
+     */
+    pocketsOnScreen() {
+      const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, out = [];
+      camera.updateMatrixWorld();
+      pocketsOnTable().forEach((e, i) => {
+        let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity, behind = false;
+        for (const x of [e[0], e[1]]) for (const z of [e[2], e[3]]) for (const y of [0, e[4]]) {
+          pv.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+          if (pv.z > -camera.near) { behind = true; continue; }
+          pv.applyMatrix4(camera.projectionMatrix);
+          const sx = (pv.x + 1) / 2 * w, sy = (1 - pv.y) / 2 * h;
+          a = Math.min(a, sx); b = Math.min(b, sy); c = Math.max(c, sx); d = Math.max(d, sy);
+        }
+        if (!behind && c > 0 && a < w && d > 0 && b < h) out.push({ kind: geom.pockets[i].kind, x0: a, y0: b, x1: c, y1: d });
+      });
+      return out;
     },
 
     /** @param {FrameInfo} f */

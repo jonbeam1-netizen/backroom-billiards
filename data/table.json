@@ -17,8 +17,8 @@
   "ball": {
     "radius": 0.028575,
     "mass": 0.17,
-    "_aboutSizes": "Item 62, a match setting (and a practice choice) just for fun: the balls of a game can be smaller, as a share of the normal radius. They feel the same: same speeds off the cue, same slowing down (rules/physics.js getConst says which numbers follow the size). The table, its pockets and its jaws stay the same; the cushion's nose height follows the ball size so a small ball meets the cushion at the same point of the ball (rules/table.js buildTable).",
-    "sizes": { "normal": 1, "small": 0.75, "tiny": 0.5 }
+    "_aboutSizes": "Item 62, a match setting (and a practice choice) just for fun: the balls of a game can be smaller, as a share of the normal radius. They feel the same: same speeds off the cue, same slowing down (rules/physics.js getConst says which numbers follow the size). The table, its pockets and its jaws stay the same; the cushion's nose height follows the ball size so a small ball meets the cushion at the same point of the ball (rules/table.js buildTable). Item 66, bigger balls (big 1.25, huge 1.5): the nose would rise above the rail top, so for a ball bigger than normal the rail top rises with the ball too (the whole cushion and rail are the same shape in balls). The pockets, the jaws and the playing area still keep their size: a huge ball (86 mm) still fits every pocket mouth, tightly.",
+    "sizes": { "normal": 1, "small": 0.75, "tiny": 0.5, "big": 1.25, "huge": 1.5 }
   },
   "cushion": {
     "_about": "noseHeight: height of the cushion's contact edge above the felt. railTopHeight: height of the flat top of the rail. depth: from the cushion nose back to the wood. railWidth: width of the wooden rail behind the cushion; beyond its outer edge there is nothing and a ball falls to the floor.",
