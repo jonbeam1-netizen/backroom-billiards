@@ -2,7 +2,7 @@
 // going through dropped connections and a closed host game. The table itself (practice.js, mode 'online')
 // plays the match; net/net.js is the connection; net/protocol.js lists every message.
 import { createNet } from './net/net.js';
-import { make, cleanCode, isCode, cleanSettings, defaultSettings, SETTING_CHOICES } from './net/protocol.js';
+import { make, cleanCode, isCode, cleanSettings, keptMatchSettings, defaultSettings, SETTING_CHOICES } from './net/protocol.js';
 import { bindPageButton, bindTextField } from './input/input.js';
 
 const LABEL = {
@@ -12,6 +12,7 @@ const LABEL = {
   allowTop: v => 'View from above: ' + (v ? 'allowed' : 'off'),
   noHitFoul: v => 'Cue ball hits nothing: ' + (v ? 'foul' : 'no foul'),
   nudge: v => 'Nudge (W A S D): ' + (v ? 'on' : 'off'),
+  ballsBack: v => 'Balls shot off the table: ' + (v ? 'go back on' : 'stay off'),
 };
 const FAILED = {
   unreachable: () => 'Could not reach the join-code service. Check your internet connection and try again.',
@@ -60,7 +61,7 @@ export function createOnline(o) {
   });
   bindPageButton(ui.leaveBtn, () => { leave(); o.showTitle(); });
   bindPageButton(ui.startBtn, () => startMatch());
-  const settingButtons = { aimHelp: ui.setAim, foulRule: ui.setFoul, size: ui.setSize, allowTop: ui.setTop, noHitFoul: ui.setNoHit, nudge: ui.setNudge };
+  const settingButtons = { aimHelp: ui.setAim, foulRule: ui.setFoul, size: ui.setSize, allowTop: ui.setTop, noHitFoul: ui.setNoHit, nudge: ui.setNudge, ballsBack: ui.setBack };
   for (const name of Object.keys(settingButtons)) bindPageButton(settingButtons[name], () => cycleSetting(name));
 
   /** The title shows the normal buttons (and Resume when a match is kept). Called by main.js each time the title shows. */
@@ -111,7 +112,7 @@ export function createOnline(o) {
   async function resumeSaved() {
     const saved = o.savedMatch();
     if (!saved) { showTitlePanel(); return; }
-    role = 'host'; settings = cleanSettings(saved.settings); leftOnPurpose = false; linkWas = false;
+    role = 'host'; settings = keptMatchSettings(saved.settings); leftOnPurpose = false; linkWas = false;
     st = { code: saved.code, phase: 'opening', link: false, reason: '' };
     try { await getNet(); } catch (e) { failed('unreachable'); return; }
     net.host(saved.code);
@@ -183,7 +184,7 @@ export function createOnline(o) {
   }
   function startMatch() {
     if (role !== 'host' || !st || !st.link || table || opening) return;
-    const opts = { size: settings.size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: settings.foulRule, noHitFoul: settings.noHitFoul, nudge: settings.nudge === true };
+    const opts = { size: settings.size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: settings.foulRule, noHitFoul: settings.noHitFoul, nudge: settings.nudge === true, ballsBack: settings.ballsBack === true };
     net.send(make.start(1, opts, settings));
     openTable({ game: 1, opts, resume: null });
   }

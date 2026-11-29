@@ -2,7 +2,7 @@
 // step() advances the game by exactly one tick (1/60 s) and returns what happened.
 
 import { buildTable } from './table.js';
-import { createGame } from './setup.js';
+import { createGame, spotBalls } from './setup.js';
 import { getConst, simulateTick, allAtRest, strike } from './physics.js';
 import { canPlaceCue, firstContact } from './contact.js';
 import { hashState, cloneState } from './hash.js';
@@ -10,6 +10,7 @@ import { previewShot } from './preview.js';
 import { applyMatchAction, recordShot, judgeShot, shooterTarget, ballsLeft } from './match.js';
 import { applyNudge, applyNudgeSetting, canNudge } from './nudge.js';
 
+export { spotBalls };
 export { buildTable, createGame, canPlaceCue, firstContact, previewShot, hashState, cloneState, shooterTarget, ballsLeft, canNudge };
 
 /** @typedef {import('./types.js').GameState} GameState */
@@ -62,6 +63,12 @@ export function step(state, data, actions) {
     simulateTick(state, geo, k, events);
     if (allAtRest(state)) {
       events.push({ type: 'settled' });
+      // practice with balls shot off the table going back on (item 46): every numbered ball that left goes back
+      if (/** @type {any} */ (state).ballsBack === true) {
+        const off = [];
+        for (let i = 1; i < state.balls.length; i++) if (state.balls[i].where === 'off') off.push(i);
+        if (off.length) spotBalls(state, geo, k, off, data.table.spots.spotStep || 0.0005);
+      }
       const cue = state.balls[0];
       state.phase = cue.where === 'table' ? 'aim' : 'place';
     }
@@ -80,6 +87,7 @@ function applyAction(state, data, geo, k, a, events) {
   const cue = state.balls[0];
   if (a.type === 'nudge') applyNudge(state, data, /** @type {any} */ (a), events);
   else if (a.type === 'nudgeSetting') applyNudgeSetting(state, /** @type {any} */ (a));
+
   else if (a.type === 'shoot' && state.phase === 'aim' && cue.where === 'table') {
     strike(cue, a, geo, k, events);
     state.phase = 'rolling';
@@ -99,7 +107,7 @@ function applyAction(state, data, geo, k, a, events) {
  * nudge, or two players' nudges) are applied together in that one tick, in the recorded order.
  * The record's actions must be in tick order.
  * @param {{table:Object, physics:Object}} data
- * @param {{opts:{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:string, noHitFoul?:boolean, nudge?:boolean, breaker?:number}, shots:{tick:number, action:Action}[]}} record
+ * @param {{opts:{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:string, noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number}, shots:{tick:number, action:Action}[]}} record
  * @returns {{hash:string, state:GameState}}
  */
 export function runReplay(data, record) {

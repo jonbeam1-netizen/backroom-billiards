@@ -33,8 +33,10 @@ export function makeBall(id, x, y, z) {
  * seeded generator, drawn after the rack) has the cue ball in hand behind the line.
  * The nudge (item 41): opts.nudge exactly true gives the state its `nudge` record (both modes); otherwise the
  * state has none and the nudge is off.
+ * Balls shot off the table go back on (item 46): opts.ballsBack exactly true gives the state `ballsBack: true` (both
+ * modes); otherwise the state has no such field and balls that leave the table stay off, as before item 46.
  * @param {{table:Object, physics:Object}} data
- * @param {{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, breaker?:number}} opts
+ * @param {{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number}} opts
  * @returns {GameState}
  */
 export function createGame(data, opts) {
@@ -51,7 +53,44 @@ export function createGame(data, opts) {
   state.balls = makeRack(state, geo, k);
   if (o.mode === 'match') setUpMatch(state, o);
   if (o.nudge === true) /** @type {any} */ (state).nudge = newNudge();
+  if (o.ballsBack === true) /** @type {any} */ (state).ballsBack = true;
   return state;
+}
+
+/**
+ * Item 46: puts the numbered balls that left the table back on, in number order: each on the foot spot, or the nearest
+ * free place behind it (toward the rack end's cushion, -Z), tried every `step` metres; if that whole line is taken, the
+ * nearest free place in front of the spot. A place is free when no ball on the table is closer than two radii.
+ * @param {GameState} state
+ * @param {import('./types.js').TableGeometry} geo
+ * @param {import('./physics.js').PhysicsConst} k
+ * @param {number[]} ids   the balls to put back (the cue ball is never among them)
+ * @param {number} step
+ */
+export function spotBalls(state, geo, k, ids, step) {
+  const R = k.R, x = geo.rackX, z0 = geo.rackZ, d2 = 4 * R * R;
+  const sorted = ids.slice().sort((a, b) => a - b);
+  for (let n = 0; n < sorted.length; n++) {
+    const b = state.balls[sorted[n]];
+    if (!b || b.id === 0 || b.where === 'table') continue;
+    /** @param {number} z */
+    const free = z => {
+      for (let i = 0; i < state.balls.length; i++) {
+        const o = state.balls[i];
+        if (o === b || o.where !== 'table') continue;
+        const dx = o.x - x, dz = o.z - z;
+        if (dx * dx + dz * dz < d2) return false;
+      }
+      return true;
+    };
+    let z = z0, found = false;
+    for (let i = 0; !found && z0 - i * step >= -geo.halfL + R; i++) if (free(z0 - i * step)) { z = z0 - i * step; found = true; }
+    for (let i = 1; !found && z0 + i * step <= geo.halfL - R; i++) if (free(z0 + i * step)) { z = z0 + i * step; found = true; }
+    b.where = 'table'; b.pocket = -1;
+    b.x = x; b.y = R; b.z = z;
+    b.vx = 0; b.vy = 0; b.vz = 0; b.wx = 0; b.wy = 0; b.wz = 0;
+    b.moving = false;
+  }
 }
 
 /**

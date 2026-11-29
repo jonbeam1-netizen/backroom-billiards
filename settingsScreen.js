@@ -26,6 +26,7 @@ export function aimSpeedToSlider(v) {
  * @property {boolean} fineAim
  * @property {string} quality       in use now (the address may have set it for this run)
  * @property {string} felt
+ * @property {string} miniSize     the small view from above while the balls roll (item 45)
  * @property {boolean} lookFromAddress   quality or felt was set by the address for this run
  */
 
@@ -48,6 +49,7 @@ export function createSettingsScreen(o) {
   bindPageButton(ui.fineBtn, () => { o.set('fineAim', !o.get().fineAim); draw(); });
   for (const b of ui.qualityChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('quality', b.dataset.v); draw(); });
   for (const b of ui.feltChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('felt', b.dataset.v); draw(); });
+  for (const b of ui.miniChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('miniSize', b.dataset.v); draw(); });
   bindPageButton(ui.doneBtn, () => close());
   bindPageKey('Escape', () => { if (!open) return false; close(); });
 
@@ -66,6 +68,7 @@ export function createSettingsScreen(o) {
     ui.fineBtn.setAttribute('aria-pressed', String(s.fineAim));
     for (const b of ui.qualityChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.quality));
     for (const b of ui.feltChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.felt));
+    for (const b of ui.miniChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.miniSize));
     ui.lookNote.hidden = !s.lookFromAddress;
   }
   function show() {
@@ -94,6 +97,7 @@ export function createSettingsScreen(o) {
       soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), fineAim: ui.fineBtn.textContent,
       quality: [...ui.qualityChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       felt: [...ui.feltChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
+      miniSize: [...ui.miniChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       lookNote: !ui.lookNote.hidden,
     }),
   };

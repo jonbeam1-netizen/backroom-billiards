@@ -28,7 +28,7 @@
   /* ---- the HUD over the table: small and out of the way */
   #hud { position: fixed; inset: 0; pointer-events: none; }
   .hudrow { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .hudrow button { pointer-events: auto; min-width: 0; font-size: clamp(13px, 1.6vw, 15px); padding: 6px 14px; }
+  .hudrow button { pointer-events: auto; min-width: 0; font-size: clamp(12px, 1.4vw, 13px); padding: 4px 12px; }
   /* the power gauge: a dark slot in a brass frame */
   #power { position: absolute; left: 50%; bottom: 50px; transform: translateX(-50%); width: min(56vw, 340px); height: 12px; padding: 3px;
     border-radius: 9px; box-sizing: content-box;
@@ -87,10 +87,10 @@
   button::before, button::after { content: ''; position: absolute; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%;
     background: radial-gradient(circle at 35% 35%, #fff3c4, #b08a35 55%, #5c4310); box-shadow: 0 0 0 1px rgba(80,55,10,.35); }
   button::before { left: 9px; } button::after { right: 9px; }
-  .hudrow button { padding: 6px 22px; }
+  .hudrow button { padding: 4px 19px; }
   .hudrow button::before { left: 7px; } .hudrow button::after { right: 7px; }
   /* a small window: slimmer plates, so the whole row (with Settings) stays on one line clear of the corner pockets */
-  @media (max-width: 820px) { .hudrow { gap: 6px; } .hudrow button { padding: 6px 15px; } .hudrow button::before { left: 5px; } .hudrow button::after { right: 5px; } }
+  @media (max-width: 820px) { .hudrow { gap: 6px; } .hudrow button { padding: 4px 14px; } .hudrow button::before { left: 5px; } .hudrow button::after { right: 5px; } }
   button:hover:not(:disabled) { filter: brightness(1.07); }
   button:focus-visible { outline: 2px solid #f6e7b0; outline-offset: 2px; }
   button:active:not(:disabled) { transform: translateY(2px);
@@ -105,6 +105,14 @@
     border: 1px solid rgba(201,162,74,.45); background: rgba(8,24,14,.72); color: var(--ink-soft); font-size: clamp(13px, 1.6vw, 15px);
     box-shadow: 0 2px 8px rgba(0,0,0,.55); }
   #matchBar .who b { display: block; color: var(--ink); letter-spacing: .04em; }
+  /* item 44: small numbered pictures of the player's balls already sunk, on the name line (the bar must not grow taller) */
+  #matchBar .sunk { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: -2px; height: 13px; }
+  #matchBar .sunk:empty { display: none; }
+  #matchBar .sunk i { position: relative; width: 13px; height: 13px; border-radius: 50%; font: normal 700 8px/1 Arial, Helvetica, sans-serif; color: #111;
+    box-shadow: inset -1px -2px 3px rgba(0,0,0,.45), 0 1px 1px rgba(0,0,0,.6); }
+  #matchBar .sunk i::before { content: attr(data-n); position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+    background: #f6f0e0; display: flex; align-items: center; justify-content: center; letter-spacing: -.5px; }
+  #matchBar .sunk i.two::before { width: 9px; margin-left: -4.5px; font-size: 7px; }
   #matchBar .who.turn { border-color: var(--brass-light); color: var(--ink); box-shadow: 0 0 0 1px var(--brass), 0 2px 10px rgba(0,0,0,.6); background: rgba(20,60,34,.86); }
   #matchMsg { position: absolute; left: 0; right: 0; top: 112px; text-align: center; font-size: clamp(13px, 1.7vw, 15px);
     color: var(--ink); text-shadow: 0 1px 3px #000, 0 0 8px #000; padding: 0 10px; }
@@ -161,6 +169,8 @@
   .choice button { flex: 1 1 0; padding: 6px 12px; }
   /* five felt colors: two rows (three and two), each plate wide enough for its dot and its name */
   #feltChoice button { flex: 1 1 28%; white-space: nowrap; padding: 6px 16px; }
+  /* the small view from above (item 45): four plates, two by two, so each name clears the screws */
+  #miniChoice button { flex: 1 1 40%; white-space: nowrap; }
   .sw { display: inline-block; width: 13px; height: 13px; margin: 0 7px -2px 0; border-radius: 50%; border: 1px solid rgba(40,25,5,.7);
     box-shadow: inset 0 1px 2px rgba(255,255,255,.25), 0 1px 1px rgba(255,240,200,.4); }
   .sw.green { background: #17643c; } .sw.blue { background: #1a4f86; } .sw.red { background: #6e1822; } .sw.purple { background: #38227a; } .sw.black { background: #14161b; }
@@ -194,8 +204,8 @@
     <input id="elevSlider" type="range" min="4" max="60" step="1" value="4" aria-label="Raise the cue">
   </div>
   <div id="matchBar" hidden>
-    <div class="who" id="who0"><b>Player 1</b><span id="grp0"></span></div>
-    <div class="who" id="who1"><b>Player 2</b><span id="grp1"></span></div>
+    <div class="who" id="who0"><b><span class="nm">Player 1</span><span class="sunk" id="sunk0"></span></b><span id="grp0"></span></div>
+    <div class="who" id="who1"><b><span class="nm">Player 2</span><span class="sunk" id="sunk1"></span></b><span id="grp1"></span></div>
   </div>
   <div id="matchMsg" hidden></div>
   <div id="overPanel" class="panel" hidden>
@@ -250,6 +260,7 @@
       <button id="setNoHit" type="button">Cue ball hits nothing</button>
       <button id="setTop" type="button">View from above</button>
       <button id="setNudge" type="button">Nudge (W A S D)</button>
+      <button id="setBack" type="button">Balls shot off the table</button>
     </div>
     <p id="lobbyNote"></p>
     <p id="lobbyStatus"></p>
@@ -280,6 +291,10 @@
       <div class="setName">Felt color</div>
       <div class="setCtl choice" id="feltChoice">
         <button type="button" data-v="green"><i class="sw green"></i>Green</button><button type="button" data-v="blue"><i class="sw blue"></i>Blue</button><button type="button" data-v="red"><i class="sw red"></i>Red</button><button type="button" data-v="purple"><i class="sw purple"></i>Purple</button><button type="button" data-v="black"><i class="sw black"></i>Black</button>
+      </div>
+      <div class="setName">Small view from above</div>
+      <div class="setCtl choice" id="miniChoice">
+        <button type="button" data-v="small">Small</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="large">Large</button><button type="button" data-v="off">Off</button>
       </div>
       <p class="setNote" id="lookNote" hidden>The address set the picture quality or felt color for this run.</p>
     </div>

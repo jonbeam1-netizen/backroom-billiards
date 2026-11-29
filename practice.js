@@ -24,6 +24,7 @@ import { buildTable, createGame, step, firstContact, previewShot, canPlaceCue, h
 import { createGameView } from './view/gameView.js';
 import { playEvents } from './audio/audio.js';
 import { make } from './net/protocol.js';
+import { BALL_RGB } from './view/textures.js';
 
 const TICK = 1 / 60;
 const AIM_HELP = ['short', 'full', 'none'];
@@ -57,8 +58,9 @@ const AIM_HELP = ['short', 'full', 'none'];
  * @param {'anywhere'|'behindLine'} [o.foulRule]   match only: where the cue ball may go after a foul
  * @param {boolean} [o.noHitFoul]                   local match only: the cue ball hitting nothing is a foul (online: the lobby setting)
  * @param {boolean} [o.nudge]                       local match only: the T nudge is on (online: the lobby setting; practice: its button)
+ * @param {boolean} [o.ballsBack]                   local match only: false keeps balls shot off the table off (item 46; online: the lobby setting)
  * @param {OnlineLink} [o.online]                   online only
- * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red'}} [o.look]   this player's picture settings (never sent)
+ * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', miniSize?:string}} [o.look]   this player's picture settings (never sent)
  * @param {Object} [o.tracks]                       data/tracks.json: the tracks hard shots leave on the felt (drawing only)
  */
 export function startPractice(o) {
@@ -86,7 +88,7 @@ export function startPractice(o) {
   const testSpeed = Math.max(1, Math.min(20, Number(testQ.get('speed')) || 1));
   const geom = buildTable(data, size);
   const picture = o.look || {};
-  const view = createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null });
+  const view = createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize });
   input.setTable(true);
   const prev = new Float32Array(48);
   const phys = data.physics;
@@ -106,6 +108,14 @@ export function startPractice(o) {
   let lastEvents = [];
   let eventCount = 0;
   let debugPull = -1;          // test only: a pull to show instead of the mouse's
+  let testHidden = false;      // test only: the table acts as if its tab were hidden (item 49)
+  let soundCalls = 0;          // test only: how many ticks handed their events to the sound
+  // item 49: the tab was hidden (the table does not move then), and it came back with the other player's actions waiting
+  let wasHidden = false, catchUp = false;
+  const onVisibility = () => { if (document.hidden) wasHidden = true; };
+  document.addEventListener('visibilitychange', onVisibility);
+  let skipping = false;        // item 49: the waiting shots are being worked through at once: no sounds, no drops, no jolts
+  const testLook = { yaw: 0, down: 0 };   // test only: a look-around turn and tilt added on the next frame (as the mouse would)
 
   function savePrev() {
     for (let i = 0; i < 16; i++) { const b = state.balls[i]; prev[i * 3] = b.x; prev[i * 3 + 1] = b.y; prev[i * 3 + 2] = b.z; }
@@ -125,11 +135,14 @@ export function startPractice(o) {
     const opts = { size, seed: (Date.now() % 4294967296) >>> 0, mode: isMatch ? 'match' : 'practice' };
     if (isMatch) { opts.foulRule = o.foulRule || 'anywhere'; opts.noHitFoul = o.noHitFoul === true; if (breaker === 0 || breaker === 1) opts.breaker = breaker; }
     if (isMatch ? o.nudge === true : practiceNudge) opts.nudge = true;   // practice: a new rack keeps the button's choice
+    // item 46: balls shot off the table go back on. Practice has no button for it (the row would not fit on one line at
+    // 800 px wide), so practice always uses the default, on; the local match: on unless ?offtable=stay
+    if (isMatch ? o.ballsBack !== false : true) opts.ballsBack = true;
     newGame(opts);
   }
   function showButtons() {
     hud.aimHelpBtn.textContent = 'Aim help: ' + AIM_HELP[aimHelp];
-    hud.viewBtn.textContent = view.getMode() === 'top' ? 'View: from above (V)' : 'View: behind the ball (V)';
+    hud.viewBtn.textContent = view.getMode() === 'top' ? 'View: above (V)' : 'View: behind (V)';
     showNudgeBtn();
   }
   // ---- the nudge (item 41, W A S D while the balls roll): on in this game when the state has its nudge record
@@ -137,7 +150,7 @@ export function startPractice(o) {
   const nudgeOn = () => !!(state && state.nudge);
   function showNudgeBtn() {
     if (!hud.nudgeBtn) return;
-    const text = 'Nudge (W A S D): ' + (nudgeOn() ? 'on' : 'off');
+    const text = 'Nudge: ' + (nudgeOn() ? 'on' : 'off');
     if (hud.nudgeBtn.textContent !== text) hud.nudgeBtn.textContent = text;
   }
   const nudgeStats = { pressed: 0, asked: 0, rollbacks: 0, waited: 0, heals: 0 };
@@ -224,6 +237,13 @@ export function startPractice(o) {
   const pvKey = new Float64Array(5 + 16 * 4), pvNew = new Float64Array(5 + 16 * 4);
   let pvState = null, pvPhase = '', pvLast = null;
   const pvStats = { runs: 0, totalMs: 0, maxMs: 0, lastMs: 0 };
+  // a plain shot (item 47): the tip on the centre and the cue not raised. The full aim help then keeps the old straight
+  // lines at every power (no look-ahead), so they never move while power is added
+  const plainCfg = (controls.aimHelp && controls.aimHelp.plain) || { tipTolerance: 0.02, elevToleranceDeg: 0.5 };
+  /** True for a plain shot: the tip on the centre of the cue ball and the cue at its lowest angle. */
+  function plainShot(offX, offY, deg) {
+    return Math.hypot(offX, offY) <= plainCfg.tipTolerance && deg <= minElev + plainCfg.elevToleranceDeg;
+  }
   /**
    * The look-ahead for these cue values, or null when there is no power on the cue yet (then the full aim help
    * draws the plain straight lines, as before item 40).
@@ -271,8 +291,8 @@ export function startPractice(o) {
    */
   function onEvents(events, shot) {
     if (!events.length) return;
-    view.onEvents(events, shot || null);
-    playEvents(events);   // the sounds follow the hits
+    view.onEvents(events, shot || null, skipping);
+    if (!skipping) { playEvents(events); soundCalls++; }   // the sounds follow the hits (none for a skipped part, item 49)
     lastEvents = events; eventCount += events.length;
     let foul = '';
     for (const e of events) {
@@ -301,7 +321,10 @@ export function startPractice(o) {
     if (!running) return;
     requestAnimationFrame(frame);
     let dt = Math.min(0.1, last ? (ms - last) / 1000 : TICK); last = ms;
-    if (document.hidden) return;
+    if (document.hidden || testHidden) { wasHidden = true; return; }
+    // item 49: back from a hidden tab with the other player's actions waiting: Space skips them until they are played
+    if (wasHidden) { wasHidden = false; if (online && skipNeeded()) catchUp = true; }
+    if (catchUp && (!online || (!skipNeeded() && state.phase !== 'rolling'))) catchUp = false;
     if (testFreeze > 0) { testClock += dt; if (testClock >= testFreeze) dt = 0; }   // test only: stop the clock at a moment
     const simDt = dt * testSpeed;
 
@@ -310,8 +333,11 @@ export function startPractice(o) {
     input.setMode(!free ? 'watch' : state.phase === 'aim' ? (fromAbove ? 'point' : 'aim') : state.phase === 'place' ? 'place' : 'off');
     // while the balls roll, behind the ball, the mouse looks around (both players online); it never touches the aim
     input.setLook(state.phase === 'rolling' && !fromAbove && !testQ.get('cam'));
+    const canSkip = !!online && catchUp;
+    input.setSkip(canSkip);
     const inp = input.poll(dt);
     for (const name of inp.pressed) {
+      if (name === 'skip') { if (canSkip) skipWaiting(); continue; }
       if (name === 'rematch' && isMatch && state.phase === 'over') { if (online) pressRematch(); else rack(state.winner); continue; }
       if (name === 'switchView' && !ghost && allowTop && !(online && state.phase === 'place')) { view.setMode(view.getMode() === 'top' ? 'aim' : 'top'); showButtons(); }
       else if (name === 'aimHelp' && !online) { aimHelp = (aimHelp + 1) % AIM_HELP.length; showButtons(); }
@@ -374,8 +400,12 @@ export function startPractice(o) {
     } else if (online && free) sendAim(pull);
     const aiming = state.phase === 'aim';
     const contact = aiming && AIM_HELP[aimHelp] !== 'none' ? firstContact(state, data, dirX, dirZ) : null;
-    // full aim help only: the real paths, from the same cue values that are drawn (online, the shooter's shown cue)
-    const preview = aiming && AIM_HELP[aimHelp] === 'full' && state.balls[0].where === 'table' ? shotPreview(shownYaw, pull, shownDeg, offX, offY) : null;
+    // full aim help only: the real paths, from the same cue values that are drawn (online, the shooter's shown cue).
+    // A plain shot keeps the straight lines (item 47). Online, while the other player shoots, whether their shot is plain
+    // is read from the newest cue values they sent (the drawn ones glide toward those and are never exactly on the centre).
+    const sent = online && state.turn !== me && sync.aimIn && sync.aimIn.seq === sync.applied ? sync.aimIn : null;
+    const plain = sent ? plainShot(sent.offX, sent.offY, sent.elevDeg) : plainShot(offX, offY, shownDeg);
+    const preview = aiming && AIM_HELP[aimHelp] === 'full' && state.balls[0].where === 'table' && !plain ? shotPreview(shownYaw, pull, shownDeg, offX, offY) : null;
     if (!preview) pvLast = null;
 
     if (isMatch) showMatch();
@@ -384,12 +414,12 @@ export function startPractice(o) {
     hud.spinBox.style.visibility = mine ? 'visible' : 'hidden';
     showSpin();
     hud.powerFill.style.width = (pull * 100).toFixed(1) + '%';
-    const peekHint = fromAbove ? '' : ' · Space (hold): peek';
+    const peekHint = fromAbove || canSkip ? '' : ' · Space (hold): peek';   // while shots wait, Space skips (no hint, item 49)
     const waiting = online && !free ? watchHint() : '';
     showNudgeBtn();
     const nudgeHint = nudgeOn() && state.phase === 'rolling' ? 'W A S D: nudge the table' : '';
     const hintText = state.phase === 'rolling' && inp.looking
-      ? (inp.lookCaptured ? 'Mouse: look around' : 'Mouse left or right of the middle: look around') + peekHint
+      ? (inp.lookCaptured ? 'Mouse: look around' : 'Mouse left, right or below the middle: look around') + peekHint
       : online && !free ? waiting + (waiting && state.phase === 'aim' ? peekHint : '')
       : state.phase === 'place'
         ? 'Cue ball in hand' + (state.placeBehindLine ? ' behind the line' : '') + ': move it with the mouse, click to put it down'
@@ -404,7 +434,8 @@ export function startPractice(o) {
 
     view.render({ state, prev, alpha: acc / TICK, dt, dirX, dirZ, elevSin: e.sin, elevCos: e.cos, offX, offY,
       pull, aimHelp: AIM_HELP[aimHelp], contact, preview, ghost: state.phase === 'place' ? shownGhost : null,
-      peek: inp.peek, lookDelta: inp.lookDelta });
+      peek: inp.peek, lookDelta: inp.lookDelta + testLook.yaw, lookDown: inp.lookDown + testLook.down });
+    testLook.yaw = 0; testLook.down = 0;
   }
 
   /** The match part of the screen: whose turn, which balls, the small text line, the end. */
@@ -413,6 +444,7 @@ export function startPractice(o) {
       const g = state.groups[p], left = rules.ballsLeft ? rules.ballsLeft(state, p) : 7;
       hud.who[p].classList.toggle('turn', state.phase !== 'over' && state.turn === p);
       hud.grp[p].textContent = g === 'open' ? 'open table' : left > 0 ? (g === 'solid' ? 'solids' : 'stripes') + ' · ' + left + ' left' : 'on the 8';
+      showSunk(p, g);
     }
     const over = state.phase === 'over';
     const netLine = online ? online.statusText() : '';
@@ -433,6 +465,31 @@ export function startPractice(o) {
       hud.rematchBtn.disabled = sync.rematch[me] || !online.up();
     }
   }
+  /**
+   * Item 44: by a player's name, small numbered pictures of the balls of their kind that are down (sunk, or off the
+   * table and not back on); nothing while the table is open. Drawn in the game's own ball colours.
+   * @param {number} p @param {string} g  that player's group
+   */
+  const sunkShown = ['', ''];
+  function showSunk(p, g) {
+    const el = hud.sunk && hud.sunk[p];
+    if (!el) return;
+    const ids = [];
+    if (g === 'solid' || g === 'stripe') for (const b of state.balls) if (b.id > 0 && b.id !== 8 && (g === 'solid') === (b.id < 8) && b.where !== 'table') ids.push(b.id);
+    const key = ids.join(',');
+    if (key === sunkShown[p]) return;
+    sunkShown[p] = key;
+    el.textContent = '';
+    for (const id of ids) {
+      const c = BALL_RGB[id > 8 ? id - 8 : id], col = 'rgb(' + c.join(',') + ')';
+      const i = document.createElement('i');
+      i.dataset.n = String(id);
+      if (id >= 10) i.className = 'two';
+      i.style.background = id > 8 ? 'linear-gradient(180deg, #f6f0e0 0 24%, ' + col + ' 24% 76%, #f6f0e0 76%)' : 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), ' + col;
+      i.title = String(id);
+      el.appendChild(i);
+    }
+  }
   /** The bottom line for the player who waits. */
   function watchHint() {
     if (online.statusText()) return '';
@@ -442,7 +499,7 @@ export function startPractice(o) {
     if (state.phase === 'rolling') return '';
     return state.phase === 'place' ? 'Your friend has the cue ball in hand' : 'Your friend is aiming' + (allowTop ? ' · V: view from above' : '');
   }
-  const labels = hud.who.map(w => w.querySelector('b'));
+  const labels = hud.who.map(w => w.querySelector('.nm') || w.querySelector('b'));
   const oldLabels = labels.map(b => (b ? b.textContent : ''));
   if (online) labels.forEach((b, i) => { if (b) b.textContent = NAMES[i]; });
   hud.matchBar.hidden = !isMatch; hud.matchMsg.hidden = !isMatch; hud.rackBtn.hidden = isMatch;
@@ -453,10 +510,12 @@ export function startPractice(o) {
 
   function stop() {
     if (!running) return;
+    document.removeEventListener('visibilitychange', onVisibility);
     hud.matchBar.hidden = true; hud.matchMsg.hidden = true; hud.overPanel.hidden = true; hud.rackBtn.hidden = false;
     hud.aimHelpBtn.hidden = false; hud.viewBtn.hidden = false; hud.overWait.hidden = true; hud.rematchBtn.disabled = false;
     if (hud.nudgeBtn) hud.nudgeBtn.hidden = true;
     labels.forEach((b, i) => { if (b) b.textContent = oldLabels[i]; });
+    if (hud.sunk) hud.sunk.forEach(el => { if (el) el.textContent = ''; });
     running = false;
     input.setMode('off'); input.setTable(false); input.release();
     view.dispose();
@@ -510,22 +569,60 @@ export function startPractice(o) {
   function onlineTicks(dt) {
     acc += dt;
     while (acc >= TICK) {
-      if (state.phase === 'rolling') rollingTick();
-      else if (sync.queue.length) {
-        const q = sync.queue.shift();
-        sync.applied = q.seq;
-        // an action is only used on its player's turn; both PCs check this on the same state, so they agree
-        if (state.turn === q.by && state.phase !== 'over') {
-          if (q.by !== me) showRemoteAction(q);
-          // friend: keep the state at the strike, to play the roll again if a nudge comes in late
-          if (me === 1 && q.action && q.action.type === 'shoot') sync.rollBase = { seq: q.seq, state: cloneState(state), acts: [{ tick: state.tick, action: q.action }] };
-          tick([q.action]);
-        } else { restPoint(); continue; }
-      } else { acc = 0; savePrev(); break; }
-      acc -= TICK;
-      if (state.phase !== 'rolling') restPoint();
+      const r = onlinePass();
+      if (r === 0) { acc = 0; savePrev(); break; }
+      if (r === 1) acc -= TICK;
     }
     if (state.phase !== 'rolling') restPoint();
+  }
+  /**
+   * One step of online play: a tick of the roll, or the next waiting action. The frame loop and the skip (item 49)
+   * both go through here, so a skipped shot is worked out exactly as a watched one.
+   * @returns {0|1|2} 0 nothing to do, 1 a tick was made, 2 a waiting action was dropped (not its player's turn; no tick)
+   */
+  function onlinePass() {
+    if (state.phase === 'rolling') rollingTick();
+    else if (sync.queue.length) {
+      const q = sync.queue.shift();
+      sync.applied = q.seq;
+      // an action is only used on its player's turn; both PCs check this on the same state, so they agree
+      if (state.turn === q.by && state.phase !== 'over') {
+        if (q.by !== me) showRemoteAction(q);
+        // friend: keep the state at the strike, to play the roll again if a nudge comes in late
+        if (me === 1 && q.action && q.action.type === 'shoot') sync.rollBase = { seq: q.seq, state: cloneState(state), acts: [{ tick: state.tick, action: q.action }] };
+        tick([q.action]);
+      } else { restPoint(); return 2; }
+    } else return 0;
+    if (state.phase !== 'rolling') restPoint();
+    return 1;
+  }
+  /** Item 49: the other player's actions wait to be played on this PC (it was hidden while they played). */
+  function skipNeeded() {
+    for (const q of sync.queue) if (q.by !== me) return true;
+    return false;
+  }
+  const skipStats = { presses: 0, ticks: 0, actions: 0, lastTicks: 0 };
+  /**
+   * Item 49: Space while the other player's shots wait. Everything waiting (and the roll in play) is worked through the
+   * rules at once, through the same steps as when watching (so the fingerprints still match the other PC and the host's
+   * nudges still land on their ticks), with no sounds, no drops and no jolts. It stops once none of their actions wait
+   * and the table is at rest.
+   */
+  function skipWaiting() {
+    skipStats.presses++;
+    const a0 = sync.applied;
+    let n = 0;
+    skipping = true;
+    try {
+      for (let guard = 0; guard < 60 * 600 * 50; guard++) {
+        if (!skipNeeded() && state.phase !== 'rolling') break;
+        const r = onlinePass();
+        if (r === 0) break;
+        if (r === 1) n++;
+      }
+    } finally { skipping = false; }
+    skipStats.ticks += n; skipStats.lastTicks = n; skipStats.actions += sync.applied - a0;
+    acc = 0; savePrev(); view.snapCamera();   // no glide from where the camera was, no ball drawn between two places
   }
   /**
    * One tick of a roll, online. Host: with the nudges pressed for this roll (its own and the friend's), and the
@@ -606,7 +703,7 @@ export function startPractice(o) {
     const a = q.action;
     if (a.type === 'shoot') {
       const cb = state.balls[0];
-      view.strike(cb.x, cb.y, cb.z, { dirX: a.dirX, dirZ: a.dirZ, elevSin: a.elevSin, elevCos: a.elevCos, offX: a.offX, offY: a.offY, pull: q.pull });
+      if (!skipping) view.strike(cb.x, cb.y, cb.z, { dirX: a.dirX, dirZ: a.dirZ, elevSin: a.elevSin, elevCos: a.elevCos, offX: a.offX, offY: a.offY, pull: q.pull });
       yaw = Math.atan2(a.dirX, -a.dirZ); sync.shown.yaw = yaw;
     } else if (a.type === 'place') endPlacing();
   }
@@ -701,6 +798,7 @@ export function startPractice(o) {
     if (me !== 0 || !sync.rematch[0] || !sync.rematch[1] || state.phase !== 'over') return;
     const opts = { size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: online.settings.foulRule, noHitFoul: online.settings.noHitFoul === true, breaker: state.winner };
     if (online.settings.nudge === true) opts.nudge = true;
+    if (online.settings.ballsBack === true) opts.ballsBack = true;
     const game = sync.game + 1;
     online.send(make.start(game, opts, online.settings));
     startOnlineGame(game, opts);
@@ -821,6 +919,10 @@ export function startPractice(o) {
       times.sort((p, q) => p - q);
       return { n: times.length, minMs: times[0], medianMs: times[times.length >> 1], maxMs: times[times.length - 1] };
     },
+    /** Test only: stop the clock this many seconds from now (the picture keeps drawing); 0 lets it run again. */
+    freeze(sec) { testFreeze = sec > 0 ? testClock + sec : 0; },
+    /** Test only: turn (right) and tilt (down) the view by these degrees on the next frame, as the mouse would while the balls roll. */
+    look(yawDeg, downDeg) { testLook.yaw += (yawDeg || 0) * Math.PI / 180; testLook.down += (downDeg || 0) * Math.PI / 180; },
     /** Test only: show this pull (0 to 1) instead of the mouse's; -1 gives the mouse back. */
     setPull(p) { debugPull = p; },
     /** Test only: true keeps the small view from above away while the balls roll (to measure what it costs). */
@@ -871,6 +973,10 @@ export function startPractice(o) {
     corrupt() { const b = state.balls.find(x => x.id > 0 && x.where === 'table'); if (b) b.x += 1e-7; return !!b; },
     /** Online: press Rematch. */
     rematch() { if (state.phase === 'over') pressRematch(); return sync.rematch.slice(); },
+    /** Test only (item 49): the table acts as if its tab were hidden (true) or shown again (false). */
+    hide(on) { testHidden = !!on; if (on) wasHidden = true; },
+    /** Item 49: whether Space would skip now, and what the skips did so far (presses, ticks worked through, actions applied). */
+    skipInfo: () => ({ available: !!online && catchUp, waitingTheirs: skipNeeded(), waiting: sync.queue.length, ...skipStats, soundCalls, drops: view.info().drops, nudges: view.info().nudges }),
     /** Lines on screen now. */
     lines: () => ({ top: hud.matchMsg.textContent, bottom: hud.hint.textContent, over: hud.overPanel.hidden ? '' : hud.overText.textContent + ' / ' + hud.overWhy.textContent + ' / ' + hud.overWait.textContent }),
   };
@@ -878,5 +984,7 @@ export function startPractice(o) {
   return { stop, onMessage, snapshot: () => (online ? snapshot(true) : null), running: () => running,
     /** The settings screen: picture quality and felt colour, at once. This player's own view only. */
     setQuality(name) { if (running) view.setQuality(name); },
-    setFelt(name) { if (running) view.setFelt(name); } };
+    setFelt(name) { if (running) view.setFelt(name); },
+    /** Item 45: the small view from above's size (this player's own). */
+    setMiniSize(name) { if (running) view.setMiniSize(name); } };
 }

@@ -9,8 +9,9 @@
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 4;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
-                             // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge
+export const PROTOCOL = 5;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+                             // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
+                             // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;
@@ -48,6 +49,7 @@ export function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
  * @property {boolean} allowTop                   the view from above may be used (placing the cue ball always uses it)
  * @property {boolean} noHitFoul                  the cue ball touching no ball is a foul (default: not a foul)
  * @property {boolean} nudge                      the nudge joke (W A S D while the balls roll) works in this match (default: off)
+ * @property {boolean} ballsBack                  balls shot off the table go back on the foot spot, still a foul (default: on; item 46)
  */
 export const SETTING_CHOICES = {
   aimHelp: ['short', 'full', 'none'],
@@ -56,9 +58,10 @@ export const SETTING_CHOICES = {
   allowTop: [true, false],
   noHitFoul: [false, true],
   nudge: [false, true],
+  ballsBack: [true, false],
 };
 /** @returns {MatchSettings} */
-export function defaultSettings() { return { aimHelp: 'short', foulRule: 'anywhere', size: '9', allowTop: true, noHitFoul: false, nudge: false }; }
+export function defaultSettings() { return { aimHelp: 'short', foulRule: 'anywhere', size: '9', allowTop: true, noHitFoul: false, nudge: false, ballsBack: true }; }
 /**
  * Settings from a message or a save, with anything odd replaced by the default.
  * @param {any} s
@@ -73,7 +76,18 @@ export function cleanSettings(s) {
     allowTop: typeof o.allowTop === 'boolean' ? o.allowTop : d.allowTop,
     noHitFoul: typeof o.noHitFoul === 'boolean' ? o.noHitFoul : d.noHitFoul,   // missing in a match kept from before: the default
     nudge: typeof o.nudge === 'boolean' ? o.nudge : d.nudge,                   // missing in a match kept from before: off
+    ballsBack: typeof o.ballsBack === 'boolean' ? o.ballsBack : d.ballsBack,
   };
+}
+/**
+ * The settings of a match the host kept (saved), cleaned. A match kept from before item 46 has no ballsBack: it was
+ * played with balls staying off the table, so it carries on that way (off), not with today's default.
+ * @param {any} s
+ * @returns {MatchSettings}
+ */
+export function keptMatchSettings(s) {
+  const o = s && typeof s === 'object' ? s : {};
+  return cleanSettings(typeof o.ballsBack === 'boolean' ? o : { ...o, ballsBack: false });
 }
 
 // ---------------------------------------------------------------- the messages

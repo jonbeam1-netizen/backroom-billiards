@@ -35,6 +35,8 @@
  * @property {Ball[]} balls     always 16, index equals id
  * @property {number} shots     shots taken so far
  * @property {NudgeState} [nudge]  only while the nudge is switched on (item 41); missing means off
+ * @property {true} [ballsBack]   item 46: balls shot off the table go back on (foot spot); only present when on, so a state
+ *                                without it (the setting off, or from before item 46) hashes and plays exactly as before
  */
 
 /**

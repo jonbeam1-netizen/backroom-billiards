@@ -23,6 +23,8 @@ const KEY = 'backroomBilliards.v' + SAVE_VERSION;
 /** The choices the settings screen offers (anything else in the save falls back to the default). */
 export const QUALITY_CHOICES = ['low', 'medium', 'high'];
 export const FELT_CHOICES = ['green', 'blue', 'red', 'purple', 'black'];
+/** Item 45: the size of the small view from above while the balls roll (this player only, never sent). */
+export const MINI_CHOICES = ['small', 'medium', 'large', 'off'];
 export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
 
 /**
@@ -33,12 +35,13 @@ export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
  * @property {boolean} fineAim   fine aim always on (without holding Shift)
  * @property {'low'|'medium'|'high'} quality   picture quality
  * @property {'green'|'blue'|'red'} felt       felt colour (this player only, never sent)
+ * @property {'small'|'medium'|'large'|'off'} miniSize   the small view from above while the balls roll (item 45; this player only)
  * @property {SavedMatch|null} online
  */
 
 /** @returns {Settings} */
 export function defaultSettings() {
-  return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, quality: 'high', felt: 'green', online: null };
+  return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, quality: 'high', felt: 'green', miniSize: 'medium', online: null };
 }
 
 /** @param {any} m @returns {boolean} */
@@ -63,6 +66,7 @@ export function loadSettings() {
       if (typeof raw.fineAim === 'boolean') s.fineAim = raw.fineAim;
       if (QUALITY_CHOICES.includes(raw.quality)) s.quality = raw.quality;
       if (FELT_CHOICES.includes(raw.felt)) s.felt = raw.felt;
+      if (MINI_CHOICES.includes(raw.miniSize)) s.miniSize = raw.miniSize;
       if (looksLikeMatch(raw.online)) {
         s.online = raw.online;
         if (!Array.isArray(s.online.queue)) s.online.queue = [];

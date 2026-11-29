@@ -26,6 +26,7 @@ const TOUCH_EPS = 1e-7;
  * @property {number} maxMove @property {number} maxSubsteps @property {number} maxPasses
  * @property {number} restSpeed @property {number} restSpin @property {number} potDepth
  * @property {number} rackGap @property {number} rackJitter
+ * @property {number} spotSpin  upright spin slow-down (rad/s per second) for a ball spinning on the spot
  */
 
 /**
@@ -48,6 +49,10 @@ export function getConst(data) {
     maxMove: p.sim.maxMovePerSubstep, maxSubsteps: p.sim.maxSubsteps, maxPasses: p.sim.maxSolverPasses,
     restSpeed: p.sim.restSpeed, restSpin: p.sim.restSpin, potDepth: p.sim.potDepth,
     rackGap: p.rack.gap, rackJitter: p.rack.jitter,
+    // the largest upright spin a cue can give (full power, tip as far to the side as allowed), run down
+    // to nothing in spotSpinStopTime seconds: rad/s per second for a ball spinning on the spot
+    // (spin = speed x tip offset x R x m / I, with I = 0.4 m R x R)
+    spotSpin: p.shot.maxShotSpeed * p.shot.maxTipOffset / (0.4 * R) / p.cloth.spotSpinStopTime,
   };
 }
 
@@ -221,7 +226,7 @@ function roll(b, k, t) {
 
 /**
  * Movement on a surface for time h: sliding friction until it rolls, then rolling resistance;
- * spin about the upright axis dies on its own.
+ * spin about the upright axis dies on its own, much faster once the ball only spins on the spot.
  * @param {Ball} b @param {PhysicsConst} k @param {number} h
  */
 function surfaceMotion(b, k, h) {
@@ -242,7 +247,15 @@ function surfaceMotion(b, k, h) {
     if (tSlip <= h) { b.wx = b.vz / R; b.wz = -b.vx / R; }
   }
   if (left > 0) roll(b, k, left);
-  const dwy = 2.5 * k.muSp * k.g / R * h;
+  // Spin about the upright axis dies at a steady rate. Once the ball has stopped travelling (slow and not
+  // slipping, as in the rest check) and only spins on the spot, it dies at the much faster spotSpin rate
+  // (HANDOFF item 50), so even the largest spin runs out within about spotSpinStopTime seconds.
+  // Never slower than the travelling rate (a very long spotSpinStopTime gives the old behaviour exactly).
+  const rs2 = k.restSpeed * k.restSpeed;
+  const sx = b.vx + R * b.wz, sz = b.vz - R * b.wx;
+  const onSpot = b.vx * b.vx + b.vz * b.vz <= rs2 && sx * sx + sz * sz <= rs2;
+  const travelRate = 2.5 * k.muSp * k.g / R;
+  const dwy = (onSpot ? Math.max(k.spotSpin, travelRate) : travelRate) * h;
   if (Math.abs(b.wy) <= dwy) b.wy = 0; else b.wy -= b.wy > 0 ? dwy : -dwy;
 }
 

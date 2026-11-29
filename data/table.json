@@ -32,7 +32,9 @@
   "spots": {
     "_about": "as a share of the table length from the centre. The line (head string) is at +lineZ * length; behind the line means Z greater than that. The front ball of the rack sits at -rackZ * length.",
     "lineZ": 0.25,
-    "rackZ": 0.25
+    "rackZ": 0.25,
+    "_aboutBack": "Item 46, balls shot off the table go back on: such a ball is put on the foot spot (where the front ball of the rack sits), or if a ball is in the way, at the nearest free place behind it toward the rack end's cushion, tried every spotStep metres (in front of the spot only if the whole line behind it is taken).",
+    "spotStep": 0.0005
   },
   "floorY": -0.8
 }

@@ -24,11 +24,14 @@
 //   the table take nothing.
 // - Peek (item 34): while the spacebar is held at the table, the frame says `peek` (the view lifts the camera a
 //   little). At the table the spacebar never reaches the page: it cannot click a button that has focus or scroll.
+//   Skip (item 49): while the table has said setSkip(true) (online, the other player's shots wait to be played), a
+//   press of the spacebar gives `skip` in `pressed` instead of the peek.
 // - Look around (item 33): while setLook(true) (the balls roll and the view is behind the ball), moving the mouse
 //   gives `lookDelta`, a turn of the view only; it never changes the aim, the power or the shot. In a normal browser
 //   the mouse is captured for it (a click on the table captures it again if the browser asked for one); where the
 //   browser refuses, the free cursor works like the aiming stick, but only after it has been moved, so the view
-//   never turns by itself.
+//   never turns by itself. Moving the mouse toward you (down the screen) tilts the view down a little (item 43); the
+//   free cursor below the middle does the same, as a stick.
 // - Nudge (item 41): W A S D set the hit point while aiming ('aim' or 'point' mode), as before. In any other mode
 //   (the balls roll: 'off', or 'watch' online) a fresh press gives `nudge:up`, `nudge:down`, `nudge:left` or
 //   `nudge:right` in `pressed` (the way the key points on the screen), never while typing or while a panel is open,
@@ -112,6 +115,7 @@ export function bindTextField(el, o) {
  * @property {string[]} pressed    names of buttons pressed this frame (bindButton, and keys with a name)
  * @property {boolean} peek        the spacebar is held at the table (lift the camera a little)
  * @property {number} lookDelta    while looking around: turn the view by this much, radians (positive = right); never the aim
+ * @property {number} lookDown     while looking around: tilt the view down by this much, radians (negative tilts back up; item 43)
  * @property {boolean} looking     looking around is on (setLook)
  * @property {boolean} lookCaptured  and the mouse is captured for it (else the free cursor works as a stick)
  */
@@ -155,9 +159,12 @@ export function createInput(target, controls) {
   // peek and look around
   let tableOn = false;         // the table is open (setTable): the spacebar belongs to the game
   let peek = false;            // the spacebar is held
+  let skipOn = false;          // item 49: the table says the other player's shots are waiting: the spacebar skips them (setSkip)
   let look = false;            // looking around while the balls roll (setLook)
   let lookPx = 0;              // captured mouse: sideways movement since the last poll, pixels
+  let lookPy = 0;              // and toward the player (down the screen), pixels: tilts the view down (item 43)
   let lookCurX = -1;           // free cursor: where it is over the table, or -1
+  let lookCurY = -1;
   let lookFromX = -1, lookFromY = -1, lookArmed = false;   // free cursor: it turns only after moving armPixels
   let lookRefused = false;     // the browser would not capture the mouse for looking, this roll
   /** What the last capture request was for: a refusal while looking must not switch the aiming to the free cursor. */
@@ -185,7 +192,7 @@ export function createInput(target, controls) {
   function setLook(on) {
     on = !!on && !paused && tableOn;
     if (on === look) return;
-    look = on; lookPx = 0; lookCurX = -1; lookFromX = -1; lookFromY = -1; lookArmed = false; lookRefused = false;
+    look = on; lookPx = 0; lookPy = 0; lookCurX = -1; lookCurY = -1; lookFromX = -1; lookFromY = -1; lookArmed = false; lookRefused = false;
     if (on) captureLook();
     else if (captured() && lockFor === 'look') uncapture();
   }
@@ -217,7 +224,7 @@ export function createInput(target, controls) {
     if (captured()) free = false;
     else if (mode === 'aim' && !free) wanted = false;   // the mouse was freed with Esc: aiming is off
   });
-  target.addEventListener('mouseleave', () => { pointerX = -1; pointerY = -1; lookCurX = -1; });
+  target.addEventListener('mouseleave', () => { pointerX = -1; pointerY = -1; lookCurX = -1; lookCurY = -1; });
 
   target.addEventListener('mousedown', e => {
     // looking around: a left click on the table captures the mouse again (the browser wants a click for that)
@@ -251,13 +258,13 @@ export function createInput(target, controls) {
     if (look) {
       // looking around: the captured mouse turns the view by its movement; the free cursor works as a stick
       // once it has been moved a little (see poll)
-      if (captured()) lookPx += e.movementX || 0;
+      if (captured()) { lookPx += e.movementX || 0; lookPy += e.movementY || 0; }
       else if (e.target === target) {
         const r = target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         if (lookFromX < 0) { lookFromX = x; lookFromY = y; }
         else if (!lookArmed && Math.hypot(x - lookFromX, y - lookFromY) >= lookCfg.armPixels) lookArmed = true;
-        lookCurX = x;
-      } else lookCurX = -1;
+        lookCurX = x; lookCurY = y;
+      } else { lookCurX = -1; lookCurY = -1; }
     }
     if (mode === 'off' || mode === 'watch') return;
     const dx = e.movementX || 0, dy = e.movementY || 0;
@@ -274,7 +281,12 @@ export function createInput(target, controls) {
   window.addEventListener('keydown', e => {
     if (typing(e)) return;
     // the spacebar at the table is the peek, and nothing else: it must not click a page button or scroll the page
-    if (e.key === ' ' && tableOn && !paused) { e.preventDefault(); peek = true; return; }
+    if (e.key === ' ' && tableOn && !paused) {
+      e.preventDefault();
+      // item 49: while the other player's shots wait to be played, a fresh press skips them all; at every other time it is the peek
+      if (skipOn) { if (!e.repeat) pressed.push('skip'); return; }
+      peek = true; return;
+    }
     if (e.key === 'Shift') fine = true;
     else if (e.key === 'ArrowLeft') left = true;
     else if (e.key === 'ArrowRight') right = true;
@@ -348,6 +360,12 @@ export function createInput(target, controls) {
      * @param {boolean} on
      */
     setLook(on) { setLook(on); },
+    /**
+     * Item 49: online, the other player's shots are waiting to be played (after this tab was hidden). While on, the
+     * spacebar gives the action `skip` (in `pressed`, once per press) instead of the peek.
+     * @param {boolean} on
+     */
+    setSkip(on) { skipOn = !!on; if (skipOn) peek = false; },
     /** Aim sensitivity: a multiplier on every turning rate (captured mouse, free-cursor stick, arrow keys). @param {number} k */
     setAimSpeed(k) { aimSpeed = Number.isFinite(k) && k > 0 ? k : 1; },
     /** Fine aim kept on without holding Shift. @param {boolean} on */
@@ -423,23 +441,29 @@ export function createInput(target, controls) {
         }
       }
       // looking around: a turn of the view only (aim sensitivity applies, fine aim does not)
-      let lookDelta = 0;
+      let lookDelta = 0, lookDown = 0;
       if (look) {
         lookDelta += lookPx * lookCfg.radPerPixel * aimSpeed;
+        lookDown += lookPy * lookCfg.radPerPixel * aimSpeed;   // item 43: the mouse toward you tilts the view down
         if (!captured() && lookArmed && lookCurX >= 0) {
-          const half = (target.clientWidth || 2) / 2, dead = controls.aim.centerDeadShare;
-          const n = Math.max(-1, Math.min(1, (lookCurX - half) / half)), size = Math.abs(n);
-          if (size > dead) lookDelta += (n < 0 ? -1 : 1) * Math.pow((size - dead) / (1 - dead), controls.aim.centerCurve) * lookCfg.stickRadPerSec * dt * aimSpeed;
+          // the free cursor works as a stick both ways: left or right of the middle turns, below or above it tilts
+          const stick = (at, size) => {
+            const half = (size || 2) / 2, dead = controls.aim.centerDeadShare;
+            const n = Math.max(-1, Math.min(1, (at - half) / half)), a = Math.abs(n);
+            return a > dead ? (n < 0 ? -1 : 1) * Math.pow((a - dead) / (1 - dead), controls.aim.centerCurve) * lookCfg.stickRadPerSec * dt * aimSpeed : 0;
+          };
+          lookDelta += stick(lookCurX, target.clientWidth);
+          if (lookCurY >= 0) lookDown += stick(lookCurY, target.clientHeight);
         }
       }
-      lookPx = 0;
+      lookPx = 0; lookPy = 0;
       const f = {
         aimDelta: aim, pull: pullPx / controls.power.pullPixels, holding, shoot,
         aiming: aimOn(), free: stick, pointing: mode === 'point' && wanted,
         power: (mode === 'aim' || mode === 'point') && !wanted,
         pointerX, pointerY, confirm, pressed,
         spinSet, spinDX, spinDY, elevSet, elevDelta,
-        peek: peek && tableOn && !paused, lookDelta, looking: look, lookCaptured: look && captured(),
+        peek: peek && tableOn && !paused, lookDelta, lookDown, looking: look, lookCaptured: look && captured(),
       };
       aim = 0; shoot = null; confirm = false; pressed = [];
       spinSet = null; spinDX = 0; spinDY = 0; elevSet = null; elevDelta = 0;

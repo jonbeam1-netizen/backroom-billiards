@@ -1,6 +1,6 @@
 // Start-up: settings, sound switch, title screen, and the ways to the table (practice, the local match, online).
 import { GAME_NAME, PLAYTEST, PLAYTEST_DATE } from './version.js';
-import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES } from './save.js';
+import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES } from './save.js';
 import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds } from './audio/audio.js';
 import { startTitleScene } from './view/titleScene.js';
 import { createInput, bindPageButton } from './input/input.js';
@@ -17,7 +17,7 @@ const forced = {
   felt: FELT_CHOICES.includes(query.get('felt')) ? query.get('felt') : null,
 };
 /** The picture settings in use now. */
-const look = () => ({ quality: forced.quality || settings.quality, felt: forced.felt || settings.felt });
+const look = () => ({ quality: forced.quality || settings.quality, felt: forced.felt || settings.felt, miniSize: settings.miniSize });
 
 initAudio({ volume: settings.volume, muted: settings.muted, forcedMute: query.get('mute') === '1' });
 
@@ -58,6 +58,9 @@ function changeSetting(name, value) {
     settings.felt = value; forced.felt = null;
     if (titleScene) titleScene.setFelt(value);
     if (liveTable) liveTable.setFelt(value);
+  } else if (name === 'miniSize' && MINI_CHOICES.includes(value)) {
+    settings.miniSize = value;
+    if (liveTable) liveTable.setMiniSize(value);
   } else return;
   saveChoices(settings);
 }
@@ -69,7 +72,7 @@ const settingsScreen = createSettingsScreen({
   ui: {
     layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundBtn: $('soundBtn'), soundNote: $('soundNote'),
     aimSlider: $('aimSlider'), aimVal: $('aimVal'), fineBtn: $('fineBtn'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
-    lookNote: $('lookNote'), doneBtn: $('settingsDone'),
+    miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
   },
   get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim,
     ...look(), lookFromAddress: !!(forced.quality || forced.felt) }),
@@ -170,9 +173,10 @@ async function openPractice(mode, link) {
       mode, online: link, foulRule: query.get('foul') === 'line' ? 'behindLine' : 'anywhere',   // the local match: ?foul=line (online: the lobby setting)
       noHitFoul: query.get('nohit') === 'foul',   // the local match: ?nohit=foul makes the cue ball hitting nothing a foul (online: the lobby setting)
       nudge: query.get('nudge') === '1',          // the local match: ?nudge=1 turns the nudge on (online: the lobby setting; practice: its button)
+      ballsBack: query.get('offtable') !== 'stay',   // the local match: ?offtable=stay keeps balls shot off the table off (item 46)
       hud: { matchBar: $('matchBar'), matchMsg: $('matchMsg'), overPanel: $('overPanel'), overText: $('overText'), overWhy: $('overWhy'),
         overWait: $('overWait'), rematchBtn: $('rematchBtn'),
-        who: [$('who0'), $('who1')], grp: [$('grp0'), $('grp1')], rackBtn: $('rackBtn'),
+        who: [$('who0'), $('who1')], grp: [$('grp0'), $('grp1')], sunk: [$('sunk0'), $('sunk1')], rackBtn: $('rackBtn'),
         hint: $('hint'), power: $('power'), powerFill: $('powerFill'), aimHelpBtn: $('aimHelpBtn'), viewBtn: $('viewBtn'), nudgeBtn: $('nudgeBtn'),
         spinBox: $('spinBox'), spinPad: $('spinPad'), spinDot: $('spinDot'), elevText: $('elevText'), elevSlider: /** @type {HTMLInputElement} */ ($('elevSlider')),
         miniFrame: $('miniFrame') },
@@ -199,7 +203,7 @@ online = createOnline({
     hostBtn: $('hostBtn'), joinBtn: $('joinBtn'), resumeBtn: $('resumeBtn'),
     joinBox: $('joinBox'), codeBox: $('codeBox'), joinGoBtn: $('joinGoBtn'), joinBackBtn: $('joinBackBtn'),
     lobby: $('lobby'), lobbyCode: $('lobbyCode'), lobbyHost: $('lobbyHost'), lobbyFriend: $('lobbyFriend'),
-    setAim: $('setAim'), setFoul: $('setFoul'), setSize: $('setSize'), setTop: $('setTop'), setNoHit: $('setNoHit'), setNudge: $('setNudge'),
+    setAim: $('setAim'), setFoul: $('setFoul'), setSize: $('setSize'), setTop: $('setTop'), setNoHit: $('setNoHit'), setNudge: $('setNudge'), setBack: $('setBack'),
     lobbyNote: $('lobbyNote'), lobbyStatus: $('lobbyStatus'), startBtn: $('startBtn'), leaveBtn: $('leaveBtn'),
   },
   openTable: link => openPractice('online', link),

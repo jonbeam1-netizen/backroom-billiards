@@ -43,6 +43,8 @@ export function cloneState(state) {
   // the nudge (item 41): only on a state that has it switched on
   const n = /** @type {any} */ (state).nudge;
   if (n) /** @type {any} */ (out).nudge = { next: [n.next[0], n.next[1]] };
+  // balls shot off the table go back on (item 46): only on a state that has it switched on
+  if (/** @type {any} */ (state).ballsBack === true) /** @type {any} */ (out).ballsBack = true;
   return out;
 }
 
@@ -123,6 +125,9 @@ export function hashState(state) {
     addNumber(n.next[0]);
     addNumber(n.next[1]);
   }
+  // Balls shot off the table go back on (item 46), only when it is switched on: a state without it (the setting off,
+  // and every game and saved match from before item 46) hashes exactly as before.
+  if (/** @type {any} */ (state).ballsBack === true) addString('ballsBack');
   return hex(h1) + hex(h2);
 }
 

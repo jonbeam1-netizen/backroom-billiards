@@ -24,6 +24,7 @@ import { createTracks } from './tracks.js';
  * @property {{x:number, z:number, ok:boolean}|null} ghost   the cue ball in hand
  * @property {boolean} [peek]        the spacebar is held: lift the camera a little (view behind the ball only)
  * @property {number} [lookDelta]    turn the view in place by this much (radians, positive = right) while the balls roll
+ * @property {number} [lookDown]     tilt the view down by this much (radians; negative tilts back up, never above level) while the balls roll
  */
 
 /** A flat strip on the felt between two points. */
@@ -51,7 +52,61 @@ function makeRibbon(material) {
  * Builds the ribbon through `pts` (x, z pairs), `width` wide, at height y. Gentle bends get a mitred joint;
  * a sharp turn (a bounce) gets a clean break instead, so the see-through line never doubles up on itself.
  */
-function setRibbon(m, pts, width, y) {
+function setRibbon(m, pts, width, y, air, dots) {
+  const pieces = air && air.length ? splitAir(pts, air, dots) : [pts];
+  const pos = [], idx = [];
+  for (const piece of pieces) addRibbon(pos, idx, piece, width / 2, y);
+  m.userData.ok = idx.length > 0;
+  m.userData.pieces = pieces.length;
+  if (!idx.length) { m.visible = false; return; }
+  m.geometry.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  m.geometry = g;
+  m.visible = true;
+}
+
+/**
+ * Item 48: a line cut into pieces: solid where the ball is on the felt, short dots where it is in the air.
+ * @param {number[]} pts   x, z pairs
+ * @param {number[]} air   [from, to, ...] metres along the line where the ball is in the air
+ * @param {{dash:number, gap:number}} dots
+ * @returns {number[][]} the pieces, each x, z pairs
+ */
+function splitAir(pts, air, dots) {
+  const cum = [0];
+  for (let i = 2; i < pts.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]));
+  const total = cum[cum.length - 1];
+  /** The part of the line from a to b metres along it. */
+  const sub = (a, b) => {
+    const o = [];
+    const at = d => {
+      let i = 1;
+      while (i < cum.length - 1 && cum[i] < d) i++;
+      const s = cum[i] - cum[i - 1], f = s > 0 ? Math.max(0, Math.min(1, (d - cum[i - 1]) / s)) : 0;
+      return [pts[2 * i - 2] + (pts[2 * i] - pts[2 * i - 2]) * f, pts[2 * i - 1] + (pts[2 * i + 1] - pts[2 * i - 1]) * f];
+    };
+    o.push(...at(a));
+    for (let i = 0; i < cum.length; i++) if (cum[i] > a && cum[i] < b) o.push(pts[2 * i], pts[2 * i + 1]);
+    o.push(...at(b));
+    return o;
+  };
+  const out = [];
+  let from = 0;
+  const step = Math.max(0.002, dots.dash + dots.gap);
+  for (let k = 0; k + 1 < air.length; k += 2) {
+    const a = Math.max(from, Math.min(total, air[k])), b = Math.max(a, Math.min(total, air[k + 1]));
+    if (a - from > 1e-4) out.push(sub(from, a));
+    for (let d = a; d < b - 1e-4; d += step) out.push(sub(d, Math.min(b, d + dots.dash)));
+    from = b;
+  }
+  if (total - from > 1e-4) out.push(sub(from, total));
+  return out;
+}
+
+/** Adds one ribbon through `pts` (x, z pairs) to the position and index lists. */
+function addRibbon(pos, idx, pts, hw, y) {
   /** @type {number[]} */
   const p = [];
   for (let i = 0; i + 1 < pts.length; i += 2) {
@@ -60,9 +115,7 @@ function setRibbon(m, pts, width, y) {
     p.push(pts[i], pts[i + 1]);
   }
   const n = p.length / 2;
-  m.userData.ok = n >= 2;
-  if (n < 2) { m.visible = false; return; }
-  const hw = width / 2, pos = [], idx = [];
+  if (n < 2) return;
   let lastOut = -1;
   const pair = (x, z, nx, nz, sc) => { pos.push(x + nx * hw * sc, y, z + nz * hw * sc, x - nx * hw * sc, y, z - nz * hw * sc); return pos.length / 3 - 2; };
   for (let i = 0; i < n; i++) {
@@ -82,12 +135,6 @@ function setRibbon(m, pts, width, y) {
     if (lastOut >= 0) idx.push(lastOut, lastOut + 1, vin, lastOut + 1, vin + 1, vin);
     lastOut = vout;
   }
-  m.geometry.dispose();
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  m.geometry = g;
-  m.visible = true;
 }
 
 /** Where a line from (x, z) along (dx, dz) leaves the playing area, at most maxLen away. */
@@ -103,7 +150,7 @@ function clipLength(x, z, dx, dz, hw, hl, maxLen) {
  * @param {import('../rules/types.js').TableGeometry} geom
  * @param {{table:Object, physics:Object}} data
  * @param {Object} controls   data/controls.json
- * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', tracks?:Object, miniFrame?:HTMLElement|null}} [opts]
+ * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', tracks?:Object, miniFrame?:HTMLElement|null, miniSize?:string}} [opts]
  *        tracks: data/tracks.json (the tracks from play on the felt). miniFrame: the frame round the small view from above.
  */
 export function createGameView(canvas, geom, data, controls, opts = {}) {
@@ -129,6 +176,8 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const cuePath = makeRibbon(lineMat2), cueAfterPath = makeRibbon(lineMat2), targetPath = makeRibbon(hintMat2);
   scene.add(cuePath, cueAfterPath, targetPath);
   let shownPreview = null;               // the preview the paths were last built from (rebuilt only when it changes)
+  const dotsCfg = (controls.aimHelp && controls.aimHelp.dots) || { dash: 0.007, gap: 0.008 };
+  let aimShown = 'none';                // test only (info): which aim lines the last picture had: 'paths', 'straight' or 'none'
 
   const camera = new THREE.PerspectiveCamera(cam.aimFov, 1, 0.02, 30);
   occ.uniforms.occInvView.value = camera.matrixWorld;
@@ -152,6 +201,8 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const camBase = new THREE.Vector3(), lookAt = new THREE.Vector3();
   const peekCfg = cam.peek || { rise: 0, over: 0, lookAhead: 0, seconds: 0.3 };
   let lookYaw = 0;                       // how far the view is turned from the aim, radians (positive = right)
+  let lookTilt = 0;                      // how far the view is tilted down from where it looks, radians (item 43; never up)
+  const downCfg = (cam.look && cam.look.down) || { feet: 0.15, maxDeg: 30 };
   let peekX = 0, peekV = 0;              // how far into the peek (0 to 1) and how fast it is moving
   // the nudge (item 41): the table seems to jerk and settle. Drawing only: the main camera is moved the other way
   // for the frame's picture and put back at once, so aiming, the cursor and the small view from above never see it.
@@ -170,6 +221,8 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   let miniRT = null;
   let miniFade = 0, miniShown = -1, miniWarm = false;
   let miniBlocked = false;               // test only: keep the small view away (to measure what it costs)
+  /** @type {'small'|'medium'|'large'|'off'} */
+  let miniSize = ['small', 'medium', 'large', 'off'].includes(opts.miniSize) ? opts.miniSize : 'medium';   // item 45: this player's choice
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quadScene = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }));
@@ -193,12 +246,25 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (w > room) { w = room; h = w * ratio; }
       if (h > H * mc.maxHeightShare) { h = H * mc.maxHeightShare; w = h / ratio; }
     }
+    // item 45: the player's size. Small is the size above (as before item 45); medium and large scale it up, but never
+    // wider than maxWidthShare of the window and never higher than topClear pixels below the window's top (the buttons
+    // and the match bar). Wider than the room left of the power bar, it sits above the power bar's place.
+    const scale = miniSize === 'off' ? 1 : ((mc.sizes && mc.sizes[miniSize]) || 1);
+    let bottom = mc.bottom;
+    if (scale !== 1) {
+      w *= scale; h *= scale;
+      if (w > room) bottom = Math.max(mc.bottom, mc.powerClear || 76);
+      const maxW = W * (mc.maxWidthShare || 0.6), maxH = H - bottom - 2 * mc.frame - (mc.topClear || 140);
+      const k = Math.min(1, maxW / w, Math.max(1, maxH) / h);
+      w *= k; h *= k;
+      if (bottom !== mc.bottom && w <= room) bottom = mc.bottom;
+    }
     w = Math.floor(w); h = Math.floor(h);
     const b = mc.frame;
-    mini.x = mc.left + b; mini.y = mc.bottom + b; mini.w = w; mini.h = h; mini.wide = wide;
+    mini.x = mc.left + b; mini.y = bottom + b; mini.w = w; mini.h = h; mini.wide = wide;
     if (frameEl) {
       const s = frameEl.style;
-      s.left = mc.left + 'px'; s.bottom = mc.bottom + 'px'; s.width = (w + 2 * b) + 'px'; s.height = (h + 2 * b) + 'px'; s.borderWidth = b + 'px';
+      s.left = mc.left + 'px'; s.bottom = bottom + 'px'; s.width = (w + 2 * b) + 'px'; s.height = (h + 2 * b) + 'px'; s.borderWidth = b + 'px';
     }
     const pr = renderer.getPixelRatio(), rw = Math.max(1, Math.round(w * pr)), rh = Math.max(1, Math.round(h * pr));
     if (!miniRT) {
@@ -401,9 +467,11 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
      * What happened in a tick of the rules: a ball dropping into a pocket, and the track a hard shot leaves on the felt.
      * @param {import('../rules/types.js').GameEvent[]} events
      * @param {{dirX:number, dirZ:number}|null} [shot]   the shoot action applied in this tick (its direction), if any
+     * @param {boolean} [quiet]   item 49: the tick is part of a skip: only the felt tracks are kept (both PCs draw the same)
      */
-    onEvents(events, shot) {
+    onEvents(events, shot, quiet) {
       for (const e of events) {
+        if (quiet && (e.type === 'pocket' || e.type === 'nudge')) continue;   // item 49: a skipped part shows no drops and no jolts
         if (e.type === 'pocket' && e.ball >= 0 && e.ball < 16) startDrop(e);
         else if (e.type === 'cueStrike' && shot && e.ball === 0) tracks.add(e.x, e.z, shot.dirX, shot.dirZ, e.speed || 0);
         else if (e.type === 'rerack') tracks.clear();
@@ -416,6 +484,8 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     },
     /** A new rack or a new game: clean felt. */
     clearTracks() { tracks.clear(); },
+    /** Item 45: the small view's size, this player's own choice (never sent). @param {'small'|'medium'|'large'|'off'} name */
+    setMiniSize(name) { if (['small', 'medium', 'large', 'off'].includes(name) && name !== miniSize) { miniSize = name; if (name === 'off') miniFade = 0; resize(); } },
     /** Test only: true keeps the small view from above away (to measure what it costs). */
     blockMini(on) { miniBlocked = !!on; },
     /** Test only: a fingerprint of the tracks on the felt (two PCs online must match). */
@@ -499,14 +569,16 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       const pv = aiming && f.aimHelp === 'full' && f.preview && f.preview.ok ? f.preview : null;
       cueLine.visible = targetLine.visible = glanceLine.visible = ring.visible = false;
       cuePath.visible = cueAfterPath.visible = targetPath.visible = false;
+      aimShown = pv ? 'paths' : c && c.kind !== 'none' ? 'straight' : 'none';
       if (pv) {
         // full aim help: the real paths from the look-ahead (item 40); the view only draws what the rules worked out
         const y = 0.0015;
         if (pv !== shownPreview) {
           shownPreview = pv;
-          setRibbon(cuePath, pv.cueLine, 0.004, y);
-          setRibbon(cueAfterPath, pv.cueAfter, 0.003, y);
-          setRibbon(targetPath, pv.targetLine, 0.004, y);
+          // item 48: dotted where the ball is in the air
+          setRibbon(cuePath, pv.cueLine, 0.004, y, pv.cueLineAir, dotsCfg);
+          setRibbon(cueAfterPath, pv.cueAfter, 0.003, y, pv.cueAfterAir, dotsCfg);
+          setRibbon(targetPath, pv.targetLine, 0.004, y, pv.targetLineAir, dotsCfg);
         }
         cuePath.visible = !!cuePath.userData.ok;
         cueAfterPath.visible = !!cueAfterPath.userData.ok;
@@ -575,6 +647,22 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         const e = Math.max(0, Math.min(1, peekX));
         camera.position.set(camBase.x + ux * peekCfg.over * e, camBase.y + peekCfg.rise * e, camBase.z + uz * peekCfg.over * e);
         lookAt.set(camBase.x + rx + ux * peekCfg.lookAhead * e, look.y, camBase.z + rz + uz * peekCfg.lookAhead * e);
+        // look down (item 43): while the balls roll the mouse toward you tilts the view down, only down, and only so far
+        // that the bottom of the picture reaches the felt downCfg.feet metres in front of the spot under the camera
+        // (a ball at the camera's feet); it glides back with the turn when the balls stop
+        if (snap) lookTilt = 0;
+        else if (st.phase === 'rolling') lookTilt += f.lookDown || 0;
+        else lookTilt *= 1 - k;
+        {
+          const dx = lookAt.x - camera.position.x, dy = lookAt.y - camera.position.y, dz = lookAt.z - camera.position.z;
+          const hl2 = Math.hypot(dx, dz) || 1e-6, p0 = Math.atan2(-dy, hl2), half = (cam.aimFov * Math.PI / 180) / 2;
+          const most = Math.max(0, Math.min(downCfg.maxDeg * Math.PI / 180, Math.atan2(camera.position.y, Math.max(0.001, downCfg.feet)) - (p0 + half)));
+          lookTilt = Math.max(0, Math.min(most, lookTilt));
+          if (lookTilt > 1e-6) {
+            const p = p0 + lookTilt, L = Math.hypot(hl2, dy);
+            lookAt.set(camera.position.x + dx / hl2 * Math.cos(p) * L, camera.position.y - Math.sin(p) * L, camera.position.z + dz / hl2 * Math.cos(p) * L);
+          }
+        }
         camera.lookAt(lookAt);
       }
       snap = false;
@@ -612,7 +700,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (jx || jz) { camera.position.x -= jx; camera.position.z -= jz; camera.updateMatrixWorld(); }
 
       // the small view from above: only while the balls roll and the main view is behind the ball
-      const wantMini = mode === 'aim' && !debugCam && st.phase === 'rolling' && mini.w > 0 && !miniBlocked;
+      const wantMini = mode === 'aim' && !debugCam && st.phase === 'rolling' && mini.w > 0 && !miniBlocked && miniSize !== 'off';
       miniFade = wantMini ? Math.min(1, miniFade + f.dt / Math.max(0.01, mc.fadeIn)) : Math.max(0, miniFade - f.dt / Math.max(0.01, mc.fadeOut));
       if (!miniWarm && frames >= 2) { drawMiniPicture(); miniWarm = true; }   // build its shaders now, not on the first shot
       if (miniFade > 0) {
@@ -635,8 +723,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       return { quality: stage.quality, felt: stage.felt, frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries,
-        mini: { fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },
-        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, tracks: tracks.count(), nudges: joltCount, jolt: joltNow,
+        mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },
+        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: drops.size, nudges: joltCount, jolt: joltNow,
+        aim: { shown: aimShown, pieces: [cuePath, cueAfterPath, targetPath].map(m => (m.visible ? m.userData.pieces || 1 : 0)),lines: [cueLine, targetLine, glanceLine, ring].map(m => (m.visible ? [m.position.x, m.position.z, m.scale.x, m.rotation.z].map(n => Math.round(n * 1e6) / 1e6) : null)) },
         camera: [camera.position.x, camera.position.y, camera.position.z] };
     },
     dispose() {

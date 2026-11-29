@@ -1,7 +1,7 @@
 // The 8-ball match: actions, what a shot did, and the referee's judgement once the balls stop.
 // The owner's rules in words are at the bottom of types.js. Plain data only, no maths beyond comparisons.
 
-import { makeRack, emptyShot, putCueInHand } from './setup.js';
+import { makeRack, emptyShot, putCueInHand, spotBalls } from './setup.js';
 import { strike } from './physics.js';
 import { canPlaceCue } from './contact.js';
 
@@ -146,8 +146,9 @@ export function shotFoul(sh, isBreak, noHitFoul) {
 
 /**
  * Everything has stopped: judge the shot by the owner's rules, push the match events, set up the next shot.
- * Order: the 8 dropping or leaving the table on the break (rack again); the 8 dropping or leaving the
- * table later (win or loss); fouls; groups; who shoots next.
+ * Order: the 8 dropping or leaving the table on the break (rack again); balls that left the table going back on
+ * (item 46, when the state has ballsBack); the 8 dropping or leaving the table later (win or loss); fouls; groups;
+ * who shoots next.
  * @param {Object} state @param {{table:Object, physics:Object}} data @param {TableGeometry} geo
  * @param {PhysicsConst} k @param {GameEvent[]} events
  */
@@ -174,8 +175,14 @@ export function judgeShot(state, data, geo, k, events) {
 
   const foul = shotFoul(sh, wasBreak, state.settings.noHitFoul === true);
 
+  // 1b. Balls shot off the table go back on (item 46, the host's setting; never on the break): every numbered ball that
+  //     left the table, the 8 too, goes back on the foot spot. It is still a foul (shot.off keeps them), and the 8 off
+  //     the table is then a foul and not the end of the game.
+  const back = state.ballsBack === true && !wasBreak && sh.off.length > 0;
+  if (back) spotBalls(state, geo, k, sh.off, data.table.spots.spotStep || 0.0005);
+
   // 2. The 8 is gone: the game ends. Sunk in any pocket on a clean shot once your group is gone: a win.
-  if (eightDown || eightOff) {
+  if (eightDown || (eightOff && !back)) {
     let reason = '';
     if (eightOff) reason = 'eightOffTable';
     else if (sh.target !== 'eight') reason = 'eightEarly';
