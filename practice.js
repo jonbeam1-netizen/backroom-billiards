@@ -485,7 +485,7 @@ export function startPractice(o) {
         ? 'Cue ball in hand' + (state.placeBehindLine ? ' behind the line' : '') + ': move it with the mouse, click to put it down'
         : aiming
           ? (inp.idle ? 'Left click: power · Right click: aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue'
-            : inp.power ? (inp.clickToPower ? 'Power: move the mouse back to draw the cue · Left click: shoot · Right click: aim'
+            : inp.power ? (inp.clickToPower ? 'Power: move the mouse back to draw the cue · Left click: shoot · Right click: aim · Esc: let go'
               : 'Power: move the mouse back to draw the cue · Left click: shoot · Right click: aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue')
             : (inp.pointing ? 'Aiming: the cue points at the mouse' : inp.free ? 'Aiming: mouse left or right of the middle turns' : 'Aiming: move the mouse')
               + (inp.clickToPower ? ' · Left or right click: stop aiming' : ' · Left or right click: back to power')) + peekHint

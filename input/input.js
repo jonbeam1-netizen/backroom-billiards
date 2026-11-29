@@ -15,6 +15,13 @@
 // - After every shot, after the cue ball is put down, and when you come to the table, you are idle.
 // - From above ('point' mode) there is no idle state unless controls.power.idleFromAbove is true: the
 //   power state is the start there, as before item 53, and a click from aiming goes back to it.
+// - Item 56: the power state locks the mouse (the cursor is hidden and cannot leave the window), behind the ball
+//   and from above, where the browser allows it; the pull is the mouse movement as before. The left click that
+//   turns the power on asks for the lock. A right click from power goes to aiming (behind the ball the lock stays;
+//   from above it is let go, as the cue points at the cursor there). The shooting click keeps the lock for the look
+//   around while the balls roll (setLook takes it over); anything else lets it go within power.lockHandOverSec. Esc
+//   (the browser lets the lock go, or the key itself without a lock) goes back to idle with the power at nothing.
+//   Where the browser refuses the lock, power works with the free cursor exactly as before.
 // - A click on a page button, the cue ball picture or its slider never reaches the table: only clicks on
 //   the table itself start the power or shoot.
 // - Behind the ball ('aim' mode) the mouse turns the aim. In a normal browser the game captures the
@@ -187,6 +194,9 @@ export function createInput(target, controls) {
   let lookRefused = false;     // the browser would not capture the mouse for looking, this roll
   /** What the last capture request was for: a refusal while looking must not switch the aiming to the free cursor. */
   let lockFor = '';
+  let powerLocked = false;     // item 56: the browser granted the lock asked for by the power state
+  let staleFor = 0;            // item 56: seconds a power lock has been held outside the power state (see poll)
+  let handOver = false;        // item 56: that lock is kept from the shooting click, for the look around to take over
   const lookCfg = controls.camera.look || { radPerPixel: 0.0022, stickRadPerSec: 2.4, armPixels: 6 };
 
   const captured = () => document.pointerLockElement === target;
@@ -201,14 +211,27 @@ export function createInput(target, controls) {
   const idleState = () => cueMode() && !wanted && !powerOn && idleHere();
 
   function capture() {
-    if (captured()) return;
+    if (captured()) { lockFor = 'aim'; return; }   // item 56: a lock held for the power state carries on into aiming
     lockFor = 'aim';
     if (!target.requestPointerLock) { free = true; return; }
     try { const p = target.requestPointerLock(); if (p && p.catch) p.catch(() => { if (lockFor === 'aim') free = true; }); } catch (e) { free = true; }
     setTimeout(() => { if (!captured() && wanted && mode === 'aim') free = true; }, 250);
   }
+  /**
+   * Item 56: lock the mouse for the power state (asked for in the left click that turns the power on). A refusal
+   * changes nothing: power then works with the free cursor, as before item 56.
+   */
+  function capturePower() {
+    staleFor = 0; handOver = false;
+    if (captured()) { lockFor = 'power'; powerLocked = true; return; }
+    if (!target.requestPointerLock) return;
+    lockFor = 'power';
+    try { const p = target.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* refused: the free cursor */ }
+  }
   /** Capture the mouse for looking around, where the browser allows it. A refusal leaves the free cursor for this roll. */
   function captureLook() {
+    // item 56: the lock from the shooting click carries on into the look around
+    if (captured() && lockFor === 'power') { lockFor = 'look'; powerLocked = false; return; }
     if (captured() || free || lookRefused || !target.requestPointerLock) return;
     lockFor = 'look';
     try { const p = target.requestPointerLock(); if (p && p.catch) p.catch(() => { if (lockFor === 'look') lookRefused = true; }); } catch (e) { lookRefused = true; }
@@ -243,13 +266,21 @@ export function createInput(target, controls) {
     // W A S D mean the hit point only while aiming and the nudge otherwise: a key held across the change does
     // nothing until it is pressed again
     spinUp = spinDown = spinLeft = spinRight = false;
-    if (mode === 'aim') { if (wanted) capture(); } else uncapture();
+    // item 56: a lock held for the power state is not let go here: after a shot the look around takes it over, and
+    // poll lets it go otherwise
+    if (mode === 'aim') { if (wanted) capture(); } else if (!(captured() && lockFor === 'power')) uncapture();
   }
+  /** Item 56: the power state ends (Esc, or the lock was lost): back to idle with the power at nothing. */
+  function powerOff() { powerOn = false; pullPx = 0; }
 
-  document.addEventListener('pointerlockerror', () => { if (lockFor === 'look') lookRefused = true; else free = true; });
+  // a refused lock for the power state changes nothing (item 56): power works with the free cursor
+  document.addEventListener('pointerlockerror', () => { if (lockFor === 'look') lookRefused = true; else if (lockFor !== 'power') free = true; });
   document.addEventListener('pointerlockchange', () => {
-    if (captured()) free = false;
-    else if (mode === 'aim' && !free) wanted = false;   // the mouse was freed with Esc: aiming is off
+    if (captured()) { free = false; if (lockFor === 'power') powerLocked = true; return; }
+    // item 56: the power lock was lost (Esc, or the window lost focus): back to idle, the power at nothing
+    if (powerLocked && lockFor === 'power' && powerState()) powerOff();
+    powerLocked = false; handOver = false; staleFor = 0;
+    if (mode === 'aim' && !free) wanted = false;   // the mouse was freed with Esc: aiming is off
   });
   target.addEventListener('mouseleave', () => { pointerX = -1; pointerY = -1; lookCurX = -1; lookCurY = -1; });
 
@@ -267,15 +298,20 @@ export function createInput(target, controls) {
         if (mode === 'aim') uncapture();
       } else if (idleState()) {
         powerOn = true; pullPx = 0;               // item 53: the first left click turns the power on; it never shoots
+        capturePower();                           // item 56: and locks the mouse (this click is the gesture the browser wants)
       } else if (powerState()) {
         const share = pullPx / controls.power.pullPixels;
-        if (share >= controls.power.minPullToShoot) { shoot = { pull: Math.min(1, share) }; pullPx = 0; powerOn = false; }
+        if (share >= controls.power.minPullToShoot) {
+          shoot = { pull: Math.min(1, share) }; pullPx = 0; powerOn = false;
+          if (captured() && lockFor === 'power') { handOver = true; staleFor = 0; }   // item 56: kept for the look around
+        }
       }
     } else if (e.button === 2) {
       if (cueMode()) {
         wanted = !wanted;                         // right click: idle or power -> aiming; aiming -> idle (or power, see above)
         pullPx = 0; powerOn = false;              // the power starts from nothing each time
         if (mode === 'aim') { if (wanted) capture(); else uncapture(); }
+        else uncapture();                         // item 56: from above the cue points at the free cursor while aiming
       }
     }
   });
@@ -317,6 +353,12 @@ export function createInput(target, controls) {
       // item 49: while the other player's shots wait to be played, a fresh press skips them all; at every other time it is the peek
       if (skipOn) { if (!e.repeat) pressed.push('skip'); return; }
       peek = true; return;
+    }
+    if (e.key === 'Escape') {
+      // item 56: Esc in the power state lets go: back to idle, the power at nothing. With the lock the browser lets
+      // go of the mouse itself (pointerlockchange does the same); without it this key does it.
+      if (!paused && !e.repeat && powerState() && idleHere()) { powerOff(); uncapture(); }
+      return;
     }
     if (e.key === 'Shift') fine = true;
     else if (e.key === 'ArrowLeft') left = true;
@@ -468,6 +510,12 @@ export function createInput(target, controls) {
      * @returns {InputFrame}
      */
     poll(dt) {
+      // item 56: a lock asked for by the power state, held outside it, is let go: at once (a view switch, a lock that
+      // came late), or after the shot if the look around has not taken it over within lockHandOverSec
+      if (captured() && lockFor === 'power' && !powerState()) {
+        staleFor += dt;
+        if (!handOver || staleFor >= (controls.power.lockHandOverSec ?? 0.5)) { handOver = false; uncapture(); }
+      }
       const stick = mode === 'aim' && wanted && free && !captured();
       if ((mode === 'aim' || mode === 'point') && !holding) {
         const slow = turnFactor();   // fine aim and the aim sensitivity (exactly 1 at the defaults)

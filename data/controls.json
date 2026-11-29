@@ -20,7 +20,9 @@
     "minShare": 0.015,
     "minPullToShoot": 0.03,
     "_aboutIdle": "Item 53: behind the ball the cue starts idle (the mouse does nothing to it); the first left click turns the power on, the second shoots. idleFromAbove: true gives the view from above the same idle start; false keeps it as before item 53 (the power state is the start there).",
-    "idleFromAbove": true
+    "idleFromAbove": true,
+    "_aboutLock": "Item 56: in the power state the mouse is locked and the cursor hidden (where the browser allows it). After the shot the lock is kept for the look around while the balls roll; if nothing takes it over within lockHandOverSec seconds (for example the table is still waiting for the shot), the cursor is freed.",
+    "lockHandOverSec": 0.5
   },
   "camera": {
     "_about": "The aiming camera sits aimBack behind the cue ball and aimHeight above the felt, and looks at a point aimLookAhead in front of the ball. follow: how quickly it glides to a new place (higher is quicker).",
