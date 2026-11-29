@@ -4,8 +4,9 @@
 // picture quality, and no shadow acne or gaps.
 import * as THREE from '../lib/three.module.min.js';
 
-const GLSL_PARS = /* glsl */`
-uniform vec4 occBalls[ 16 ];   // centre (world) and radius; radius 0 = not on show
+/** The shader part, with room for `count` balls (16 for the 15-ball games; 30 on the big table, item 42). @param {number} count */
+const glslPars = count => /* glsl */`
+uniform vec4 occBalls[ ${count} ];   // centre (world) and radius; radius 0 = not on show
 uniform vec3 occCueA;          // the cue's tip end
 uniform vec3 occCueB;          // and its butt end
 uniform vec2 occCueR;          // radius at the tip and at the butt; 0 = no cue
@@ -51,7 +52,7 @@ float occLight( vec3 Lv ) {
   vec3 toL = L - P; float dL = length( toL ); vec3 l = toL / dL;
   float v = 1.0;
   #ifdef OCC_BALLS
-  for ( int k = 0; k < 16; k ++ ) {
+  for ( int k = 0; k < ${count}; k ++ ) {
     if ( k == occSelf || occBalls[ k ].w <= 0.0 ) continue;
     v *= occSphere( P, L, dL, l, occBalls[ k ] );
   }
@@ -69,7 +70,7 @@ float occLight( vec3 Lv ) {
 float occAmbient( vec3 N ) {
   float ao = 1.0;
   #ifdef OCC_BALLS
-  for ( int k = 0; k < 16; k ++ ) {
+  for ( int k = 0; k < ${count}; k ++ ) {
     vec4 s = occBalls[ k ];
     if ( k == occSelf || s.w <= 0.0 ) continue;
     vec3 toC = s.xyz - occWorld; float d2 = dot( toC, toC );
@@ -90,11 +91,13 @@ float occAmbient( vec3 N ) {
 `;
 
 /**
- * @returns {{uniforms: Object, patch: (m: THREE.Material, o: Object) => void, setBall: Function, setCue: Function}}
+ * @param {number} [count]  how many balls it has room for: 16 (the default), or up to 30 on the big table (item 42)
+ * @returns {{uniforms: Object, patch: (m: THREE.Material, o: Object) => void, setBall: Function, setCue: Function, count: number}}
  */
-export function createOcclusion() {
+export function createOcclusion(count = 16) {
+  const GLSL_PARS = glslPars(count);
   const uniforms = {
-    occBalls: { value: new Float32Array(64) },
+    occBalls: { value: new Float32Array(count * 4) },
     occCueA: { value: new THREE.Vector3() },
     occCueB: { value: new THREE.Vector3() },
     occCueR: { value: new THREE.Vector2() },
@@ -109,7 +112,7 @@ export function createOcclusion() {
    */
   function patch(material, o) {
     const self = { value: o.self === undefined ? -1 : o.self };
-    const key = 'occ' + (o.balls ? 'B' : '') + (o.cue ? 'C' : '') + (o.ambient ? 'A' : '') + (o.floor ? 'F' : '') + (o.below ? 'D' : '');
+    const key = 'occ' + (count !== 16 ? count : '') + (o.balls ? 'B' : '') + (o.cue ? 'C' : '') + (o.ambient ? 'A' : '') + (o.floor ? 'F' : '') + (o.below ? 'D' : '');
     material.defines = Object.assign(material.defines || {}, {});
     if (o.balls) material.defines.OCC_BALLS = '';
     if (o.cue) material.defines.OCC_CUE = '';
@@ -143,7 +146,7 @@ export function createOcclusion() {
 
   const B = uniforms.occBalls.value;
   return {
-    uniforms, patch,
+    uniforms, patch, count,
     /** Put ball i at (x, y, z), or hide it with r = 0. */
     setBall(i, x, y, z, r) { B[i * 4] = x; B[i * 4 + 1] = y; B[i * 4 + 2] = z; B[i * 4 + 3] = r; },
     /** The cue as a rod from tip (a) to butt (b), or none with ra = 0. */

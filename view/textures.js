@@ -289,6 +289,7 @@ function glyph(id) {
  * @param {number} id  @param {number} W  width (height is half)
  */
 export function ballTexture(id, W) {
+  if (id >= 16) return bigTableBallTexture(id, W);   // item 42: white spots 16 to 22, checker 23 to 29
   const H = W / 2, data = new Uint8Array(W * H * 4);
   const solid = id >= 1 && id <= 8, stripe = id >= 9;
   const col = BALL_RGB[id === 0 ? 0 : id <= 8 ? id : id - 8];
@@ -337,6 +338,107 @@ export function ballTexture(id, W) {
         }
       }
       if (id === 8 && solid) { /* the 8 is a solid with black ground: already handled by its colour */ }
+      const o = (j * W + i) * 4;
+      data[o] = r; data[o + 1] = gg; data[o + 2] = b; data[o + 3] = 255;
+    }
+  }
+  const t = dataTexture(data, W, H, true);
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
+// ---------------------------------------------------------------- the big table's two new kinds (item 42)
+// The two looks Jon picked from the look test (tools/ball-looks.js, looks F and E) on 2026-11-28, finished in stage 2:
+// - every edge between the colour and the ivory has a thin dark rim on the colour side (a deep shade of the ball's
+//   own colour, like a printed edge), so the ivory parts stand out from a colour that is close to ivory;
+// - the yellow of the new kinds is a deeper golden yellow than the 1's, so yellow and ivory stay apart far away and
+//   from above (the solids and stripes keep their yellow);
+// - on the white spots, the two spots that carry the number are a little bigger and the number a little smaller,
+//   so the number sits inside its spot with room round it, like the number circle on a solid.
+// Each ball takes the colour of the solid with the same place in its kind: 16 and 23 are yellow like the 1, ... 22 and
+// 29 maroon like the 7.
+
+const BIG_INK = [22, 22, 24];
+/** The colours of the new kinds (index 1 to 7, like BALL_RGB): the solids' colours with a deeper yellow. */
+export const BIG_RGB = BALL_RGB.slice(0, 8).map((c, i) => (i === 1 ? [220, 166, 0] : c));
+/** The colour of ball `id` as drawn (sRGB), for any ball: the cue ball, solids, stripes, the 8 and the new kinds. */
+export function ballColour(id) {
+  return id >= 23 ? BIG_RGB[id - 22] : id >= 16 ? BIG_RGB[id - 15] : BALL_RGB[id === 0 ? 0 : id <= 8 ? id : id - 8];
+}
+const RIM_ANG = 2.0 * Math.PI / 180;    // the dark rim's width on the ball (an angle)
+const RIM_SHADE = 0.34;                 // the rim is the ball's colour times this
+const SPOT_ANG = 18 * Math.PI / 180;    // a white spot's radius
+const NUM_SPOT_ANG = 22 * Math.PI / 180;  // the two spots that carry the number
+const NUM_SPOT_GLYPH = 0.9;             // the number in a spot, as a share of its size on a solid
+const vNorm = v => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+const vCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/**
+ * A turned frame for a look's pattern: the pattern point `toZ` is brought to the number circle at +z (and `up` to
+ * the circle's up), so on every look the numbers sit at +z and -z, as on the solids and stripes.
+ */
+function patternFrame(toZ, up) {
+  const c = vNorm(toZ), u0 = vNorm(up), d = u0[0] * c[0] + u0[1] * c[1] + u0[2] * c[2];
+  const u = vNorm([u0[0] - d * c[0], u0[1] - d * c[1], u0[2] - d * c[2]]), r = vCross(u, c);
+  return (x, y, z) => [r[0] * x + u[0] * y + c[0] * z, r[1] * x + u[1] * y + c[1] * z, r[2] * x + u[2] * y + c[2] * z];
+}
+// the twelve corners of an icosahedron: points spread evenly over the ball
+const PHI = (1 + Math.sqrt(5)) / 2;
+const ICO = [];
+for (const a of [-1, 1]) for (const b of [-PHI, PHI]) ICO.push(vNorm([0, a, b]), vNorm([a, b, 0]), vNorm([b, 0, a]));
+const toIco = patternFrame(ICO[0], [0, 1, 0]);   // white spots: the numbers sit in two of the spots (ICO[0] and its opposite)
+const absLat = y => Math.asin(Math.min(1, Math.abs(y)));
+/**
+ * The two looks: sd(x, y, z) is the signed angle (radians) to the nearest edge of the coloured part, positive inside
+ * the colour; the number circles and number spots are part of the ivory, so the dark rim also runs round them.
+ * numberScale: the number's size as a share of its size on a solid.
+ */
+const BIG_LOOKS = {
+  // F, white spots: a colour ball with twelve round ivory spots spread evenly; two of them (at +z and -z) carry the
+  // number and are a little bigger
+  spots: { numberScale: NUM_SPOT_GLYPH, sd: (x, y, z) => {
+    const p = toIco(x, y, z), n = ICO[0];
+    let m = -1;
+    for (const v of ICO) { if (v === n || (v[0] === -n[0] && v[1] === -n[1] && v[2] === -n[2])) continue; const d = v[0] * p[0] + v[1] * p[1] + v[2] * p[2]; if (d > m) m = d; }
+    return Math.min(Math.acos(Math.min(1, m)) - SPOT_ANG, Math.acos(Math.min(1, Math.abs(z))) - NUM_SPOT_ANG);
+  } },
+  // E, checker: eight patches, colour and ivory in turn (four quarters from any side); an ivory number circle at +z and -z
+  checker: { numberScale: 1, sd: (x, y, z) => Math.min(Math.sign(x * y * z || 1) * Math.min(absLat(x), absLat(y), absLat(z)),
+    Math.acos(Math.min(1, Math.abs(z))) - CIRCLE_ANG) },
+};
+
+/**
+ * The picture wrapped round a ball of the big table's new kinds (16 to 29), worked out per pixel on the sphere like
+ * ballTexture: ivory and colour, a dark rim along every edge between them, and the number at +z and -z.
+ * @param {number} id  16 to 22 white spots, 23 to 29 checker  @param {number} W  width (height is half)
+ */
+function bigTableBallTexture(id, W) {
+  const look = id >= 23 ? BIG_LOOKS.checker : BIG_LOOKS.spots;
+  const H = W / 2, data = new Uint8Array(W * H * 4);
+  const col = ballColour(id), rim = col.map(v => v * RIM_SHADE), g = glyph(id);
+  const aa = Math.PI / H * 1.2, tanC = Math.tan(CIRCLE_ANG) * 1.02 / look.numberScale, cosLim = Math.cos(CIRCLE_ANG) - 0.05;
+  const A = (yy, xx) => g[(yy * 256 + xx) * 4 + 3] / 255;
+  for (let j = 0; j < H; j++) {
+    const th = Math.PI * (1 - (j + 0.5) / H), st = Math.sin(th), dy = Math.cos(th);
+    for (let i = 0; i < W; i++) {
+      const ph = 2 * Math.PI * (i + 0.5) / W;
+      const dx = -Math.cos(ph) * st, dz = Math.sin(ph) * st;
+      const sd = look.sd(dx, dy, dz);
+      const cover = clamp01(sd / aa + 0.5), inner = clamp01((sd - RIM_ANG) / aa + 0.5), edge = cover - inner;
+      let r = IVORY[0] * (1 - cover) + rim[0] * edge + col[0] * inner;
+      let gg = IVORY[1] * (1 - cover) + rim[1] * edge + col[1] * inner;
+      let b = IVORY[2] * (1 - cover) + rim[2] * edge + col[2] * inner;
+      // the number, at +z and -z (seen from +z right is +x, seen from -z right is -x)
+      const cd = Math.abs(dz);
+      if (cd >= cosLim) {
+        const s = dz >= 0 ? 1 : -1, px = (dx * s) / cd, py = dy / cd;
+        const gx = (px / tanC * 0.5 + 0.5) * 255, gy = (0.5 - py / tanC * 0.5) * 255;
+        if (gx >= 0 && gx < 255 && gy >= 0 && gy < 255) {
+          const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
+          const al = (A(y0, x0) * (1 - fx) + A(y0, x0 + 1) * fx) * (1 - fy) + (A(y0 + 1, x0) * (1 - fx) + A(y0 + 1, x0 + 1) * fx) * fy;
+          const kk = al * (1 - cover);
+          r += (BIG_INK[0] - r) * kk; gg += (BIG_INK[1] - gg) * kk; b += (BIG_INK[2] - b) * kk;
+        }
+      }
       const o = (j * W + i) * 4;
       data[o] = r; data[o + 1] = gg; data[o + 2] = b; data[o + 3] = 255;
     }

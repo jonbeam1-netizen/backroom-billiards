@@ -26,5 +26,7 @@
   "aimResendMs": 1000,
   "_aboutAimResend": "The cue is sent again at least this often even when it has not moved.",
   "aimSmoothing": 12,
-  "_aboutSmoothing": "How quickly the other player's cue glides to the newest values (higher is quicker)."
+  "_aboutSmoothing": "How quickly the other player's cue glides to the newest values (higher is quicker).",
+  "awayWaitMs": 60000,
+  "_aboutAwayWait": "The 12-foot table with 3 or 4 players (item 42): when it is the turn of a friend who lost the connection, the host's PC waits this long for them to come back; after that their turns are skipped until they are back (a later turn of theirs is skipped at once). The rules hold no clock: the host sends a 'skip' action."
 }

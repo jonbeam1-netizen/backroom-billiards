@@ -3,14 +3,20 @@
 // and named buttons. No other file looks at keys or the mouse. Touch is added here later, giving the
 // same actions.
 //
-// How the mouse works (Jon's choices, 2026-11-23):
-// - There are two states. The default is the power state: the aim is fixed and moving the mouse back
-//   along the cue draws the cue back (more power), forward eases it off; no button is held. One left
-//   click on the table shoots at that power. A left click does nothing else (apart from page buttons
-//   and the cue ball picture).
-// - A right click on the table goes to aiming: the power goes back to nothing and the mouse aims.
-//   A left click or another right click goes back to the power state (that left click never shoots).
-// - After every shot, and when you come to the table, you are in the power state.
+// How the mouse works (Jon's choices, 2026-11-23, and item 53 of 2026-11-28):
+// - Behind the ball ('aim' mode) there are three states. The start is idle: the cue sits still, moving
+//   the mouse does nothing to it, the cursor is free, the power is nothing. A left click on the table
+//   turns the power state on: the aim is fixed and moving the mouse back along the cue draws the cue
+//   back (more power), forward eases it off; no button is held. A second left click on the table shoots
+//   at that power (a pull below minPullToShoot does nothing and the power stays on).
+// - A right click on the table goes to aiming, from idle or from power: the power goes back to nothing
+//   and the mouse aims. From aiming a left click or another right click goes back to idle (that left
+//   click never shoots and never starts the power).
+// - After every shot, after the cue ball is put down, and when you come to the table, you are idle.
+// - From above ('point' mode) there is no idle state unless controls.power.idleFromAbove is true: the
+//   power state is the start there, as before item 53, and a click from aiming goes back to it.
+// - A click on a page button, the cue ball picture or its slider never reaches the table: only clicks on
+//   the table itself start the power or shoot.
 // - Behind the ball ('aim' mode) the mouse turns the aim. In a normal browser the game captures the
 //   mouse for that. Where the browser refuses (the Claude app's preview pane), the free cursor works
 //   like a stick: still in the middle of the screen, turning faster the further left or right it is.
@@ -32,6 +38,9 @@
 //   browser refuses, the free cursor works like the aiming stick, but only after it has been moved, so the view
 //   never turns by itself. Moving the mouse toward you (down the screen) tilts the view down a little (item 43); the
 //   free cursor below the middle does the same, as a stick.
+// - The cue ball picture (item 54): the frame says `spinHover` while the cursor is on it and `spinUsed` while the hit
+//   point or the cue angle is being changed (W A S D held, the wheel, a click or drag on it, its slider). The table
+//   opens the small picture on those (practice.js); this layer only reports them.
 // - Nudge (item 41): W A S D set the hit point while aiming ('aim' or 'point' mode), as before. In any other mode
 //   (the balls roll: 'off', or 'watch' online) a fresh press gives `nudge:up`, `nudge:down`, `nudge:left` or
 //   `nudge:right` in `pressed` (the way the key points on the screen), never while typing or while a panel is open,
@@ -100,7 +109,11 @@ export function bindTextField(el, o) {
  * @property {number} pull         how far the cue is drawn back, 0 to 1
  * @property {boolean} holding     always false now (kept for older callers)
  * @property {boolean} power       the power state: the mouse draws the cue back, a left click shoots
- * @property {{pull:number}|null} shoot   set on the frame the shot is let go
+ * @property {boolean} idle        the idle state (item 53): the mouse does nothing to the cue, a left click turns the power on
+ * @property {boolean} clickToPower  this view has the idle state (behind the ball; from above only with controls.power.idleFromAbove)
+ * @property {boolean} spinHover   the cursor is on the cue ball picture (item 54; bindSpinBox)
+ * @property {boolean} spinUsed    the hit point or the cue angle is being changed this frame: W A S D held, the wheel, a click or drag on
+ *                                 the picture, or its slider (item 54); only while the cue can be shot * @property {{pull:number}|null} shoot   set on the frame the shot is let go
  * @property {boolean} aiming      aiming is on
  * @property {boolean} free        aiming with the free cursor as a stick (the browser would not capture the mouse)
  * @property {boolean} pointing    'point' mode and aiming is on: the cue should point at the cursor
@@ -135,6 +148,7 @@ export function createInput(target, controls) {
   /** @type {((on:boolean) => void)|null} */
   let onFineToggle = null;
   let wanted = false;          // aiming is on (right click toggles it)
+  let powerOn = false;         // item 53: the first left click turned the power on (idle until then)
   let free = false;            // the browser would not capture the mouse: aim with the free cursor
   let aim = 0, pullPx = 0, holding = false, confirm = false, fine = false;
   let left = false, right = false;
@@ -155,6 +169,10 @@ export function createInput(target, controls) {
   /** @type {number|null} */
   let elevSet = null;
   let spinUp = false, spinDown = false, spinLeft = false, spinRight = false;
+  // item 54: the cue ball picture's box (bindSpinBox): whether the cursor is on it, and a drag on it is going on
+  /** @type {HTMLElement|null} */
+  let spinBoxEl = null;
+  let spinHover = false, spinDragging = false;
 
   // peek and look around
   let tableOn = false;         // the table is open (setTable): the spacebar belongs to the game
@@ -173,6 +191,14 @@ export function createInput(target, controls) {
 
   const captured = () => document.pointerLockElement === target;
   const aimOn = () => wanted && (mode === 'point' || (mode === 'aim' && (captured() || free)));
+  /** The cue can be shot in this mode (behind the ball or from above). */
+  const cueMode = () => mode === 'aim' || mode === 'point';
+  /** Item 53: this view starts idle, and a left click turns the power on (behind the ball; from above only when the data says so). */
+  const idleHere = () => mode === 'aim' || (mode === 'point' && controls.power.idleFromAbove === true);
+  /** The power state: the mouse draws the cue back and a left click shoots. */
+  const powerState = () => cueMode() && !wanted && (powerOn || !idleHere());
+  /** The idle state (item 53): the mouse does nothing to the cue. */
+  const idleState = () => cueMode() && !wanted && !powerOn && idleHere();
 
   function capture() {
     if (captured()) return;
@@ -213,6 +239,7 @@ export function createInput(target, controls) {
     const m = paused ? 'off' : asked;
     if (m === mode) return;
     mode = m; dropHold(); confirm = false; shoot = null;
+    powerOn = false;   // item 53: every new turn at the cue (after a shot, after placing, a change of view) starts idle
     // W A S D mean the hit point only while aiming and the nudge otherwise: a key held across the change does
     // nothing until it is pressed again
     spinUp = spinDown = spinLeft = spinRight = false;
@@ -231,20 +258,23 @@ export function createInput(target, controls) {
     if (look && e.button === 0 && !captured()) { lookRefused = false; captureLook(); }
     if (mode === 'off' || mode === 'watch') return;
     if (e.button === 0) {
-      // one left click on the table shoots, and only from the power state; it does nothing else
+      // a left click on the table: idle -> power on; power -> shoot; aiming -> back to idle (from above without
+      // the idle state: back to power, as before item 53)
       if (mode === 'place') confirm = true;
-      else if ((mode === 'aim' || mode === 'point') && wanted) {
-        // a left click while aiming goes back to the power state (Jon, 2026-11-23); it never shoots
-        wanted = false; pullPx = 0;
+      else if (cueMode() && wanted) {
+        // a left click while aiming stops aiming (Jon, 2026-11-23); it never shoots and never starts the power
+        wanted = false; pullPx = 0; powerOn = false;
         if (mode === 'aim') uncapture();
-      } else if ((mode === 'aim' || mode === 'point') && !wanted) {
+      } else if (idleState()) {
+        powerOn = true; pullPx = 0;               // item 53: the first left click turns the power on; it never shoots
+      } else if (powerState()) {
         const share = pullPx / controls.power.pullPixels;
-        if (share >= controls.power.minPullToShoot) { shoot = { pull: Math.min(1, share) }; pullPx = 0; }
+        if (share >= controls.power.minPullToShoot) { shoot = { pull: Math.min(1, share) }; pullPx = 0; powerOn = false; }
       }
     } else if (e.button === 2) {
-      if (mode === 'aim' || mode === 'point') {
-        wanted = !wanted;                         // right click: power state <-> aiming
-        pullPx = 0;                               // the power starts from nothing each time
+      if (cueMode()) {
+        wanted = !wanted;                         // right click: idle or power -> aiming; aiming -> idle (or power, see above)
+        pullPx = 0; powerOn = false;              // the power starts from nothing each time
         if (mode === 'aim') { if (wanted) capture(); else uncapture(); }
       }
     }
@@ -272,8 +302,9 @@ export function createInput(target, controls) {
       const r = target.getBoundingClientRect();
       pointerX = e.clientX - r.left; pointerY = e.clientY - r.top;
     } else { pointerX = -1; pointerY = -1; }
-    // power state: moving the mouse back along the cue draws it back, forward eases it off (no button held)
-    if ((mode === 'aim' || mode === 'point') && !wanted) {
+    // power state: moving the mouse back along the cue draws it back, forward eases it off (no button held);
+    // idle (item 53): moving the mouse does nothing to the cue
+    if (powerState()) {
       if (e.target === target) pullPx = Math.max(0, Math.min(controls.power.pullPixels, pullPx - (dx * axisX + dy * axisY)));
     } else if (mode === 'aim' && wanted && captured()) aim += dx * controls.aim.radPerPixel * turnFactor();
   });
@@ -343,7 +374,7 @@ export function createInput(target, controls) {
     setPaused(on) {
       if (on === paused) return;
       paused = on;
-      if (on) { wanted = false; pullPx = 0; peek = false; setLook(false); uncapture(); }
+      if (on) { wanted = false; pullPx = 0; powerOn = false; peek = false; setLook(false); uncapture(); }
       applyMode();
     },
     /**
@@ -375,6 +406,8 @@ export function createInput(target, controls) {
     onFineAim(fn) { onFineToggle = fn; },
     /** For window.GAME.debug: the turning rates in use now, and what makes them. */
     aimRates: () => ({ mouse: rate('mouse'), key: rate('key'), stick: rate('stick'), aimSpeed, fineLock, shift: fine, paused, mode }),
+    /** For window.GAME.debug (item 53): the click state at the cue now: 'idle', 'power', 'aiming', or the mode when not at the cue. */
+    cueState: () => (!cueMode() ? mode : wanted ? 'aiming' : powerState() ? 'power' : 'idle'),
     /**
      * The way the cue points on the screen (x right, y down), so "pull back" follows the cue in any view.
      * Ignored while a pull is in progress.
@@ -404,9 +437,22 @@ export function createInput(target, controls) {
         const r = el.getBoundingClientRect(), half = r.width / 2;
         spinSet = { x: (e.clientX - r.left - half) / half, y: -(e.clientY - r.top - half) / half };
       };
-      el.addEventListener('mousedown', e => { if (e.button === 0 && (mode === 'aim' || mode === 'point')) { dragging = true; at(e); e.preventDefault(); } });
+      el.addEventListener('mousedown', e => { if (e.button === 0 && (mode === 'aim' || mode === 'point')) { dragging = true; spinDragging = true; at(e); e.preventDefault(); } });
       window.addEventListener('mousemove', e => { if (dragging) at(e); });
-      window.addEventListener('mouseup', () => { dragging = false; });
+      window.addEventListener('mouseup', () => { dragging = false; spinDragging = false; });
+    },
+    /**
+     * Item 54: the box round the cue ball picture. Gives spinHover while the cursor is on it (on any part of it the
+     * page lets the mouse reach: only the ball while it is small). A captured mouse is never on it.
+     * @param {HTMLElement} el
+     */
+    bindSpinBox(el) {
+      spinBoxEl = el;
+      const over = e => { spinHover = !captured() && !!e.target && el.contains(/** @type {Node} */ (e.target)); };
+      window.addEventListener('mouseover', over);
+      window.addEventListener('mousemove', over);
+      document.addEventListener('mouseleave', () => { spinHover = false; });
+      window.addEventListener('blur', () => { spinHover = false; });
     },
     /**
      * A slider for how far the butt of the cue is raised, in degrees.
@@ -457,10 +503,13 @@ export function createInput(target, controls) {
         }
       }
       lookPx = 0; lookPy = 0;
+      const cueNow = cueMode() && !paused;
+      const spinUsedNow = cueNow && (spinUp || spinDown || spinLeft || spinRight || spinDragging || elevDelta !== 0 || spinSet !== null || elevSet !== null);
       const f = {
+        spinHover: cueNow && spinHover && !!spinBoxEl, spinUsed: spinUsedNow,
         aimDelta: aim, pull: pullPx / controls.power.pullPixels, holding, shoot,
         aiming: aimOn(), free: stick, pointing: mode === 'point' && wanted,
-        power: (mode === 'aim' || mode === 'point') && !wanted,
+        power: powerState(), idle: idleState(), clickToPower: cueMode() && idleHere(),
         pointerX, pointerY, confirm, pressed,
         spinSet, spinDX, spinDY, elevSet, elevDelta,
         peek: peek && tableOn && !paused, lookDelta, lookDown, looking: look, lookCaptured: look && captured(),

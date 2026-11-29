@@ -18,7 +18,9 @@
     "screenShare": 0.42,
     "curve": 1.7,
     "minShare": 0.015,
-    "minPullToShoot": 0.03
+    "minPullToShoot": 0.03,
+    "_aboutIdle": "Item 53: behind the ball the cue starts idle (the mouse does nothing to it); the first left click turns the power on, the second shoots. idleFromAbove: true gives the view from above the same idle start; false keeps it as before item 53 (the power state is the start there).",
+    "idleFromAbove": true
   },
   "camera": {
     "_about": "The aiming camera sits aimBack behind the cue ball and aimHeight above the felt, and looks at a point aimLookAhead in front of the ball. follow: how quickly it glides to a new place (higher is quicker).",
@@ -59,6 +61,8 @@
     "keyPerSec": 0.6,
     "resetAfterShot": true
   },
+  "_aboutSpinPicture": "Item 54: the cue ball picture (where the tip hits) at rest is small and see-through, and opens to full size, solid, while the cursor is on it or while W A S D, the wheel, a click on it or its slider is used. smallScale: its size at rest as a share of the full size. ballOpacity: how solid the small ball is (0 invisible, 1 solid); its outline and the red dot stay clear. dotScale: the red dot is drawn this much bigger while small, so it still reads; dotOpacity: and this solid. openHoldSec: it stays open this long after the last key, wheel turn or click. growSec: how long growing and shrinking take.",
+  "spinPicture": { "smallScale": 0.34, "ballOpacity": 0.35, "dotScale": 1.8, "dotOpacity": 0.95, "openHoldSec": 1.0, "growSec": 0.15 },
   "aimHelp": {
     "_about": "The aim help lines. Only the 'full' choice uses preview; 'short' and 'none' do not. preview (item 40): the shot is played ahead on a copy of the table with the real rules (spin, raised cue and power included) and the real paths are drawn. maxTicks: the look-ahead never runs longer than this (60 ticks a second). cueAfterLength and cueAfterTicks: the cue ball's line runs on this far (metres) and at most this long (ticks) after its first contact, and always stops at the next ball or cushion it meets. targetLength: the first-hit ball's line, metres from its centre; it also stops at the first cushion or ball it meets. pointSpacing: the drawn lines keep a point only this far (metres) from the last one kept. minHop (item 48): where the look-ahead has the ball in the air, that part of its line is dotted; a ball counts as in the air only when its bottom is more than minHop metres above the felt, so a lift too small to see leaves the line solid.",
     "preview": { "maxTicks": 600, "cueAfterLength": 0.4, "cueAfterTicks": 90, "targetLength": 1.6, "pointSpacing": 0.008, "minHop": 0.012 },

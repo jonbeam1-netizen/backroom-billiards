@@ -4,6 +4,7 @@
 import { makeRack, emptyShot, putCueInHand, spotBalls } from './setup.js';
 import { strike } from './physics.js';
 import { canPlaceCue } from './contact.js';
+import { partyTarget, partyBallsLeft, judgePartyShot } from './party.js';
 
 /** @typedef {import('./types.js').GameEvent} GameEvent */
 /** @typedef {import('./types.js').TableGeometry} TableGeometry */
@@ -41,6 +42,7 @@ function countOnTable(state, group) {
  * @returns {number}
  */
 export function ballsLeft(state, player) {
+  if (state.players) return partyBallsLeft(state, player);   // the big table (item 42)
   const g = state.groups ? state.groups[player] : 'open';
   if (g !== 'solid' && g !== 'stripe') return 7;
   return countOnTable(state, g);
@@ -54,6 +56,7 @@ export function ballsLeft(state, player) {
  * @returns {'open'|'solid'|'stripe'|'eight'}
  */
 export function shooterTarget(state) {
+  if (state.players) return /** @type {any} */ (partyTarget(state));   // the big table (item 42)
   const g = state.groups[state.turn];
   if (g === 'solid' || g === 'stripe') return countOnTable(state, g) > 0 ? g : 'eight';
   if (countOnTable(state, 'solid') + countOnTable(state, 'stripe') > 0) return 'open';
@@ -153,6 +156,7 @@ export function shotFoul(sh, isBreak, noHitFoul) {
  * @param {PhysicsConst} k @param {GameEvent[]} events
  */
 export function judgeShot(state, data, geo, k, events) {
+  if (state.players) { judgePartyShot(state, data, geo, k, events); return; }   // the big table (item 42), rules/party.js
   const sh = state.shot;
   const me = state.turn, other = 1 - me;
   const wasBreak = state.breakShot;

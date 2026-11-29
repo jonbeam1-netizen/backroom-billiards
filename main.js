@@ -110,6 +110,8 @@ window.GAME = {
     settingsScreen: { open: () => settingsScreen.open(), close: () => settingsScreen.close(), isOpen: () => settingsScreen.isOpen(), shown: () => settingsScreen.shown() },
     /** The turning rates the input layer uses now (null until the table has been opened once). */
     aimRates: () => (input ? input.aimRates() : null),
+    /** Item 53: the click state at the cue: 'idle', 'power', 'aiming', or the input mode when not at the cue (null before the table). */
+    cueState: () => (input ? input.cueState() : null),
   },
 };
 
@@ -162,6 +164,7 @@ async function openPractice(mode, link) {
       input.bindButton($('overTitleBtn'), 'exit');
       input.bindButton($('rematchBtn'), 'rematch');
       input.bindSpinPad($('spinPad'));
+      input.bindSpinBox($('spinBox'));   // item 54: the cursor on the picture opens it
       input.bindElevation(/** @type {HTMLInputElement} */ ($('elevSlider')));
       input.setAimSpeed(settings.aimSpeed);
       input.setFineAim(settings.fineAim);
@@ -174,9 +177,12 @@ async function openPractice(mode, link) {
       noHitFoul: query.get('nohit') === 'foul',   // the local match: ?nohit=foul makes the cue ball hitting nothing a foul (online: the lobby setting)
       nudge: query.get('nudge') === '1',          // the local match: ?nudge=1 turns the nudge on (online: the lobby setting; practice: its button)
       ballsBack: query.get('offtable') !== 'stay',   // the local match: ?offtable=stay keeps balls shot off the table off (item 46)
+      // item 42 stage 1, a hidden test mode: ?match=1&players=2|3|4&size=12 is the big table for 2 to 4 players at this PC
+      // (3 or 4 players always use the 12-foot table); ?practice=1&players=3|4&size=12 racks the bigger kite to practise on
+      players: ['3', '4'].includes(query.get('players')) ? Number(query.get('players')) : 2,
       hud: { matchBar: $('matchBar'), matchMsg: $('matchMsg'), overPanel: $('overPanel'), overText: $('overText'), overWhy: $('overWhy'),
         overWait: $('overWait'), rematchBtn: $('rematchBtn'),
-        who: [$('who0'), $('who1')], grp: [$('grp0'), $('grp1')], sunk: [$('sunk0'), $('sunk1')], rackBtn: $('rackBtn'),
+        who: [$('who0'), $('who1'), $('who2'), $('who3')], grp: [$('grp0'), $('grp1'), $('grp2'), $('grp3')], sunk: [$('sunk0'), $('sunk1'), $('sunk2'), $('sunk3')], rackBtn: $('rackBtn'),
         hint: $('hint'), power: $('power'), powerFill: $('powerFill'), aimHelpBtn: $('aimHelpBtn'), viewBtn: $('viewBtn'), nudgeBtn: $('nudgeBtn'),
         spinBox: $('spinBox'), spinPad: $('spinPad'), spinDot: $('spinDot'), elevText: $('elevText'), elevSlider: /** @type {HTMLInputElement} */ ($('elevSlider')),
         miniFrame: $('miniFrame') },
@@ -194,7 +200,7 @@ async function openPractice(mode, link) {
 bindPageButton($('practiceBtn'), () => { openPractice('practice').catch(() => {}); });
 bindPageButton($('matchBtn'), () => { openPractice('match').catch(() => {}); });
 
-// Online play. ?fakeVersion= is test-only: it pretends this copy is another play-test version.
+// Online play. ?fakeVersion= is test-only: it pretends this copy is another play-test version. ?tab= is test-only too.
 online = createOnline({
   version: query.get('fakeVersion') || PLAYTEST,
   loadTiming: () => loadData().then(d => d.net),
@@ -202,7 +208,7 @@ online = createOnline({
     titlePanel: $('titlePanel'), titleButtons: $('titleButtons'), note: $('note'),
     hostBtn: $('hostBtn'), joinBtn: $('joinBtn'), resumeBtn: $('resumeBtn'),
     joinBox: $('joinBox'), codeBox: $('codeBox'), joinGoBtn: $('joinGoBtn'), joinBackBtn: $('joinBackBtn'),
-    lobby: $('lobby'), lobbyCode: $('lobbyCode'), lobbyHost: $('lobbyHost'), lobbyFriend: $('lobbyFriend'),
+    lobby: $('lobby'), lobbyCode: $('lobbyCode'), lobbyHost: $('lobbyHost'), lobbyFriend: $('lobbyFriend'), lobbyP3: $('lobbyP3'), lobbyP4: $('lobbyP4'), playersBox: $('playersBox'),
     setAim: $('setAim'), setFoul: $('setFoul'), setSize: $('setSize'), setTop: $('setTop'), setNoHit: $('setNoHit'), setNudge: $('setNudge'), setBack: $('setBack'),
     lobbyNote: $('lobbyNote'), lobbyStatus: $('lobbyStatus'), startBtn: $('startBtn'), leaveBtn: $('leaveBtn'),
   },
@@ -210,6 +216,7 @@ online = createOnline({
   showTitle,
   saveMatch: m => { settings.online = m; saveSettings(settings); },
   savedMatch: () => loadSettings().online,
+  tabKey: query.get('tab') || '',   // test only: several copies of the game in one browser tab (iframes) each keep their own player id
 });
 window.GAME.debug.online = online.debug;
 

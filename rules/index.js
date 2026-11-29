@@ -9,8 +9,11 @@ import { hashState, cloneState } from './hash.js';
 import { previewShot } from './preview.js';
 import { applyMatchAction, recordShot, judgeShot, shooterTarget, ballsLeft } from './match.js';
 import { applyNudge, applyNudgeSetting, canNudge } from './nudge.js';
+import { skipTurn } from './party.js';
 
 export { spotBalls };
+export { KINDS, kindOfId, kindsInPlay, nextPlayer } from './party.js';   // the big table (item 42)
+export { BIG_SIZE } from './setup.js';
 export { buildTable, createGame, canPlaceCue, firstContact, previewShot, hashState, cloneState, shooterTarget, ballsLeft, canNudge };
 
 /** @typedef {import('./types.js').GameState} GameState */
@@ -27,6 +30,7 @@ const SETTLE_CAP_TICKS = 60 * 600;
  * events in the tick the balls settle.
  * 'nudge' (item 41, rules/nudge.js) in both modes: only while the nudge is on, a shot is in play and that
  * player's wait is over; everything it causes is part of the shot in play. 'nudgeSetting': practice only.
+ * 'skip' (item 42 stage 3, rules/party.js skipTurn): the big table only; the player to play is passed over.
  * The actions of one tick are applied in the order given, before the balls move.
  * @param {GameState} state
  * @param {{table:Object, physics:Object}} data
@@ -44,6 +48,7 @@ export function step(state, data, actions) {
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       if (a && a.type === 'nudge') applyNudge(state, data, /** @type {any} */ (a), events);
+      else if (a && a.type === 'skip') skipTurn(m, /** @type {any} */ (a), events);   // the big table only (item 42 stage 3)
       else applyMatchAction(m, data, geo, k, a, events);
     }
     if (state.phase === 'rolling') {

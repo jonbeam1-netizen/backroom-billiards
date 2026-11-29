@@ -28,7 +28,7 @@ export function cloneState(state) {
     o.turn = s.turn;
     o.breaker = s.breaker;
     o.breakShot = s.breakShot;
-    o.groups = [s.groups[0], s.groups[1]];
+    o.groups = s.groups.slice();   // 2 in the 2 player game; one per player on the big table (item 42)
     o.placeBehindLine = s.placeBehindLine;
     o.winner = s.winner;
     o.overReason = s.overReason;
@@ -42,7 +42,11 @@ export function cloneState(state) {
   }
   // the nudge (item 41): only on a state that has it switched on
   const n = /** @type {any} */ (state).nudge;
-  if (n) /** @type {any} */ (out).nudge = { next: [n.next[0], n.next[1]] };
+  if (n) /** @type {any} */ (out).nudge = { next: n.next.slice() };   // 2 waits, or one per player on the big table
+  // the big table (item 42): only on a state that has it
+  const s2 = /** @type {any} */ (state), o2 = /** @type {any} */ (out);
+  if (s2.players) o2.players = s2.players;
+  if (s2.order) o2.order = s2.order.slice();
   // balls shot off the table go back on (item 46): only on a state that has it switched on
   if (/** @type {any} */ (state).ballsBack === true) /** @type {any} */ (out).ballsBack = true;
   return out;
@@ -124,6 +128,14 @@ export function hashState(state) {
     addString('nudge');
     addNumber(n.next[0]);
     addNumber(n.next[1]);
+    for (let i = 2; i < n.next.length; i++) addNumber(n.next[i]);   // the big table's 3rd and 4th player (item 42)
+  }
+  // The big table (item 42), only on a state that has it: every other state hashes exactly as before item 42.
+  const s2 = /** @type {any} */ (state);
+  if (s2.players) {
+    addString('players');
+    addNumber(s2.players);
+    if (s2.order) addList(s2.order);
   }
   // Balls shot off the table go back on (item 46), only when it is switched on: a state without it (the setting off,
   // and every game and saved match from before item 46) hashes exactly as before.

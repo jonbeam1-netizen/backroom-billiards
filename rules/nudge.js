@@ -29,10 +29,25 @@ export function nudgeConst(data) {
 
 /**
  * A fresh nudge record for a game with the nudge on: each player may nudge from tick 0.
+ * @param {number} [count]  how many players have a wait: 2 (the default, also practice), or 3 or 4 on the big table (item 42)
  * @returns {import('./types.js').NudgeState}
  */
-export function newNudge() {
-  return { next: [0, 0] };
+export function newNudge(count) {
+  const next = [0, 0];
+  for (let i = 2; i < (count || 2); i++) next.push(0);
+  return { next };
+}
+
+/**
+ * The player number of a nudge, or -1 when it is not one of this game's players (0 or 1; on the big table 0 to
+ * players - 1).
+ * @param {GameState} state @param {*} by
+ * @returns {number}
+ */
+function nudger(state, by) {
+  const n = /** @type {any} */ (state).nudge;
+  const count = n ? n.next.length : 2;
+  return typeof by === 'number' && by >= 0 && by < count && Math.floor(by) === by ? by : -1;
 }
 
 /**
@@ -46,14 +61,14 @@ export function isNudgeDir(dx, dz) {
 
 /**
  * Whether player `by` may nudge now: the nudge is on, a shot is in play (phase 'rolling'), the player is
- * 0 or 1 (always 0 in practice), and that player's own wait is over.
+ * 0 or 1 (on the big table, item 42: 0 to players - 1; always 0 in practice), and that player's own wait is over.
  * @param {GameState} state @param {number} by
  * @returns {boolean}
  */
 export function canNudge(state, by) {
   const n = /** @type {any} */ (state).nudge;
   if (!n || state.phase !== 'rolling') return false;
-  if (by !== 0 && by !== 1) return false;
+  if (nudger(state, by) < 0) return false;
   if (state.mode !== 'match' && by !== 0) return false;
   return state.tick >= n.next[by];
 }
@@ -65,7 +80,7 @@ export function canNudge(state, by) {
  * @param {{type:'nudge', by:number, dirX:number, dirZ:number}} a @param {GameEvent[]} events
  */
 export function applyNudge(state, data, a, events) {
-  const by = a.by === 1 ? 1 : a.by === 0 ? 0 : -1;
+  const by = nudger(state, a.by);
   if (!isNudgeDir(a.dirX, a.dirZ) || !canNudge(state, by)) return;
   const c = nudgeConst(data);
   const n = /** @type {any} */ (state).nudge;

@@ -37,17 +37,43 @@
   #power::before { content: ''; position: absolute; inset: 3px; border-radius: 6px; background: #120c06; box-shadow: inset 0 2px 4px rgba(0,0,0,.9); }
   #powerFill { position: relative; height: 100%; width: 0; border-radius: 6px;
     background: linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), linear-gradient(90deg, #efe0a0, #e6a13a 60%, #c8321e); }
-  /* the picture of the cue ball: where the tip hits, and how far the cue is raised */
-  #spinBox { position: absolute; right: 12px; bottom: 50px; width: clamp(84px, 12vw, 120px); pointer-events: auto; text-align: center;
-    padding: 9px 9px 7px; border-radius: 5px; background: var(--felt-cloth);
+  /* the picture of the cue ball: where the tip hits, and how far the cue is raised.
+     Item 54: at rest it is small (scale --spin-small) and see-through: only the ball and its red dot show, faint.
+     With the class "open" (cursor on it, or W A S D, the wheel or the slider in use; set by practice.js) it is today's
+     full size and solid. It grows from the right-hand edge of the ball (transform-origin), so the small ball lies inside
+     the big one and the cursor stays on it while it grows. The numbers come from data/controls.json spinPicture. */
+  #spinBox { --spinW: clamp(84px, 12vw, 120px); position: absolute; right: 12px; bottom: 50px; width: var(--spinW); text-align: center;
+    padding: 9px 9px 7px; border: 6px solid transparent; isolation: isolate;
+    transform-origin: calc(100% - 15px) calc(15px + var(--spinW) / 2);
+    scale: var(--spin-small, .34); pointer-events: none; transition: scale var(--spin-grow, .15s) ease-out; }
+  #spinBox.open { scale: 1; pointer-events: auto; }
+  /* the wood frame and the felt: shown only while open */
+  #spinBox::before { content: ''; position: absolute; inset: -6px; z-index: -1; border-radius: 5px; background: var(--felt-cloth);
     border: 6px solid transparent; border-image: var(--wood-grain) 6;
-    box-shadow: 0 4px 14px rgba(0,0,0,.7), inset 0 0 14px rgba(0,0,0,.55); }
-  #spinPad { position: relative; width: 100%; aspect-ratio: 1; border-radius: 50%; cursor: crosshair;
+    box-shadow: 0 4px 14px rgba(0,0,0,.7), inset 0 0 14px rgba(0,0,0,.55); opacity: 0; transition: opacity var(--spin-grow, .15s) ease-out; }
+  #spinBox.open::before { opacity: 1; }
+  #spinPad { position: relative; width: 100%; aspect-ratio: 1; border-radius: 50%; cursor: crosshair; pointer-events: auto; }
+  /* the ball itself: faint while small, solid while open */
+  #spinPad::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
     background: radial-gradient(circle at 36% 30%, #fffdf6 0, #f2ead6 30%, #ddd2b6 70%, #a99d80 100%);
-    box-shadow: 0 3px 6px rgba(0,0,0,.55), inset 0 -5px 10px rgba(60,40,10,.25); }
-  #spinLimit { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; border-radius: 50%; border: 1px dashed rgba(70,45,10,.5); box-sizing: border-box; }
+    box-shadow: 0 3px 6px rgba(0,0,0,.55), inset 0 -5px 10px rgba(60,40,10,.25);
+    opacity: var(--spin-faint, .4); transition: opacity var(--spin-grow, .15s) ease-out; }
+  #spinBox.open #spinPad::before { opacity: 1; }
+  /* the ball's outline, so the small faint ball still reads (thick enough to stay about a pixel when small) */
+  #spinPad::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+    box-shadow: 0 0 0 3px rgba(250,244,226,.85), 0 0 0 6px rgba(0,0,0,.35); opacity: 1; transition: opacity var(--spin-grow, .15s) ease-out; }
+  #spinBox.open #spinPad::after { opacity: 0; }
+  #spinLimit { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; border-radius: 50%; border: 1px dashed rgba(70,45,10,.5); box-sizing: border-box;
+    opacity: 0; transition: opacity var(--spin-grow, .15s) ease-out; }
+  #spinBox.open #spinLimit { opacity: 1; }
+  /* the red dot: larger while small, so it still reads (its place is set with `translate` by practice.js) */
   #spinDot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #e8604a, #b52a17 60%, #6e1408); box-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none; }
+    background: radial-gradient(circle at 35% 30%, #e8604a, #b52a17 60%, #6e1408); box-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none;
+    scale: var(--spin-dot, 1.8); opacity: var(--spin-dot-alpha, .95); transition: scale var(--spin-grow, .15s) ease-out, opacity var(--spin-grow, .15s) ease-out; }
+  #spinBox.open #spinDot { scale: 1; opacity: 1; }
+  /* "Cue raised" and its slider: only while open */
+  #elevText, #elevSlider { opacity: 0; visibility: hidden; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s linear var(--spin-grow, .15s); }
+  #spinBox.open #elevText, #spinBox.open #elevSlider { opacity: 1; visibility: inherit; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s; }
   #elevText { margin-top: 6px; font-size: 13px; color: var(--ink); text-shadow: 0 1px 2px #000; }
   #elevSlider { width: 100%; margin: 3px 0 0; accent-color: var(--brass); cursor: pointer; }
   /* the frame round the small view from above (item 32): the picture itself is drawn into the canvas under it.
@@ -114,6 +140,25 @@
     background: #f6f0e0; display: flex; align-items: center; justify-content: center; letter-spacing: -.5px; }
   #matchBar .sunk i.two::before { width: 9px; margin-left: -4.5px; font-size: 7px; }
   #matchBar .who.turn { border-color: var(--brass-light); color: var(--ink); box-shadow: 0 0 0 1px var(--brass), 0 2px 10px rgba(0,0,0,.6); background: rgba(20,60,34,.86); }
+  /* item 42, the big table with 3 or 4 players: one line per player, two players a row, so the bar is about as tall as with two */
+  #matchBar.many { display: grid; grid-template-columns: auto auto; gap: 4px 8px; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100% - 16px); transform: none; }
+  #matchBar.many .who { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 6px 3px 5px; font-size: 13px; text-align: left; white-space: nowrap; }
+  #matchBar.many .who[hidden] { display: none; }
+  /* stage 2: name, then kind and balls left, then the sunk balls at the right end of the box (the same order in every box) */
+  #matchBar.many .who b { display: contents; }
+  #matchBar.many .nm { order: 0; color: var(--ink); font-weight: 700; letter-spacing: .04em; }
+  #matchBar.many .who > span { order: 1; }
+  #matchBar.many .sunk { order: 2; margin-left: auto; padding-left: 2px; vertical-align: 0; height: 15px; gap: 0; }
+  /* whose turn: a small brass pointer before the name (every box keeps room for it, so nothing moves when the turn passes) */
+  #matchBar.many .nm::before { content: ''; display: inline-block; width: 0; height: 0; margin: 0 3px 1px 0; vertical-align: 1px;
+    border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 6px solid transparent; }
+  #matchBar.many .who.turn .nm::before { border-left-color: var(--brass-light); }
+  #matchBar.many .who:not(.turn) { background: rgba(6,18,10,.66); }
+  /* the sunk balls a little bigger here, side by side like balls in a row, and with no number: at this size a two-digit
+     number cannot be read, and the colour with the look (plain, stripe, white spots, checker) says which ball it is */
+  #matchBar.many .sunk i { width: 15px; height: 15px; }
+  #matchBar.many .sunk i::before { display: none; }
+  @media (max-width: 560px) { #matchBar.many { grid-template-columns: auto; } }
   #matchMsg { position: absolute; left: 0; right: 0; top: 112px; text-align: center; font-size: clamp(13px, 1.7vw, 15px);
     color: var(--ink); text-shadow: 0 1px 3px #000, 0 0 8px #000; padding: 0 10px; }
   #overPanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
@@ -136,6 +181,15 @@
   .players div { min-width: 10em; padding: 5px 10px; border-radius: 4px; border: 1px solid rgba(201,162,74,.45); background: rgba(8,24,14,.72);
     font-size: clamp(14px, 1.8vw, 16px); }
   .players div.on { border-color: var(--brass-light); box-shadow: 0 0 0 1px var(--brass); }
+  .players div[hidden] { display: none; }
+  /* the 12-foot table (item 42): four seats, two by two; this player's own seat is bright */
+  .players.four { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .players.four div { min-width: 0; padding: 4px 8px; font-size: clamp(13px, 1.7vw, 15px); white-space: nowrap; }
+  .players div.me { color: #fff4d4; font-weight: 700; background: rgba(20,60,34,.86); }
+  #lobbyNote.warn { color: var(--brass-light); font-style: normal; }
+  /* the 12-foot lobby has a second row of seats: Start and Leave sit side by side so it still fits an 800 x 600 window */
+  #lobby.big .buttons { flex-direction: row; justify-content: center; flex-wrap: wrap; }
+  #lobby.big .buttons button { min-width: min(38vw, 170px); }
   .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px; }
   .settings button { min-width: 0; font-size: clamp(13px, 1.7vw, 15px); padding: 8px 18px; }
   /* an odd plate out at the end spans the whole row, so the grid stays even */
@@ -166,9 +220,10 @@
   .setCtl button[aria-pressed=true] { transform: translateY(1px);
     box-shadow: 0 1px 0 #6a4f16, 0 1px 4px rgba(0,0,0,.6), inset 0 2px 4px rgba(80,55,10,.4), 0 0 0 2px rgba(246,231,176,.55); }
   .choice { gap: 8px; }
-  .choice button { flex: 1 1 0; padding: 6px 12px; }
+  /* a plate is never narrower than its own name plus room for the two screws; plates that do not fit move to the next line */
+  .choice button { flex: 1 1 0; padding: 6px 20px; min-width: max-content; white-space: nowrap; }
   /* five felt colors: two rows (three and two), each plate wide enough for its dot and its name */
-  #feltChoice button { flex: 1 1 28%; white-space: nowrap; padding: 6px 16px; }
+  #feltChoice button { flex: 1 1 28%; white-space: nowrap; padding: 6px 20px; }
   /* the small view from above (item 45): four plates, two by two, so each name clears the screws */
   #miniChoice button { flex: 1 1 40%; white-space: nowrap; }
   .sw { display: inline-block; width: 13px; height: 13px; margin: 0 7px -2px 0; border-radius: 50%; border: 1px solid rgba(40,25,5,.7);
@@ -180,7 +235,7 @@
     text-shadow: 0 1px 2px #000, 0 0 6px #000, 0 0 10px #000; pointer-events: none; }
   /* in a wide window the table lies on its side from above, with a corner pocket at the bottom right:
      the cue ball picture sits at the middle of the right edge instead, where no pocket is */
-  @media (min-aspect-ratio: 1/1) { #spinBox { top: 50%; bottom: auto; transform: translateY(-50%); } }
+  @media (min-aspect-ratio: 1/1) { #spinBox { top: 50%; bottom: auto; translate: 0 -50%; } }
   #stamp { position: fixed; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 13px; letter-spacing: .06em; color: var(--ink-soft);
     text-shadow: 0 1px 2px #000, 0 0 8px #000; pointer-events: none; }
 </style>
@@ -206,6 +261,8 @@
   <div id="matchBar" hidden>
     <div class="who" id="who0"><b><span class="nm">Player 1</span><span class="sunk" id="sunk0"></span></b><span id="grp0"></span></div>
     <div class="who" id="who1"><b><span class="nm">Player 2</span><span class="sunk" id="sunk1"></span></b><span id="grp1"></span></div>
+    <div class="who" id="who2" hidden><b><span class="nm">Player 3</span><span class="sunk" id="sunk2"></span></b><span id="grp2"></span></div>
+    <div class="who" id="who3" hidden><b><span class="nm">Player 4</span><span class="sunk" id="sunk3"></span></b><span id="grp3"></span></div>
   </div>
   <div id="matchMsg" hidden></div>
   <div id="overPanel" class="panel" hidden>
@@ -251,7 +308,7 @@
     <h2>Online game</h2>
     <div class="label">Join code</div>
     <div id="lobbyCode">····</div>
-    <div class="players"><div id="lobbyHost">Host</div><div id="lobbyFriend">Friend</div></div>
+    <div class="players" id="playersBox"><div id="lobbyHost">Host</div><div id="lobbyFriend">Friend</div><div id="lobbyP3" hidden>Player 3</div><div id="lobbyP4" hidden>Player 4</div></div>
     <div class="settings">
       <!-- two short ones, the two foul rules side by side, then the view from above and the nudge -->
       <button id="setAim" type="button">Aim help</button>
@@ -292,7 +349,7 @@
       <div class="setCtl choice" id="feltChoice">
         <button type="button" data-v="green"><i class="sw green"></i>Green</button><button type="button" data-v="blue"><i class="sw blue"></i>Blue</button><button type="button" data-v="red"><i class="sw red"></i>Red</button><button type="button" data-v="purple"><i class="sw purple"></i>Purple</button><button type="button" data-v="black"><i class="sw black"></i>Black</button>
       </div>
-      <div class="setName">Small view from above</div>
+      <div class="setName">Small view</div>
       <div class="setCtl choice" id="miniChoice">
         <button type="button" data-v="small">Small</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="large">Large</button><button type="button" data-v="off">Off</button>
       </div>

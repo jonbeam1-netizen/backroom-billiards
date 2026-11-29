@@ -49,7 +49,13 @@
 
 /**
  * What a player does. Passed to step() on the tick it happens.
- * @typedef {ShootAction|PlaceAction|NudgeAction|NudgeSettingAction} Action
+ * @typedef {ShootAction|PlaceAction|NudgeAction|NudgeSettingAction|SkipAction} Action
+ *
+ * @typedef {Object} SkipAction   the big table only (item 42 stage 3, rules/party.js skipTurn): the player whose turn
+ *           it is is passed over (online: they lost the connection). Ignored unless state.players exists, the phase is
+ *           'aim' or 'place' and `player` is state.turn. Events 'skip' { player } and 'turn' { player: next }.
+ * @property {'skip'} type
+ * @property {number} player   the player passed over (must be the one to play)
  *
  * @typedef {Object} NudgeAction   shove the table (item 41, W A S D during a roll). Ignored unless state.nudge exists,
  *           the phase is 'rolling' (a shot is in play), the tick has reached state.nudge.next[by] and (dirX, dirZ) is
@@ -221,5 +227,49 @@
 //   ballOffTable, noCushion.
 // - The 'foul' and 'turn' events come after a foul; a game-ending shot sends 'foul' (if any) then 'gameOver';
 //   a rerack sends only 'rerack'.
+
+// ------------------------------------------------------------------------------------------------
+// The big table (HANDOFF item 42, rules/party.js): 2, 3 or 4 players, each with their own kind of ball.
+//
+// Jon's rules (HANDOFF.md item 42, 2026-11-28) and the readings written there:
+// - Every match on the 12-foot table (size '12'), and every match with 3 or 4 players, plays by these rules; the
+//   2 player game on the 7, 8 and 9-foot tables does not (it keeps every rule above).
+// - Kinds of ball: solids 1 to 7, stripes 9 to 15, white spots 16 to 22 ('spots'), checker 23 to 29 ('checker'),
+//   and the 8. With 4 players all four kinds are racked (29 balls), with 3 solids, stripes and white spots (22 balls),
+//   with 2 solids and stripes (the 15-ball triangle). Ball.kind can then also be 'spots' or 'checker'.
+// - The rack: 29 balls as a kite (rows of 1, 2, 3, 4, 5, 6, 5, 3 from the apex), 22 as rows of 1, 2, 3, 4, 5, 4, 3
+//   (data/table.json racks), the apex on the foot spot, the 8 in the slot nearest the middle, the kinds spread so no
+//   kind is bunched (seeded), the same gap and jitter as the triangle.
+// - The turn order is drawn at random (seeded) at the start of the first game; the first player in it breaks. On a
+//   rematch the winner breaks and the order carries on from them (createGame opts.order and opts.breaker).
+// - The break: as the 2 player game, the 8 dropping or leaving the table on the break racks again, the same breaker.
+// - Getting your kind: the table is open after the break; the first ball you sink of a kind nobody has yet, on a
+//   clean shot after the break, makes that kind yours. When only one player is left without a kind, they get the
+//   kind that is left.
+// - Fouls as the 2 player game, with the first ball judged so: while you have no kind it must be a ball of a kind
+//   nobody has (never the 8; any ball on the break); once you have a kind, your own; once your seven are down, the 8.
+//   A ball of a kind another player has, hit first, is 'wrongBall'. After a foul the NEXT player in the order has
+//   the cue ball in hand (anywhere or behind the line, as foulRule says).
+// - A ball of another player's kind that you sink stays down and counts for them. Your turn goes on only if you
+//   sank a ball of your own kind (while you had no kind: a ball of a kind nobody had) on a clean shot; on the break
+//   any ball sunk keeps the table.
+// - The 8 sunk too early, or on a foul (the cue ball too, for example), or knocked off the table (with or without the
+//   ballsBack setting) goes back on the foot spot or the nearest free place behind it (spotBalls); it is a foul
+//   ('eightEarly' when nothing else was) and nobody is ever out. Other balls off the table: as ballsBack says.
+// - The first player to sink their seven and then the 8 on a clean shot wins; the game ends there.
+// - The nudge: one wait per player (state.nudge.next has `players` entries); by is 0 to players - 1.
+
+/**
+ * Extra fields on a big table state. Present only on such a state (and `players` on a practice game with a big
+ * rack), copied by cloneState and hashed only when present, so every other state hashes exactly as before item 42.
+ * @typedef {Object} PartyState
+ * @property {2|3|4} players
+ * @property {number[]} order     the turn order: each player 0 to players - 1 once (a match only)
+ * @property {string[]} groups    per player: 'open' or 'solid' | 'stripe' | 'spots' | 'checker'
+ * @property {number} turn @property {number} breaker @property {number} winner   0 to players - 1 (winner -1 while playing)
+ * Also: overReason is only ever '' or 'eight'; lastFoul may also be 'eightEarly'; shot.target may also be 'spots' or
+ * 'checker'. Helpers: kindOfId(id), kindsInPlay(state), nextPlayer(state, p); shooterTarget and ballsLeft answer for
+ * the big table too. createGame options: players (3 or 4; 2 when left out), order, breaker.
+ */
 
 export {};

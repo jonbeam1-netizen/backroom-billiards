@@ -4,22 +4,39 @@ import * as THREE from '../lib/three.module.min.js';
 import { buildTableModel, buildBallModel, buildCueModel, FELT_COLOURS, QUALITY } from './models.js';
 import { createOcclusion } from './occlusion.js';
 
-/** The lamp: a long shade over the table with three bulbs, this high above the cloth. */
-export const LAMP = { height: 1.0, spread: 0.32, colour: 0xffd3a0, intensity: 4.4, lightRadius: 0.09 };
+/** The lamp: a long shade over the table with three bulbs, this high above the cloth (the 7, 8 and 9-foot tables). */
+export const LAMP = { height: 1.0, spread: 0.32, colour: 0xffd3a0, intensity: 4.4, lightRadius: 0.09, bulbs: 3, cone: 1.05 };
+
+/**
+ * The lamp over a table of this size: data/table.json "lamps" (the size's own entry over "default"), else LAMP.
+ * Item 42 stage 2: the 12-foot table hangs its lamp higher and brighter, so it is lit as evenly as the 9-foot one.
+ * @param {Object} table  data/table.json  @param {string} size
+ * @returns {typeof LAMP}
+ */
+export function lampFor(table, size) {
+  const l = (table && table.lamps) || {};
+  return { ...LAMP, ...(l.default || {}), ...(l[size] || {}) };
+}
+/** Where the bulbs hang along the table, as shares of its length: evenly from -spread to +spread. */
+function bulbsOf(lamp) {
+  const n = Math.max(1, Math.round(lamp.bulbs)), out = [];
+  for (let i = 0; i < n; i++) out.push(n === 1 ? 0 : -lamp.spread + 2 * lamp.spread * i / (n - 1));
+  return out;
+}
 
 /**
  * What the balls, the varnish and the brass reflect: a dark space, the long lamp shade glowing above, and the
  * lit cloth below (that is also the soft bounce light that tints the balls' undersides).
  */
-function buildEnvironment(renderer, geom, feltHex) {
+function buildEnvironment(renderer, geom, feltHex, lamp) {
   const env = new THREE.Scene();
   env.background = new THREE.Color(0x050403);
   const keep = [];
   const add = (geo, colour, setup) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide })); setup(m); env.add(m); keep.push(geo, m.material); };
-  const L = geom.length, y = LAMP.height - 0.03;
-  // the shade's open underside: a warm glow, brightest at the three bulbs
+  const L = geom.length, y = lamp.height - 0.03;
+  // the shade's open underside: a warm glow, brightest at the bulbs
   add(new THREE.PlaneGeometry(0.3, L * 0.78), new THREE.Color(1.0, 0.78, 0.52).multiplyScalar(2.2), m => { m.rotation.x = Math.PI / 2; m.position.y = y; });
-  for (const z of [-LAMP.spread, 0, LAMP.spread]) {
+  for (const z of bulbsOf(lamp)) {
     add(new THREE.CircleGeometry(0.075, 24), new THREE.Color(1.0, 0.84, 0.62).multiplyScalar(22), m => { m.rotation.x = Math.PI / 2; m.position.set(0, y - 0.005, z * L); });
   }
   // the shade's dark outside, catching a little light at its rim
@@ -39,13 +56,16 @@ function buildEnvironment(renderer, geom, feltHex) {
  * @param {THREE.WebGLRenderer} renderer
  * @param {import('../rules/types.js').TableGeometry} geom
  * @param {Object} table  data/table.json
- * @param {{cueLength:number, quality?:string, felt?:string, marks?:Object}} opts   marks: the tracks from play on the cloth (game view only)
+ * @param {{cueLength:number, quality?:string, felt?:string, marks?:Object, ballCount?:number}} opts   marks: the tracks from play on the cloth (game view only).
+ *        ballCount: how many balls (the cue ball included): 16, or 23 or 30 on the big table (item 42)
  */
 export function createStage(renderer, geom, table, opts) {
   const R = table.ball.radius;
   const scene = new THREE.Scene();
-  const occ = createOcclusion();
-  occ.uniforms.occLampR.value = LAMP.lightRadius;
+  const ballCount = opts.ballCount === 23 || opts.ballCount === 30 ? opts.ballCount : 16;
+  const lamp = lampFor(table, geom.size);
+  const occ = createOcclusion(ballCount);
+  occ.uniforms.occLampR.value = lamp.lightRadius;
   let q = QUALITY[opts.quality] || QUALITY.high;
   let feltName = FELT_COLOURS[opts.felt] !== undefined ? opts.felt : 'green';
 
@@ -54,11 +74,11 @@ export function createStage(renderer, geom, table, opts) {
   renderer.setClearColor(0x020101);
   renderer.shadowMap.enabled = false;   // shadows are worked out in the shaders (occlusion.js)
 
-  // the three bulbs in the long shade
+  // the bulbs in the long shade (data/table.json lamps)
   const lamps = [];
-  for (const z of [-LAMP.spread, 0, LAMP.spread]) {
-    const l = new THREE.SpotLight(LAMP.colour, LAMP.intensity, 0, 1.05, 1.0, 2);
-    l.position.set(0, LAMP.height, z * geom.length);
+  for (const z of bulbsOf(lamp)) {
+    const l = new THREE.SpotLight(lamp.colour, lamp.intensity, 0, lamp.cone, 1.0, 2);
+    l.position.set(0, lamp.height, z * geom.length);
     l.target.position.set(0, 0, z * geom.length);
     scene.add(l, l.target); lamps.push(l);
   }
@@ -66,7 +86,7 @@ export function createStage(renderer, geom, table, opts) {
   let envRT = null;
   function setEnvironment() {
     if (envRT) envRT.dispose();
-    envRT = buildEnvironment(renderer, geom, FELT_COLOURS[feltName]);
+    envRT = buildEnvironment(renderer, geom, FELT_COLOURS[feltName], lamp);
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.75;
   }
@@ -81,7 +101,7 @@ export function createStage(renderer, geom, table, opts) {
   let ghost = null;
   // each ball starts turned its own way, so the numbers do not all face the same direction (decoration only)
   const base = [];
-  for (let id = 0; id < 16; id++) base.push(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3)));
+  for (let id = 0; id < ballCount; id++) base.push(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3)));
 
   function build() {
     const old = { tableModel, balls, cue, ghost };
@@ -93,7 +113,7 @@ export function createStage(renderer, geom, table, opts) {
     tableModel = buildTableModel(geom, table, FELT_COLOURS[feltName], { quality: q, occlusion: occ, marks: opts.marks });
     scene.add(tableModel.group);
     balls = [];
-    for (let id = 0; id < 16; id++) {
+    for (let id = 0; id < ballCount; id++) {
       const m = buildBallModel(id, R, { quality: q, occlusion: occ });
       m.userData.base = base[id];
       if (old.balls[id]) { m.position.copy(old.balls[id].position); m.quaternion.copy(old.balls[id].quaternion); m.visible = old.balls[id].visible; }
@@ -111,7 +131,7 @@ export function createStage(renderer, geom, table, opts) {
   build();
 
   return {
-    scene, occ, lamps,
+    scene, occ, lamps, lamp,
     get balls() { return balls; },
     get cue() { return cue; },
     get ghost() { return ghost; },

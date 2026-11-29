@@ -14,9 +14,12 @@ import { newNudge } from './nudge.js';
  * @returns {Ball}
  */
 export function makeBall(id, x, y, z) {
-  /** @type {'cue'|'solid'|'stripe'|'eight'} */
+  /** @type {'cue'|'solid'|'stripe'|'eight'|'spots'|'checker'} */
   let kind = 'solid';
-  if (id === 0) kind = 'cue'; else if (id === 8) kind = 'eight'; else if (id > 8) kind = 'stripe';
+  if (id === 0) kind = 'cue'; else if (id === 8) kind = 'eight';
+  else if (id >= 23) kind = 'checker';      // item 42, the big table: 23 to 29
+  else if (id >= 16) kind = 'spots';        // item 42, the big table: 16 to 22 (white spots)
+  else if (id > 8) kind = 'stripe';
   return {
     id, kind, where: 'table', pocket: -1,
     x, y, z, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
@@ -35,8 +38,13 @@ export function makeBall(id, x, y, z) {
  * state has none and the nudge is off.
  * Balls shot off the table go back on (item 46): opts.ballsBack exactly true gives the state `ballsBack: true` (both
  * modes); otherwise the state has no such field and balls that leave the table stay off, as before item 46.
+ * The big table (item 42, rules/party.js): opts.players 3 or 4 gives a rack of 22 or 29 balls (four kinds of ball);
+ * a match with 3 or 4 players, or any match on the 12-foot table (then 2 players by default), plays by the big
+ * table's rules and has the extra fields `players` and `order` (see types.js, PartyState). A practice game with
+ * opts.players 3 or 4 only gets the bigger rack and the `players` field. Every other game has neither field and is
+ * made, plays and hashes exactly as before item 42.
  * @param {{table:Object, physics:Object}} data
- * @param {{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number}} opts
+ * @param {{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, players?:number, order?:number[]}} opts
  * @returns {GameState}
  */
 export function createGame(data, opts) {
@@ -50,11 +58,84 @@ export function createGame(data, opts) {
     seed: (typeof o.seed === 'number' ? o.seed : 1) | 0,
     phase: 'aim', balls: [], shots: 0,
   };
-  state.balls = makeRack(state, geo, k);
-  if (o.mode === 'match') setUpMatch(state, o);
-  if (o.nudge === true) /** @type {any} */ (state).nudge = newNudge();
+  const players = o.players === 3 || o.players === 4 ? o.players : 2;
+  const party = o.mode === 'match' && (players > 2 || size === BIG_SIZE);
+  if (players > 2) /** @type {any} */ (state).players = players;
+  state.balls = rackFor(state, data, geo, k);
+  if (party) setUpParty(state, o, players);
+  else if (o.mode === 'match') setUpMatch(state, o);
+  if (o.nudge === true) /** @type {any} */ (state).nudge = newNudge(party ? players : 2);
   if (o.ballsBack === true) /** @type {any} */ (state).ballsBack = true;
   return state;
+}
+
+/** The table size whose matches always play by the big table's rules (item 42), also with 2 players. */
+export const BIG_SIZE = '12';
+
+/**
+ * A new rack for this state: the big rack (22 or 29 balls) when the state has 3 or 4 players, else the 15-ball triangle.
+ * @param {GameState} state @param {{table:Object}} data
+ * @param {import('./types.js').TableGeometry} geo @param {import('./physics.js').PhysicsConst} k
+ * @returns {Ball[]}
+ */
+export function rackFor(state, data, geo, k) {
+  const n = /** @type {any} */ (state).players;
+  if (n === 3 || n === 4) return makeBigRack(state, data, geo, k, n);
+  return makeRack(state, geo, k);
+}
+
+/**
+ * The extra fields of a big table match (item 42), and the cue ball in hand for the breaker. The turn order is
+ * opts.order when it lists every player once; otherwise it is drawn by the seeded generator (after the rack). The
+ * breaker is opts.breaker when it is one of the players (a rematch: the winner), else the first in the order.
+ * @param {Object} state  a fresh GameState with its rack (mutated into a PartyState)
+ * @param {{foulRule?:string, noHitFoul?:boolean, breaker?:number, order?:number[]}} o
+ * @param {number} n  2, 3 or 4 players
+ */
+function setUpParty(state, o, n) {
+  const s = /** @type {any} */ (state);
+  s.mode = 'match';
+  s.settings = { foulRule: o.foulRule === 'behindLine' ? 'behindLine' : 'anywhere', noHitFoul: o.noHitFoul === true };
+  s.players = n;
+  let order = [];
+  if (isOrder(o.order, n)) order = o.order.slice();
+  else {
+    for (let i = 0; i < n; i++) order.push(i);
+    for (let i = n - 1; i > 0; i--) {                    // seeded Fisher-Yates shuffle
+      const j = Math.floor(random(state) * (i + 1));
+      const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+    }
+  }
+  s.order = order;
+  let breaker = order[0];
+  if (typeof o.breaker === 'number' && o.breaker >= 0 && o.breaker < n && Math.floor(o.breaker) === o.breaker) breaker = o.breaker;
+  s.breaker = breaker;
+  s.turn = breaker;
+  s.breakShot = true;
+  s.groups = [];
+  for (let i = 0; i < n; i++) s.groups.push('open');
+  s.placeBehindLine = true;
+  s.winner = -1;
+  s.overReason = '';
+  s.lastFoul = '';
+  s.shot = emptyShot();
+  s.phase = 'place';
+  putCueInHand(state.balls[0]);
+}
+
+/**
+ * True when `order` lists each player 0 to n - 1 exactly once.
+ * @param {*} order @param {number} n
+ * @returns {boolean}
+ */
+function isOrder(order, n) {
+  if (!Array.isArray(order) || order.length !== n) return false;
+  for (let p = 0; p < n; p++) {
+    let count = 0;
+    for (let i = 0; i < n; i++) if (order[i] === p) count++;
+    if (count !== 1) return false;
+  }
+  return true;
 }
 
 /**
@@ -181,6 +262,117 @@ export function makeRack(state, geo, k) {
     const b = balls[order[s]];
     b.x = geo.rackX + (j - i / 2) * step + (random(state) * 2 - 1) * k.rackJitter;
     b.z = geo.rackZ - i * rowStep + (random(state) * 2 - 1) * k.rackJitter;
+  }
+  return balls;
+}
+
+/**
+ * The slots of a big rack (item 42), before any jitter: x across and z along the table (both from the apex, z
+ * growing toward the rack end), the rows as data/table.json racks gives them.
+ * @param {number[]} rows  balls per row, from the apex
+ * @param {number} step    centre to centre of two neighbours
+ * @returns {{x:number, z:number}[]}
+ */
+export function bigRackSlots(rows, step) {
+  const rowStep = step * Math.sqrt(3) / 2;
+  const slots = [];
+  let z = 0;
+  for (let r = 0; r < rows.length; r++) {
+    if (r > 0) z += rows[r] % 2 !== rows[r - 1] % 2 ? rowStep : step;
+    for (let j = 0; j < rows[r]; j++) slots.push({ x: (j - (rows[r] - 1) / 2) * step, z });
+  }
+  return slots;
+}
+
+/**
+ * How many pairs of touching neighbours in the rack are of the same kind (the 8 counts as no kind).
+ * @param {number[][]} pairs  slot index pairs that touch
+ * @param {string[]} kindAt   the kind of the ball in each slot
+ * @returns {number}
+ */
+export function sameKindPairs(pairs, kindAt) {
+  let n = 0;
+  for (let i = 0; i < pairs.length; i++) {
+    const a = kindAt[pairs[i][0]], b = kindAt[pairs[i][1]];
+    if (a === b && a !== 'eight') n++;
+  }
+  return n;
+}
+
+/**
+ * The big rack (item 42) for 3 or 4 players: 22 or 29 balls in the rows of data/table.json racks, the apex on the
+ * foot spot. The 8 goes in the slot nearest the middle of the rack (the first such slot when two are as near). The
+ * other balls are shuffled by the seeded generator, then `spreadTries` times two of them are drawn and swapped when
+ * that does not give more touching pairs of the same kind, so no kind is bunched together. Then each ball gets the
+ * same small seeded jitter as the triangle. The cue ball is on the head spot. Ball ids 0 to 22 (3 players) or 0 to
+ * 29 (4 players), index equals id.
+ * @param {{seed:number}} state
+ * @param {{table:Object}} data
+ * @param {import('./types.js').TableGeometry} geo
+ * @param {import('./physics.js').PhysicsConst} k
+ * @param {number} players  3 or 4
+ * @returns {Ball[]}
+ */
+export function makeBigRack(state, data, geo, k, players) {
+  const R = k.R;
+  const count = players === 4 ? 29 : 22;
+  const racks = data.table.racks;
+  const rows = racks[String(count)];
+  const step = 2 * R + k.rackGap;
+  const slots = bigRackSlots(rows, step);
+  // the slot nearest the middle takes the 8
+  let mx = 0, mz = 0;
+  for (let s = 0; s < slots.length; s++) { mx += slots[s].x; mz += slots[s].z; }
+  mx /= slots.length; mz /= slots.length;
+  let eightSlot = 0, best = Infinity;
+  for (let s = 0; s < slots.length; s++) {
+    const dx = slots[s].x - mx, dz = slots[s].z - mz, d = dx * dx + dz * dz;
+    if (d < best - 1e-12) { best = d; eightSlot = s; }
+  }
+  // the touching neighbours
+  const pairs = [];
+  for (let a = 0; a < slots.length; a++) for (let b = a + 1; b < slots.length; b++) {
+    const dx = slots[a].x - slots[b].x, dz = slots[a].z - slots[b].z;
+    if (dx * dx + dz * dz < step * step * 1.0201) pairs.push([a, b]);
+  }
+  // the other balls, shuffled
+  const rest = [];
+  for (let id = 1; id <= count; id++) if (id !== 8) rest.push(id);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(random(state) * (i + 1));
+    const tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
+  }
+  /** @type {number[]} ball id per slot */
+  const order = [];
+  let next = 0;
+  for (let s = 0; s < slots.length; s++) order.push(s === eightSlot ? 8 : rest[next++]);
+  const kindAt = [];
+  for (let s = 0; s < slots.length; s++) kindAt.push(makeBall(order[s], 0, 0, 0).kind);
+  // spread the kinds: swap a ball that touches one of its own kind with another drawn at random, and keep the swap
+  // when it does not make the rack worse
+  let cost = sameKindPairs(pairs, kindAt);
+  const tries = typeof racks.spreadTries === 'number' ? racks.spreadTries : 600;
+  for (let t = 0; t < tries && cost > 0; t++) {
+    const bunched = [];
+    for (let i = 0; i < pairs.length; i++) {
+      const p0 = pairs[i][0], p1 = pairs[i][1];
+      if (kindAt[p0] === kindAt[p1] && kindAt[p0] !== 'eight') bunched.push(p0, p1);
+    }
+    const a = bunched[Math.floor(random(state) * bunched.length)], b = Math.floor(random(state) * slots.length);
+    if (a === eightSlot || b === eightSlot || kindAt[a] === kindAt[b]) continue;
+    let ka = kindAt[a]; kindAt[a] = kindAt[b]; kindAt[b] = ka;
+    const c = sameKindPairs(pairs, kindAt);
+    if (c <= cost) { cost = c; const id = order[a]; order[a] = order[b]; order[b] = id; }
+    else { ka = kindAt[a]; kindAt[a] = kindAt[b]; kindAt[b] = ka; }
+  }
+
+  const balls = [];
+  for (let id = 0; id <= count; id++) balls.push(makeBall(id, 0, R, 0));
+  balls[0].z = geo.lineZ;
+  for (let s = 0; s < slots.length; s++) {
+    const b = balls[order[s]];
+    b.x = geo.rackX + slots[s].x + (random(state) * 2 - 1) * k.rackJitter;
+    b.z = geo.rackZ - slots[s].z + (random(state) * 2 - 1) * k.rackJitter;
   }
   return balls;
 }

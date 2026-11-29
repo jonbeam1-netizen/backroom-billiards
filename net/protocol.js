@@ -1,17 +1,23 @@
 // Every message the two PCs send each other, in this one file (build rule 10).
 // Messages are plain objects with a `type` and are sent as JSON through PeerJS.
-// The host is player 0, the friend (guest) is player 1.
+// The host is player 0. The friends are players 1, 2 and 3 (seats), in the order they joined; on the 7, 8 and 9-foot
+// tables only one friend is let in (player 1), on the 12-foot table up to three (item 42 stage 3).
+// The host's PC is the hub: every friend talks only to the host, the host puts every action in one order and
+// sends it on to all the others.
 //
 // Who sends what:
-//   connection (net/net.js):  hello, welcome, refuse, ping, bye
-//   lobby (online.js):        lobby, start, resume
+//   connection (net/net.js):  hello, welcome, refuse, ping, bye, seat
+//   lobby (online.js):        lobby, start, resume, roster
 //   the table (practice.js):  act, aim, check, needState, state, rematch (and start again for a rematch),
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 5;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+export const PROTOCOL = 6;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
                              // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
-                             // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack
+                             // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack;
+                             // 6: up to four players on the 12-foot table (item 42 stage 3): welcome carries the seat, new
+                             //    messages seat and roster, rematch carries by, act/aim/nudge for players 0 to 3, the 'skip' action,
+                             //    table size '12', refuse reasons 'fullBig' and 'running', resume.rematch is {list}
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;
@@ -45,7 +51,7 @@ export function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
  * @typedef {Object} MatchSettings
  * @property {'short'|'full'|'none'} aimHelp
  * @property {'anywhere'|'behindLine'} foulRule   where the cue ball goes after a foul
- * @property {'7'|'8'|'9'} size                   table size in feet
+ * @property {'7'|'8'|'9'|'12'} size              table size in feet; '12' is the big table for 2 to 4 players (item 42)
  * @property {boolean} allowTop                   the view from above may be used (placing the cue ball always uses it)
  * @property {boolean} noHitFoul                  the cue ball touching no ball is a foul (default: not a foul)
  * @property {boolean} nudge                      the nudge joke (W A S D while the balls roll) works in this match (default: off)
@@ -54,7 +60,7 @@ export function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
 export const SETTING_CHOICES = {
   aimHelp: ['short', 'full', 'none'],
   foulRule: ['anywhere', 'behindLine'],
-  size: ['9', '8', '7'],
+  size: ['9', '8', '7', '12'],
   allowTop: [true, false],
   noHitFoul: [false, true],
   nudge: [false, true],
@@ -94,16 +100,23 @@ export function keptMatchSettings(s) {
 // Field kinds: 'number', 'string', 'boolean', 'object' (a plain object), 'array', 'object?' (object or null).
 const FIELDS = {
   // -- connection (net/net.js)
-  /** friend -> host, first thing on a new connection: who I am and which version I run */
+  /** friend -> host, first thing on a new connection: who I am and which version I run. It may also carry `seat`
+   *  (a number, not checked here so that an older copy is still told "different versions"): the seat this friend had in
+   *  this game, so a host that reopened the game puts them back in it */
   hello: { protocol: 'number', version: 'string', guestId: 'string' },
-  /** host -> friend: you are in */
-  welcome: { protocol: 'number', version: 'string' },
-  /** host -> friend: you are not let in. reason 'full' (two players already) or 'version' (different play-test number) */
+  /** host -> friend: you are in, as player `seat` (1, 2 or 3) */
+  welcome: { protocol: 'number', version: 'string', seat: 'number' },
+  /** host -> friend: you are not let in. reason 'full' (two players already, 7, 8 and 9-foot tables), 'fullBig' (four
+   *  players already, 12-foot table), 'running' (the game has started and no seat is free) or 'version' (different
+   *  play-test number or protocol) */
   refuse: { reason: 'string', version: 'string' },
   /** both ways, every keepalive: still here */
   ping: {},
   /** both ways: I am leaving on purpose (do not wait for me) */
   bye: {},
+  /** host -> friend: you are player `seat` now (the seats close up when someone leaves the lobby, at Start, and at a
+   *  rematch that leaves out a player who is away) */
+  seat: { seat: 'number' },
 
   // -- lobby (online.js)
   /** host -> friend: the lobby settings, sent on every change */
@@ -112,12 +125,17 @@ const FIELDS = {
   start: { game: 'number', opts: 'object', settings: 'object' },
   /** host -> friend after a reconnect: everything needed to carry on. queue: actions known but not yet applied */
   resume: { game: 'number', opts: 'object', settings: 'object', state: 'object', seq: 'number', queue: 'array', rematch: 'object' },
+  /** host -> friends, on every change: who is in, by player (0 the host, 1 to 3 the friends): '' (no one), 'in',
+   *  'lost' (lost the connection) or 'left' (left on purpose). skipping: that player's turns are skipped until they are
+   *  back. waitFor: the player the table waits for now (-1: nobody), waitMs: how long the wait still lasts */
+  roster: { seats: 'array', skipping: 'array', waitFor: 'number', waitMs: 'number' },
 
   // -- the table (practice.js, online mode)
-  /** both ways: a player's action (place or shoot). seq counts actions from 1 in each game; by = 0 host, 1 friend.
-   *  pull (0 to 1) is only for drawing the cue's stroke */
+  /** both ways: a player's action (place, shoot, or skip: the host passes over a player who is away). seq counts
+   *  actions from 1 in each game; by = the player (0 host, 1 to 3 the friends). A friend sends its own to the host, the
+   *  host sends its own and every friend's on to everyone else. pull (0 to 1) is only for drawing the cue's stroke */
   act: { game: 'number', seq: 'number', by: 'number', action: 'object', pull: 'number' },
-  /** shooter -> other, about 12 times a second: the cue as it is now, for drawing. ghost is the cue ball in hand or null */
+  /** shooter -> everyone (through the host), about 12 times a second: the cue as it is now, for drawing. ghost is the cue ball in hand or null */
   aim: { game: 'number', seq: 'number', yaw: 'number', pull: 'number', offX: 'number', offY: 'number', elevDeg: 'number', ghost: 'object?' },
   /** host -> friend: the state's fingerprint once action `seq` has come to rest */
   check: { game: 'number', seq: 'number', tick: 'number', hash: 'string' },
@@ -125,8 +143,8 @@ const FIELDS = {
   needState: { game: 'number' },
   /** host -> friend: my whole state after action `seq`, plus the actions still waiting; take it over */
   state: { game: 'number', seq: 'number', state: 'object', queue: 'array' },
-  /** both ways: I pressed Rematch (want true) */
-  rematch: { game: 'number', want: 'boolean' },
+  /** both ways: player `by` pressed Rematch (want true); the host sends each one on to everyone else */
+  rematch: { game: 'number', want: 'boolean', by: 'number' },
   /** friend -> host: I pressed W A S D (the nudge, item 41) during the roll of action `seq`; dirX, dirZ is the table
    *  direction my view made of the key (one of the four). The host decides */
   nudgeAsk: { game: 'number', seq: 'number', dirX: 'number', dirZ: 'number' },
@@ -158,21 +176,25 @@ export function validate(m) {
 
 /** Makers: one per message, so the fields are always complete. */
 export const make = {
-  hello: (version, guestId) => ({ type: 'hello', protocol: PROTOCOL, version, guestId }),
-  welcome: version => ({ type: 'welcome', protocol: PROTOCOL, version }),
+  /** seat: the seat this friend had in this game (-1: none yet) */
+  hello: (version, guestId, seat) => ({ type: 'hello', protocol: PROTOCOL, version, guestId, seat: typeof seat === 'number' ? seat : -1 }),
+  welcome: (version, seat) => ({ type: 'welcome', protocol: PROTOCOL, version, seat }),
+  seat: seat => ({ type: 'seat', seat }),
+  /** @param {{seats:string[], skipping:boolean[], waitFor:number, waitMs:number}} r */
+  roster: r => ({ type: 'roster', seats: r.seats, skipping: r.skipping, waitFor: r.waitFor, waitMs: r.waitMs }),
   refuse: (reason, version) => ({ type: 'refuse', reason, version }),
   ping: () => ({ type: 'ping' }),
   bye: () => ({ type: 'bye' }),
   lobby: settings => ({ type: 'lobby', settings }),
   start: (game, opts, settings) => ({ type: 'start', game, opts, settings }),
-  /** @param {{game:number, opts:Object, settings:Object, state:Object, seq:number, queue:Object[], rematch:{host:boolean, guest:boolean}}} s */
+  /** @param {{game:number, opts:Object, settings:Object, state:Object, seq:number, queue:Object[], rematch:{list:boolean[]}}} s   rematch.list: who pressed Rematch, by player */
   resume: s => ({ type: 'resume', game: s.game, opts: s.opts, settings: s.settings, state: s.state, seq: s.seq, queue: s.queue, rematch: s.rematch }),
   act: (game, seq, by, action, pull) => ({ type: 'act', game, seq, by, action, pull }),
   aim: (game, seq, a) => ({ type: 'aim', game, seq, yaw: a.yaw, pull: a.pull, offX: a.offX, offY: a.offY, elevDeg: a.elevDeg, ghost: a.ghost }),
   check: (game, seq, tick, hash) => ({ type: 'check', game, seq, tick, hash }),
   needState: game => ({ type: 'needState', game }),
   state: (game, seq, state, queue) => ({ type: 'state', game, seq, state, queue }),
-  rematch: (game, want) => ({ type: 'rematch', game, want }),
+  rematch: (game, want, by) => ({ type: 'rematch', game, want, by }),
   nudgeAsk: (game, seq, dirX, dirZ) => ({ type: 'nudgeAsk', game, seq, dirX, dirZ }),
   nudge: (game, seq, tick, by, dirX, dirZ) => ({ type: 'nudge', game, seq, tick, by, dirX, dirZ }),
 };

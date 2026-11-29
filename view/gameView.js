@@ -150,8 +150,9 @@ function clipLength(x, z, dx, dz, hw, hl, maxLen) {
  * @param {import('../rules/types.js').TableGeometry} geom
  * @param {{table:Object, physics:Object}} data
  * @param {Object} controls   data/controls.json
- * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', tracks?:Object, miniFrame?:HTMLElement|null, miniSize?:string}} [opts]
+ * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', tracks?:Object, miniFrame?:HTMLElement|null, miniSize?:string, ballCount?:number}} [opts]
  *        tracks: data/tracks.json (the tracks from play on the felt). miniFrame: the frame round the small view from above.
+ *        ballCount: how many balls the games on this table have, the cue ball included (16; 23 or 30 on the big table, item 42).
  */
 export function createGameView(canvas, geom, data, controls, opts = {}) {
   const R = data.table.ball.radius, cam = controls.camera, T = data.table;
@@ -160,7 +161,8 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const cueLen = controls.cue.length;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   const tracks = createTracks(geom, opts.tracks);
-  const stage = createStage(renderer, geom, T, { cueLength: cueLen, quality: opts.quality || 'high', felt: opts.felt || 'green', marks: tracks });
+  const stage = createStage(renderer, geom, T, { cueLength: cueLen, quality: opts.quality || 'high', felt: opts.felt || 'green', marks: tracks, ballCount: opts.ballCount });
+  const NB = stage.balls.length;          // 16, or 23 or 30 on the big table (item 42)
   const scene = stage.scene, occ = stage.occ;
 
   // aim help
@@ -191,7 +193,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   let debugCam = null;                   // test only: a fixed camera to inspect a detail
 
   // what each ball was last seen doing, so a ball dropping into a pocket keeps its way
-  const lastVel = []; for (let i = 0; i < 16; i++) lastVel.push({ x: 0, y: 0, z: 0 });
+  const lastVel = []; for (let i = 0; i < NB; i++) lastVel.push({ x: 0, y: 0, z: 0 });
   /** @type {Map<number, any>} */
   const drops = new Map();
   const qTmp = new THREE.Quaternion(), vTmp = new THREE.Vector3();
@@ -472,7 +474,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     onEvents(events, shot, quiet) {
       for (const e of events) {
         if (quiet && (e.type === 'pocket' || e.type === 'nudge')) continue;   // item 49: a skipped part shows no drops and no jolts
-        if (e.type === 'pocket' && e.ball >= 0 && e.ball < 16) startDrop(e);
+        if (e.type === 'pocket' && e.ball >= 0 && e.ball < NB) startDrop(e);
         else if (e.type === 'cueStrike' && shot && e.ball === 0) tracks.add(e.x, e.z, shot.dirX, shot.dirZ, e.speed || 0);
         else if (e.type === 'rerack') tracks.clear();
         else if (e.type === 'nudge') {
@@ -488,6 +490,22 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     setMiniSize(name) { if (['small', 'medium', 'large', 'off'].includes(name) && name !== miniSize) { miniSize = name; if (name === 'off') miniFade = 0; resize(); } },
     /** Test only: true keeps the small view from above away (to measure what it costs). */
     blockMini(on) { miniBlocked = !!on; },
+    /**
+     * Test only: what drawing the picture as it stands costs. Draws it `n` times (after a few to warm up) and waits for
+     * the graphics card to finish; returns milliseconds per picture.
+     * @param {number} n
+     * @returns {number}
+     */
+    timeFrames(n) {
+      const gl = renderer.getContext(), px = new Uint8Array(4);
+      const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (let i = 0; i < 5; i++) renderer.render(scene, camera);
+      sync();
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) renderer.render(scene, camera);
+      sync();
+      return (performance.now() - t0) / n;
+    },
     /** Test only: a fingerprint of the tracks on the felt (two PCs online must match). */
     tracksPrint() { return tracks.fingerprint(); },
     /** Test only: look from a fixed place. A name (pocket, pocketTop, side, sideTop, rack, cushion, low, under, cueSide, ballN) or [x, y, z, lookX, lookY, lookZ, fov]; null for the game cameras. */
@@ -532,8 +550,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     /** @param {FrameInfo} f */
     render(f) {
       const st = f.state, a = f.alpha, p = f.prev, balls = stage.balls;
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < NB; i++) {
         const b = st.balls[i], m = balls[i];
+        if (!b) { m.visible = false; occ.setBall(i, 0, 0, 0, 0); continue; }
         if (b.where === 'table') {
           drops.delete(i);
           m.visible = true;

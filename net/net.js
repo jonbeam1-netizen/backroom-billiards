@@ -1,13 +1,21 @@
-// The one door to the other PC (build rule 10): host a code, join a code, send, receive, status, close.
+// The one door to the other PCs (build rule 10): host a code, join a code, send, receive, status, close.
 // Underneath is PeerJS (lib/peerjs.min.js, loaded the first time online play is used): its free public
-// service introduces the two PCs, then they talk directly. No game logic lives here.
+// service introduces the PCs, then they talk directly. No game logic lives here.
+//
+// Who talks to whom: every friend connects only to the host. The host's PC is the hub: it hears every friend and
+// sends to all of them. On the 7, 8 and 9-foot tables the host lets one friend in (player 1); on the 12-foot table up
+// to three (players 1, 2 and 3, item 42 stage 3). Online.js says which with setRoom().
 //
 // What this file looks after on its own:
-// - keepalive: a 'ping' every keepaliveMs; nothing heard for timeoutMs means the connection is lost
-// - the host lets one friend in; a third player is told the game is full; a different version is refused
+// - keepalive: a 'ping' every keepaliveMs on every connection; nothing heard for timeoutMs means that connection is lost
+// - the seats: a friend gets the lowest free seat in the lobby; a friend who leaves the lobby frees their seat and the
+//   friends after them move up one (a 'seat' message tells them); a friend who loses the connection keeps their seat
+// - once the game runs (lock()), nobody new gets in: only a returning player, into their own seat (known by the id
+//   of their copy of the game, or by the seat their tab says it had), or a newcomer into a seat whose player is away; anyone else
+//   is told the game is full or already running; a different version is refused
 // - a new code that is already taken is swapped for another; a resumed code that the service still holds is
 //   tried again until it is free
-// - the friend keeps trying to reach the host again after any loss, until the host says bye
+// - a friend keeps trying to reach the host again after any loss, until the host says bye
 // - both sides get back in touch with the PeerJS service after losing it
 import { PROTOCOL, make, validate, makeCode, peerIdFor } from './protocol.js';
 
@@ -30,50 +38,86 @@ export function loadPeerJs() {
   return peerLoad;
 }
 
+/** The most friends the host can take: three on the 12-foot table. */
+export const MAX_FRIENDS = 3;
+
+/**
+ * This copy's player id (new on every page load) and the seat this tab had in a game (code and seat, kept in the
+ * tab's own session storage), so that a friend who reloads the page asks for their own seat back. A second window
+ * (or another PC) has its own. Not settings, not the save entry.
+ * @param {string} key
+ * @returns {{guestId:string, code:string, seat:number, save:() => void}}
+ */
+function tabIdentity(key) {
+  const name = 'backroom-billiards-seat' + (key ? '-' + key : '');
+  let v = null;
+  try { v = JSON.parse(sessionStorage.getItem(name) || 'null'); } catch (e) { v = null; }
+  const id = {
+    guestId: Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
+    code: v && typeof v.code === 'string' ? v.code : '',
+    seat: v && typeof v.seat === 'number' ? v.seat : -1,
+    save() { try { sessionStorage.setItem(name, JSON.stringify({ code: id.code, seat: id.seat })); } catch (e) { /* no storage: fine */ } },
+  };
+  return id;
+}
+
 /**
  * @typedef {Object} NetStatus
  * @property {'none'|'host'|'guest'} role
  * @property {string} code          the join code (upper case), '' until known
  * @property {'idle'|'opening'|'open'|'failed'|'closed'} phase
  *           opening: getting the code (host) or finding the game (friend); open: the code is ours (host) or we were let in once (friend)
- * @property {boolean} link         the other player is connected right now
+ * @property {boolean} link         friend: connected to the host right now. Host: at least one friend is connected right now
  * @property {boolean} server       in touch with the PeerJS service
- * @property {boolean} everLinked   the other player was connected at least once
- * @property {string} reason        failed: 'unreachable' | 'notFound' | 'full' | 'version' | 'cannotConnect' | 'taken' | 'noPeerJs'
+ * @property {boolean} everLinked   another player was connected at least once
+ * @property {string} reason        failed: 'unreachable' | 'notFound' | 'full' | 'fullBig' | 'running' | 'version' | 'cannotConnect' | 'taken' | 'noPeerJs'
  *                                  link down: 'friendLost' | 'friendLeft' | 'hostLost' | 'hostLeft'; host resuming: 'codeBusy'
  * @property {string} otherVersion  the other side's version (after hello/welcome/refuse)
  * @property {number} busyMs        host: how long the code has been found still held (0 when not)
  * @property {number} lastBusyMs    host: how long the code was held the last time it came free (for the report)
+ * @property {number} seat          this PC's player: 0 the host, 1 to 3 a friend (-1 not yet let in)
+ * @property {string[]} seats       host: per player 0 to 3: '' (no one), 'in', 'lost' or 'left' (player 0, the host, is 'in')
+ * @property {number} friends       host: how many seats friends hold (connected or not)
  */
 
 /**
  * @param {Object} o
  * @param {string} o.version                  this game's version (the play-test number)
  * @param {Object} o.timing                   data/net.json
- * @param {(msg:Object) => void} o.onMessage  a checked game message from the other side
+ * @param {(msg:Object, from:number) => void} o.onMessage  a checked game message; from: the player who sent it (host: 1 to 3; friend: 0)
  * @param {(s:NetStatus) => void} o.onStatus  called on every status change
+ * @param {string} [o.tabKey]                 test only: keeps several copies in one browser tab apart (each its own id)
  */
 export function createNet(o) {
   const T = o.timing;
   /** @type {NetStatus} */
-  const st = { role: 'none', code: '', phase: 'idle', link: false, server: false, everLinked: false, reason: '', otherVersion: '', busyMs: 0, lastBusyMs: 0 };
-  const guestId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const st = { role: 'none', code: '', phase: 'idle', link: false, server: false, everLinked: false, reason: '', otherVersion: '', busyMs: 0, lastBusyMs: 0, seat: -1, seats: ['', '', '', ''], friends: 0 };
+  const ident = tabIdentity(o.tabKey || '');
+  const guestId = ident.guestId;
   let peer = null;           // the PeerJS object
-  let conn = null;           // the live connection to the other player
-  let attempt = null;        // friend: a connection being tried
-  let friendId = '';         // host: the guestId of the friend now in
+  // friend
+  let conn = null;           // the live connection to the host
+  let attempt = null;        // a connection being tried
   let lastHeard = 0;
-  let closing = false;
-  let wantCode = '';         // host: the code to (re)open; '' picks a new one
-  let busySince = 0;
   let joinFails = 0;
   let retryTimer = 0;
-  let deafConn = null;       // test only: a connection that silently stops working
+  // host
+  /** @type {({conn:any, guestId:string, lastHeard:number, link:boolean, reason:string}|null)[]} */
+  let seats = [null, null, null, null];   // index 1 to 3: the friends' seats (index 0 is the host itself)
+  let maxFriends = 1;        // how many friends the lobby lets in (setRoom)
+  let locked = false;        // the game runs: only returning players get in
+  let gameSeats = 0;         // while locked: the friends' seats in the game (1 to gameSeats)
+  let wantCode = '';         // the code to (re)open; '' picks a new one
+  let busySince = 0;
+  // both
+  let closing = false;
+  const deaf = new Set();    // test only: connections that silently stop working
+  let heldAway = false;      // test only: a friend that lost the connection does not try to come back yet
   const timers = new Set();
   const now = () => Date.now();
 
   function later(ms, fn) { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; }
-  function emit() { o.onStatus({ ...st }); }
+  function emit() { o.onStatus({ ...st, seats: st.seats.slice() }); }
   /** @param {Partial<NetStatus>} p */
   function set(p) { Object.assign(st, p); emit(); }
   function fail(reason, extra) {
@@ -84,28 +128,102 @@ export function createNet(o) {
     for (const t of timers) clearTimeout(t);
     timers.clear(); retryTimer = 0;
     const p = peer; peer = null; conn = null; attempt = null;
+    for (let i = 1; i <= MAX_FRIENDS; i++) if (seats[i]) seats[i].conn = null;
     if (p) try { p.destroy(); } catch (e) { /* already gone */ }
   }
   const keep = setInterval(beat, T.keepaliveMs);
 
   /** Keepalive: say we are here, and notice when the other side has gone quiet. */
   function beat() {
-    if (!conn || !st.link || closing) return;
+    if (closing) return;
+    if (st.role === 'host') {
+      for (let i = 1; i <= MAX_FRIENDS; i++) {
+        const s = seats[i];
+        if (!s || !s.link || !s.conn) continue;
+        if (now() - s.lastHeard > T.timeoutMs) { seatGone(i, 'friendLost'); continue; }
+        rawSend(s.conn, make.ping());
+      }
+      return;
+    }
+    if (!conn || !st.link) return;
     if (now() - lastHeard > T.timeoutMs) { linkLost(); return; }
-    rawSend(make.ping());
+    rawSend(conn, make.ping());
   }
-  function rawSend(msg) {
-    if (!conn || conn === deafConn) return false;
-    try { conn.send(msg); return true; } catch (e) { return false; }
+  function rawSend(c, msg) {
+    if (!c || deaf.has(c)) return false;
+    try { c.send(msg); return true; } catch (e) { return false; }
   }
-  /** The connection to the other player is gone (timeout, or it closed). */
+  /** Friend: the connection to the host is gone (timeout, or it closed). */
   function linkLost() {
     const c = conn; conn = null;
     if (c) try { c.close(); } catch (e) { /* fine */ }
-    if (st.role === 'host') set({ link: false, reason: st.reason === 'friendLeft' ? 'friendLeft' : 'friendLost' });
-    else { set({ link: false, reason: 'hostLost' }); retryConnect(); }
+    set({ link: false, reason: 'hostLost' }); retryConnect();
   }
   function peerOpts() { return { debug: 0 }; }
+
+  // ------------------------------------------------------------------ host: the seats
+
+  /** The host's status fields that come from the seats. */
+  function seatStatus(reason) {
+    const list = ['in', '', '', ''];
+    let link = false, friends = 0;
+    for (let i = 1; i <= MAX_FRIENDS; i++) {
+      const s = seats[i];
+      if (!s) continue;
+      friends++;
+      list[i] = s.link ? 'in' : s.reason === 'friendLeft' ? 'left' : 'lost';
+      if (s.link) link = true;
+    }
+    const p = { seats: list, friends, link };
+    if (reason !== undefined) p.reason = reason;
+    else if (link && (st.reason === 'friendLost' || st.reason === 'friendLeft')) p.reason = '';
+    set(p);
+  }
+  /** A seat's friend is heard from often enough to count as there. */
+  function alive(s) { return !!s && s.link && now() - s.lastHeard < T.friendAliveMs; }
+  /**
+   * Host: which seat a friend saying hello gets, or -1 (not let in).
+   * @param {string} gid  their tab's id
+   * @param {number} claim  the seat they say they had (-1: none)
+   */
+  function pickSeat(gid, claim) {
+    const range = locked ? gameSeats : maxFriends;
+    for (let i = 1; i <= MAX_FRIENDS; i++) if (seats[i] && seats[i].guestId === gid) return i <= range ? i : -1;   // their own seat
+    if (claim >= 1 && claim <= range && (locked || seats[claim]) && !alive(seats[claim])) return claim;         // the seat they had (they reloaded, or the host reopened the game)
+    if (!locked) for (let i = 1; i <= range; i++) if (!seats[i]) return i;                                     // a free seat in the lobby
+    for (let i = 1; i <= range; i++) if (locked && !seats[i]) return i;                                       // a seat nobody has come back to yet
+    for (let i = 1; i <= range; i++) if (seats[i] && !alive(seats[i])) return i;                              // a seat whose player is away
+    return -1;
+  }
+  /** Host: the friend in seat i is gone: lost (the connection broke) or left (said bye). */
+  function seatGone(i, reason) {
+    const s = seats[i];
+    if (!s) return;
+    const c = s.conn; s.conn = null;
+    if (c) try { c.close(); } catch (e) { /* fine */ }
+    s.link = false; s.reason = reason;
+    if (!locked && reason === 'friendLeft') { seats[i] = null; closeUp(s2 => !!s2); }
+    const anyLink = seats.some(x => x && x.link);
+    seatStatus(anyLink ? undefined : reason);
+  }
+  /**
+   * Host: keep the seats for which `keep` is true and close them up in order (seats 1, 2, 3 with no gaps). A friend
+   * whose seat number changes is told. Returns where each old seat went: map[old] = new seat, or -1 (left out).
+   * @param {(s:Object) => boolean} keep
+   * @returns {number[]}
+   */
+  function closeUp(keep) {
+    const map = [0, -1, -1, -1], out = [null, null, null, null];
+    let n = 0;
+    for (let i = 1; i <= MAX_FRIENDS; i++) {
+      const s = seats[i];
+      if (!s || !keep(s)) { if (s && s.conn) { const c = s.conn; s.conn = null; try { c.close(); } catch (e) { /* fine */ } } continue; }
+      out[++n] = s; map[i] = n;
+      if (n !== i && s.conn) rawSend(s.conn, make.seat(n));
+    }
+    seats = out;
+    return map;
+  }
 
   // ------------------------------------------------------------------ host
 
@@ -162,7 +280,8 @@ export function createNet(o) {
       });
     });
   }
-  /** Host: a new connection. It must say hello; then it is let in, or told why not. */
+  const seatOf = c => { for (let i = 1; i <= MAX_FRIENDS; i++) if (seats[i] && seats[i].conn === c) return i; return -1; };
+  /** Host: a new connection. It must say hello; then it gets a seat, or is told why not. */
   function incoming(c) {
     let accepted = false;
     const t = later(T.helloTimeoutMs, () => { if (!accepted) try { c.close(); } catch (e) { /* fine */ } });
@@ -173,21 +292,25 @@ export function createNet(o) {
         if (d.type !== 'hello') return;
         clearTimeout(t); timers.delete(t);
         if (d.version !== o.version || d.protocol !== PROTOCOL) { refuse('version'); return; }
-        const sameFriend = d.guestId === friendId;
-        if (conn && conn !== c && !sameFriend && st.link && now() - lastHeard < T.friendAliveMs) { refuse('full'); return; }
-        if (conn && conn !== c) { const old = conn; conn = null; try { old.close(); } catch (e) { /* fine */ } }
-        accepted = true; conn = c; friendId = d.guestId; lastHeard = now();
-        try { c.send(make.welcome(o.version)); } catch (e) { /* the close handler sees it */ }
-        set({ link: true, everLinked: true, reason: '', otherVersion: d.version });
+        const i = pickSeat(d.guestId, typeof d.seat === 'number' ? d.seat : -1);
+        if (i < 0) { refuse(maxFriends <= 1 ? 'full' : locked ? 'running' : 'fullBig'); return; }
+        const old = seats[i];
+        if (old && old.conn && old.conn !== c) { const oc = old.conn; old.conn = null; try { oc.close(); } catch (e) { /* fine */ } }
+        seats[i] = { conn: c, guestId: d.guestId, lastHeard: now(), link: true, reason: '' };
+        accepted = true;
+        try { c.send(make.welcome(o.version, i)); } catch (e) { /* the close handler sees it */ }
+        st.everLinked = true; st.otherVersion = d.version;
+        seatStatus('');
         return;
       }
-      if (c !== conn || c === deafConn) return;
-      lastHeard = now();
+      const i = seatOf(c);
+      if (i < 0 || deaf.has(c)) return;
+      seats[i].lastHeard = now();
       if (d.type === 'ping') return;
-      if (d.type === 'bye') { conn = null; try { c.close(); } catch (e) { /* fine */ } set({ link: false, reason: 'friendLeft' }); return; }
-      o.onMessage(d);
+      if (d.type === 'bye') { seatGone(i, 'friendLeft'); return; }
+      o.onMessage(d, i);
     });
-    c.on('close', () => { if (c === conn && !closing) { conn = null; set({ link: false, reason: st.reason === 'friendLeft' ? 'friendLeft' : 'friendLost' }); } });
+    c.on('close', () => { const i = seatOf(c); if (i >= 0 && !closing) seatGone(i, 'friendLost'); });
     c.on('error', () => { /* the close handler or the keepalive sees it */ });
   }
 
@@ -196,6 +319,7 @@ export function createNet(o) {
   async function join(code) {
     reset('guest');
     st.code = code;
+    if (ident.code !== code) { ident.code = code; ident.seat = -1; ident.save(); }
     let Peer;
     try { Peer = await loadPeerJs(); } catch (e) { fail('noPeerJs'); return; }
     if (closing) return;
@@ -245,23 +369,25 @@ export function createNet(o) {
       attempt = null; try { c.close(); } catch (e) { /* fine */ }
       noteJoinFail();
     });
-    c.on('open', () => { if (attempt === c) try { c.send(make.hello(o.version, guestId)); } catch (e) { /* the timeout tries again */ } });
+    c.on('open', () => { if (attempt === c) try { c.send(make.hello(o.version, guestId, ident.code === st.code ? ident.seat : -1)); } catch (e) { /* the timeout tries again */ } });
     c.on('data', d => {
       if (closing || !validate(d)) return;
       if (!welcomed) {
         if (attempt !== c) return;
-        if (d.type === 'refuse') { attempt = null; fail(d.reason === 'version' ? 'version' : 'full', { otherVersion: d.version }); return; }
+        if (d.type === 'refuse') { attempt = null; fail(['version', 'full', 'fullBig', 'running'].includes(d.reason) ? d.reason : 'full', { otherVersion: d.version }); return; }
         if (d.type !== 'welcome') return;
         if (d.version !== o.version || d.protocol !== PROTOCOL) { attempt = null; fail('version', { otherVersion: d.version }); return; }
         welcomed = true; attempt = null; conn = c; lastHeard = now(); joinFails = 0;
-        set({ phase: 'open', link: true, everLinked: true, reason: '', otherVersion: d.version });
+        ident.seat = d.seat; ident.save();
+        set({ phase: 'open', link: true, everLinked: true, reason: '', otherVersion: d.version, seat: d.seat });
         return;
       }
-      if (c !== conn || c === deafConn) return;
+      if (c !== conn || deaf.has(c)) return;
       lastHeard = now();
       if (d.type === 'ping') return;
       if (d.type === 'bye') { conn = null; try { c.close(); } catch (e) { /* fine */ } set({ link: false, reason: 'hostLeft' }); return; }
-      o.onMessage(d);
+      if (d.type === 'seat') { ident.seat = d.seat; ident.save(); set({ seat: d.seat }); return; }
+      o.onMessage(d, 0);
     });
     c.on('close', () => {
       if (closing) return;
@@ -279,6 +405,7 @@ export function createNet(o) {
     retryTimer = later(T.reconnectDelayMs, () => {
       retryTimer = 0;
       if (closing || conn) return;
+      if (heldAway) { retryConnect(); return; }   // test only: this friend stays away for now
       if (!peer || peer.destroyed) { loadPeerJs().then(P => { if (!closing && !conn) startGuestPeer(P); }); return; }
       if (peer.disconnected) { try { peer.reconnect(); } catch (e) { /* tried again below */ } retryConnect(); return; }
       attempt = null;
@@ -290,8 +417,10 @@ export function createNet(o) {
 
   function reset(role) {
     closing = false; shutDown();
-    friendId = ''; busySince = 0; joinFails = 0; deafConn = null;
-    Object.assign(st, { role, code: '', phase: 'opening', link: false, server: false, everLinked: false, reason: '', otherVersion: '', busyMs: 0 });
+    seats = [null, null, null, null]; maxFriends = 1; locked = false; gameSeats = 0;
+    busySince = 0; joinFails = 0; deaf.clear(); heldAway = false;
+    Object.assign(st, { role, code: '', phase: 'opening', link: false, server: false, everLinked: false, reason: '', otherVersion: '', busyMs: 0,
+      seat: role === 'host' ? 0 : -1, seats: role === 'host' ? ['in', '', '', ''] : ['', '', '', ''], friends: 0 });
     emit();
   }
 
@@ -300,19 +429,71 @@ export function createNet(o) {
     host,
     /** Join the game with this code. @param {string} code */
     join,
-    /** Send a message to the other player. False when not connected. @param {Object} msg */
-    send(msg) { return st.link ? rawSend(msg) : false; },
+    /** Send a message: the friend to the host; the host to every connected friend. False when nobody got it. @param {Object} msg */
+    send(msg) {
+      if (st.role === 'host') {
+        let any = false;
+        for (let i = 1; i <= MAX_FRIENDS; i++) if (seats[i] && seats[i].link && rawSend(seats[i].conn, msg)) any = true;
+        return any;
+      }
+      return st.link ? rawSend(conn, msg) : false;
+    },
+    /** Host: send to one friend (player 1 to 3). @param {number} seat @param {Object} msg */
+    sendTo(seat, msg) { const s = st.role === 'host' ? seats[seat] : null; return !!(s && s.link) && rawSend(s.conn, msg); },
+    /** Host: send to every connected friend but one (passing a friend's message on). @param {number} seat @param {Object} msg */
+    sendExcept(seat, msg) {
+      let any = false;
+      if (st.role === 'host') for (let i = 1; i <= MAX_FRIENDS; i++) if (i !== seat && seats[i] && seats[i].link && rawSend(seats[i].conn, msg)) any = true;
+      return any;
+    },
     /** @returns {NetStatus} */
-    status: () => ({ ...st }),
+    status: () => ({ ...st, seats: st.seats.slice() }),
     /**
-     * Leave on purpose: tell the other side, then let go of everything.
+     * Host: how many friends the lobby lets in (1 on the 7, 8 and 9-foot tables, 3 on the 12-foot table). With `players`
+     * (a match taken up again after the host's game was closed): the game runs with that many players, and only they
+     * get back in.
+     * @param {{max:number, players?:number}} r
+     */
+    setRoom(r) {
+      maxFriends = Math.max(1, Math.min(MAX_FRIENDS, r.max | 0));
+      if (typeof r.players === 'number') { locked = true; gameSeats = Math.max(1, Math.min(MAX_FRIENDS, r.players - 1)); }
+    },
+    /**
+     * Host, at Start: the seats of friends who are not connected now are given up, the others close up (seats 1, 2,
+     * ...), and from now on only the players of this game get back in. Returns how many players the game has.
+     * @returns {number}
+     */
+    lock() {
+      closeUp(s => s.link);
+      locked = true;
+      gameSeats = seats.filter(Boolean).length;
+      seatStatus();
+      return 1 + gameSeats;
+    },
+    /**
+     * Host, at a rematch: players who are away are left out of the next game, the others close up. Returns where
+     * each player went: map[old] = new player number, or -1 (left out); the host stays 0.
+     * @returns {number[]}
+     */
+    rematchSeats() {
+      const map = closeUp(s => s.link);
+      gameSeats = seats.filter(Boolean).length;
+      seatStatus();
+      return map;
+    },
+    /**
+     * Leave on purpose: tell the other side(s), then let go of everything.
      * @param {boolean} [quiet] true: no 'bye' (the page is closing; the host's match is kept to resume)
      */
     close(quiet) {
       if (st.role === 'none') return;
-      if (!quiet && conn) rawSend(make.bye());
+      if (!quiet) {
+        if (st.role === 'host') { for (let i = 1; i <= MAX_FRIENDS; i++) if (seats[i] && seats[i].conn) rawSend(seats[i].conn, make.bye()); }
+        else if (conn) rawSend(conn, make.bye());
+      }
       closing = true;
       const p = peer; peer = null; conn = null; attempt = null;
+      for (let i = 1; i <= MAX_FRIENDS; i++) if (seats[i]) seats[i].conn = null;
       for (const t of timers) clearTimeout(t);
       timers.clear(); retryTimer = 0;
       if (p) setTimeout(() => { try { p.destroy(); } catch (e) { /* fine */ } }, quiet ? 0 : 300);
@@ -323,11 +504,23 @@ export function createNet(o) {
     dispose() { clearInterval(keep); },
     // test only
     debug: {
-      /** The connection breaks now, as if the cable was pulled on this side (the other side sees it close). */
-      drop() { if (conn) linkLost(); },
-      /** The connection stops carrying anything in either direction, without closing: only the keepalive notices. */
-      deafen() { deafConn = conn; },
+      /** The connection breaks now, as if the cable was pulled on this side (the other side sees it close). Host: one friend's (seat), or all. */
+      drop(seat) {
+        if (st.role === 'host') { for (let i = 1; i <= MAX_FRIENDS; i++) if ((seat === undefined || seat === i) && seats[i] && seats[i].link) seatGone(i, 'friendLost'); }
+        else if (conn) linkLost();
+      },
+      /** The connection(s) stop carrying anything in either direction, without closing: only the keepalive notices. */
+      deafen() {
+        if (st.role === 'host') { for (let i = 1; i <= MAX_FRIENDS; i++) if (seats[i] && seats[i].conn) deaf.add(seats[i].conn); }
+        else if (conn) deaf.add(conn);
+      },
       guestId: () => guestId,
+      /** Friend: true loses the connection now and stays away (no tries to come back) until called with false. */
+      stayAway(on) {
+        heldAway = !!on;
+        if (heldAway && conn) linkLost();
+        else if (!heldAway && !conn) retryConnect();
+      },
     },
   };
 }
