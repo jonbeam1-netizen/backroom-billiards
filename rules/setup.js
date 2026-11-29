@@ -1,6 +1,6 @@
 // A new game: the 8-ball rack and the cue ball on the line. No trig.
 
-import { buildTable } from './table.js';
+import { buildTable, ballScale } from './table.js';
 import { getConst } from './physics.js';
 import { random } from './rng.js';
 import { newNudge } from './nudge.js';
@@ -43,21 +43,25 @@ export function makeBall(id, x, y, z) {
  * table's rules and has the extra fields `players` and `order` (see types.js, PartyState). A practice game with
  * opts.players 3 or 4 only gets the bigger rack and the `players` field. Every other game has neither field and is
  * made, plays and hashes exactly as before item 42.
+ * Smaller balls (item 62): opts.ballSize 'small' or 'tiny' (any ball size in data/table.json ball.sizes other than
+ * the normal one) gives the state `ballSize`, and the whole game is played with balls that size. Any other value,
+ * or none, is the normal ball: the state has no such field and is made, plays and hashes exactly as before item 62.
  * @param {{table:Object, physics:Object}} data
- * @param {{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, players?:number, order?:number[]}} opts
+ * @param {{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, players?:number, order?:number[], ballSize?:string}} opts
  * @returns {GameState}
  */
 export function createGame(data, opts) {
   const o = opts || {};
   const size = o.size ? String(o.size) : String(data.table.defaultSize);
-  const geo = buildTable(data, size);
-  const k = getConst(data);
   /** @type {GameState} */
   const state = {
     tick: 0, mode: 'practice', size,
     seed: (typeof o.seed === 'number' ? o.seed : 1) | 0,
     phase: 'aim', balls: [], shots: 0,
   };
+  if (ballScale(data, o.ballSize) !== 1) /** @type {any} */ (state).ballSize = o.ballSize;
+  const geo = buildTable(data, size, state.ballSize);
+  const k = getConst(data, state.ballSize);
   const players = o.players === 3 || o.players === 4 ? o.players : 2;
   const party = o.mode === 'match' && (players > 2 || size === BIG_SIZE);
   if (players > 2) /** @type {any} */ (state).players = players;

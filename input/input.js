@@ -152,6 +152,7 @@ export function createInput(target, controls) {
   let paused = false;          // a panel (settings) is open over the table: the table takes no mouse or keys
   // the settings screen: aim sensitivity (a multiplier on every turning rate) and fine aim kept on without Shift
   let aimSpeed = 1, fineLock = false;
+  let handSpeed = 0, handT = 0;   // item 63: the hand's smoothed speed while aiming (mouse steps a second) and the last event's time
   /** @type {((on:boolean) => void)|null} */
   let onFineToggle = null;
   let wanted = false;          // aiming is on (right click toggles it)
@@ -342,8 +343,27 @@ export function createInput(target, controls) {
     // idle (item 53): moving the mouse does nothing to the cue
     if (powerState()) {
       if (e.target === target) pullPx = Math.max(0, Math.min(controls.power.pullPixels, pullPx - (dx * axisX + dy * axisY)));
-    } else if (mode === 'aim' && wanted && captured()) aim += dx * controls.aim.radPerPixel * turnFactor();
+    } else if (mode === 'aim' && wanted && captured()) aim += dx * controls.aim.radPerPixel * turnFactor() * handFactor(dx, e.timeStamp);
   });
+  /**
+   * Item 63: the share of the turning rate for this mouse movement, by how fast the hand moves. A slow, careful
+   * movement turns the cue in very small steps (slowShare of the full rate), so the aim is not stuck to a grid of
+   * mouse steps; a quick sweep turns at the full rate. The hand's speed (mouse steps a second) is smoothed over
+   * speedSmoothMs so single events do not flip the rate. Exactly 1 at fastSpeed and above.
+   * @param {number} dx  mouse steps in this event  @param {number} t  the event's time, ms
+   */
+  function handFactor(dx, t) {
+    const a = controls.aim;
+    if (!(a.slowShare > 0 && a.slowShare < 1) || !(a.fastSpeed > a.slowSpeed)) return 1;
+    const gap = Math.min(100, Math.max(1, t - handT));
+    handT = t;
+    const now = (dx < 0 ? -dx : dx) / (gap / 1000);
+    handSpeed += (now - handSpeed) * (1 - Math.exp(-gap / (a.speedSmoothMs > 0 ? a.speedSmoothMs : 50)));
+    if (handSpeed >= a.fastSpeed) return 1;
+    if (handSpeed <= a.slowSpeed) return a.slowShare;
+    const u = (handSpeed - a.slowSpeed) / (a.fastSpeed - a.slowSpeed);
+    return a.slowShare + (1 - a.slowShare) * u * u * (3 - 2 * u);
+  }
   target.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('keydown', e => {
     if (typing(e)) return;
@@ -503,6 +523,17 @@ export function createInput(target, controls) {
     bindElevation(el) {
       el.addEventListener('input', () => { if (mode === 'aim' || mode === 'point') elevSet = Number(el.value); });
       el.addEventListener('change', () => el.blur());
+    },
+    /**
+     * The reset button on the cue ball picture: the hit point goes back to the centre and the cue to its lowest
+     * angle (the table clamps the angle to its lowest). The click never reaches the table.
+     * @param {HTMLElement} el
+     */
+    bindSpinReset(el) {
+      el.addEventListener('click', () => {
+        el.blur();
+        if (mode === 'aim' || mode === 'point') { spinSet = { x: 0, y: 0 }; elevSet = 0; }
+      });
     },
     /**
      * Everything since the last call. Call once per frame.

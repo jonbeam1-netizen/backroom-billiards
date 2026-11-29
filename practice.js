@@ -25,6 +25,7 @@
 //   the host's state as after any difference.
 import * as rules from './rules/index.js';
 import { buildTable, createGame, step, firstContact, previewShot, canPlaceCue, hashState, cloneState, runReplay } from './rules/index.js';
+import { shortLines } from './rules/preview.js';
 import { createGameView } from './view/gameView.js';
 import { playEvents } from './audio/audio.js';
 import { make } from './net/protocol.js';
@@ -32,6 +33,8 @@ import { ballColour } from './view/textures.js';
 
 const TICK = 1 / 60;
 const AIM_HELP = ['short', 'full', 'none'];
+/** The longest line of help text (while the cue is drawn); item 61 keeps room for it under the message line from above. */
+const POWER_HINT = 'Power: move the mouse back to draw the cue · Left click: shoot · Right click: aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue';
 
 /**
  * What online.js gives the table in online mode.
@@ -117,9 +120,16 @@ export function startPractice(o) {
   const size = online ? String(online.opts.size) : players > 2 ? rules.BIG_SIZE : (testSize || data.table.defaultSize);
   const ballCount = players === 4 ? 30 : players === 3 ? 23 : 16;   // the cue ball included
   const testSpeed = Math.max(1, Math.min(20, Number(testQ.get('speed')) || 1));
-  const geom = buildTable(data, size);
+  // item 62: the ball size. Online: the host's lobby setting (in the game's options; a match kept from before has none:
+  // normal). Practice: the settings screen's "Practice table" choice (o.ballSize), which can change while the table is
+  // open (setBallSize). ?balls=normal|small|tiny (practice and the local match) is a test switch that wins at the start.
+  const BALL_SIZES = ['normal', 'small', 'tiny'];
+  const testBalls = BALL_SIZES.includes(testQ.get('balls')) ? testQ.get('balls') : '';
+  let ballSize = online ? (BALL_SIZES.includes(online.opts.ballSize) ? online.opts.ballSize : 'normal') : (testBalls || (BALL_SIZES.includes(o.ballSize) ? o.ballSize : 'normal'));
+  let geom = buildTable(data, size, ballSize);
   const picture = o.look || {};
-  const view = createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize, ballCount });
+  const makeView = () => createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize, ballCount });
+  let view = makeView();
   input.setTable(true);
   const prev = new Float32Array(ballCount * 3);
   const phys = data.physics;
@@ -172,7 +182,29 @@ export function startPractice(o) {
     // item 46: balls shot off the table go back on. Practice has no button for it (the row would not fit on one line at
     // 800 px wide), so practice always uses the default, on; the local match: on unless ?offtable=stay
     if (isMatch ? o.ballsBack !== false : true) opts.ballsBack = true;
+    if (ballSize !== 'normal') opts.ballSize = ballSize;   // item 62
     newGame(opts);
+  }
+  /**
+   * Item 62, the practice table only: balls of another size. The table and its balls are drawn again for that size
+   * (a new view: the cushion's nose follows the ball size) and the practice table is racked at once.
+   * @param {'normal'|'small'|'tiny'} name
+   * @returns {boolean}
+   */
+  function setBallSize(name) {
+    if (!running || isMatch || !BALL_SIZES.includes(name) || name === ballSize) return false;
+    ballSize = name;
+    const mode = viewBeforePlace || view.getMode();
+    viewBeforePlace = null;
+    view.dispose();
+    geom = buildTable(data, size, ballSize);
+    view = makeView();
+    view.setMode(mode);
+    if (testQ.get('cam')) view.setDebugCamera(/^[-\d.,]+$/.test(testQ.get('cam')) ? testQ.get('cam').split(',').map(Number) : testQ.get('cam'));
+    pvLast = null; pvState = null;
+    rack();
+    showButtons();
+    return true;
   }
   function showButtons() {
     hud.aimHelpBtn.textContent = 'Aim help: ' + AIM_HELP[aimHelp];
@@ -288,25 +320,30 @@ export function startPractice(o) {
       elevSin: e.sin, elevCos: e.cos };
   }
 
-  // ---- the full aim help's look-ahead (item 40): the shot played ahead with the real rules, re-run only when
-  // something it depends on changes (the cue values, or the balls)
-  const previewLimits = (controls.aimHelp && controls.aimHelp.preview) || { maxTicks: 600, cueAfterLength: 0.4, cueAfterTicks: 90, targetLength: 1.6, pointSpacing: 0.008 };
+  // ---- the aim help's look-ahead (items 40 and 60): the shot played ahead with the real rules, for the short and
+  // the full aim help alike, re-run only when something it depends on changes (the cue values, or the balls)
+  const previewLimits = (controls.aimHelp && controls.aimHelp.preview) || { maxTicks: 600, cueAfterLength: 0.4, cueAfterTicks: 90, targetLength: 1.6, pointSpacing: 0.008, pullWhileAiming: 0.5 };
+  const shortLength = (controls.aimHelp && controls.aimHelp.short && controls.aimHelp.short.targetLength) || 0.13;
   const pvKey = new Float64Array(5 + ballCount * 4), pvNew = new Float64Array(5 + ballCount * 4);
-  let pvState = null, pvPhase = '', pvLast = null;
+  let pvState = null, pvPhase = '', pvLast = null, pvShort = null, pvShortOf = null, pvDrawn = null;
   const pvStats = { runs: 0, totalMs: 0, maxMs: 0, lastMs: 0 };
-  // a plain shot (item 47): the tip on the centre and the cue not raised. The full aim help then keeps the old straight
-  // lines at every power (no look-ahead), so they never move while power is added
-  const plainCfg = (controls.aimHelp && controls.aimHelp.plain) || { tipTolerance: 0.02, elevToleranceDeg: 0.5 };
-  /** True for a plain shot: the tip on the centre of the cue ball and the cue at its lowest angle. */
-  function plainShot(offX, offY, deg) {
-    return Math.hypot(offX, offY) <= plainCfg.tipTolerance && deg <= minElev + plainCfg.elevToleranceDeg;
-  }
   /**
-   * The look-ahead for these cue values, or null when there is no power on the cue yet (then the full aim help
-   * draws the plain straight lines, as before item 40).
+   * Item 60: the pull the lines are worked out for. While the cue has no power that can shoot (idle, aiming, or a
+   * pull too small to shoot) they assume a medium shot (aimHelp.preview.pullWhileAiming); from the smallest pull that
+   * can shoot on, the real pull.
    */
-  function shotPreview(y, pull, deg, offX, offY) {
-    if (!(pull >= controls.power.minPullToShoot)) { pvLast = null; pvState = null; return null; }
+  function linePull(pull) {
+    if (pull >= controls.power.minPullToShoot) return pull;
+    return typeof previewLimits.pullWhileAiming === 'number' ? previewLimits.pullWhileAiming : 0.5;
+  }
+  /** The short aim help's lines from a look-ahead (the same object for the same look-ahead, so the view keeps its lines). */
+  function shortOf(pv) {
+    if (pvShortOf !== pv) { pvShortOf = pv; pvShort = shortLines(pv, shortLength); }
+    return pvShort;
+  }
+  /** The look-ahead for these cue values (the pull as the cue has it; linePull decides which pull the lines assume). */
+  function shotPreview(y, rawPull, deg, offX, offY) {
+    const pull = linePull(rawPull);
     pvNew[0] = y; pvNew[1] = pull; pvNew[2] = deg; pvNew[3] = offX; pvNew[4] = offY;
     for (let i = 0; i < state.balls.length && i < ballCount; i++) {
       const b = state.balls[i], j = 5 + i * 4;
@@ -413,7 +450,7 @@ export function startPractice(o) {
       if (inp.pointing && inp.pointerX >= 0) {
         // from above the cue points at the cursor
         const t = view.screenToTable(inp.pointerX, inp.pointerY);
-        if (t && Math.hypot(t.x - cb.x, t.z - cb.z) > data.table.ball.radius) yaw = Math.atan2(t.x - cb.x, -(t.z - cb.z));
+        if (t && Math.hypot(t.x - cb.x, t.z - cb.z) > geom.ballRadius) yaw = Math.atan2(t.x - cb.x, -(t.z - cb.z));
       }
       // tell the input which way the cue points on the screen, so pulling back follows the cue
       if (fromAbove) {
@@ -429,7 +466,7 @@ export function startPractice(o) {
       // the cue ball in hand follows the cursor
       const t = inp.pointerX >= 0 ? view.screenToTable(inp.pointerX, inp.pointerY) : null;
       if (t) { ghost.x = t.x; ghost.z = t.z; }
-      const R = data.table.ball.radius;
+      const R = geom.ballRadius;
       ghost.x = Math.max(-geom.halfW + R, Math.min(geom.halfW - R, ghost.x));
       ghost.z = Math.max(-geom.halfL + R, Math.min(geom.halfL - R, ghost.z));
       ghost.ok = canPlaceCue(state, data, ghost.x, ghost.z);
@@ -458,14 +495,19 @@ export function startPractice(o) {
       shownGhost = s.ghost; shownYaw = s.yaw; shownDeg = s.elevDeg;
     } else if (online && free) sendAim(pull);
     const aiming = state.phase === 'aim';
-    const contact = aiming && AIM_HELP[aimHelp] !== 'none' ? firstContact(state, data, dirX, dirZ) : null;
-    // full aim help only: the real paths, from the same cue values that are drawn (online, the shooter's shown cue).
-    // A plain shot keeps the straight lines (item 47). Online, while the other player shoots, whether their shot is plain
-    // is read from the newest cue values they sent (the drawn ones glide toward those and are never exactly on the centre).
+    // Item 60: the short and the full aim help both draw the real paths from the look-ahead, every shot (no plain-shot
+    // straight lines any more). Online, while another player shoots, the look-ahead runs on the newest cue values that
+    // player sent (the very numbers the shooter's own lines come from, so every PC draws the same lines); the drawn cue
+    // glides toward them. Before any have come for this shot, the cue as drawn is used.
+    const help = AIM_HELP[aimHelp];
     const sent = online && state.turn !== me && sync.aimIn && sync.aimIn.seq === sync.applied ? sync.aimIn : null;
-    const plain = sent ? plainShot(sent.offX, sent.offY, sent.elevDeg) : plainShot(offX, offY, shownDeg);
-    const preview = aiming && AIM_HELP[aimHelp] === 'full' && state.balls[0].where === 'table' && !plain ? shotPreview(shownYaw, pull, shownDeg, offX, offY) : null;
-    if (!preview) pvLast = null;
+    const full = aiming && help !== 'none' && state.balls[0].where === 'table'
+      ? (sent ? shotPreview(sent.yaw, sent.pull, sent.elevDeg, sent.offX, sent.offY) : shotPreview(shownYaw, pull, shownDeg, offX, offY)) : null;
+    if (!full) pvLast = null;
+    const preview = full && help === 'short' ? shortOf(full) : full;
+    pvDrawn = preview;
+    // the plain straight lines only when there is no look-ahead (there always is while aiming with the cue ball on the table)
+    const contact = aiming && help !== 'none' && !preview ? firstContact(state, data, dirX, dirZ) : null;
 
     if (isMatch) showMatch();
     const mine = aiming && free;
@@ -486,7 +528,7 @@ export function startPractice(o) {
         : aiming
           ? (inp.idle ? 'Left click: power · Right click: aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue'
             : inp.power ? (inp.clickToPower ? 'Power: move the mouse back to draw the cue · Left click: shoot · Right click: aim · Esc: let go'
-              : 'Power: move the mouse back to draw the cue · Left click: shoot · Right click: aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue')
+              : POWER_HINT)
             : (inp.pointing ? 'Aiming: the cue points at the mouse' : inp.free ? 'Aiming: mouse left or right of the middle turns' : 'Aiming: move the mouse')
               + (inp.clickToPower ? ' · Left or right click: stop aiming' : ' · Left or right click: back to power')) + peekHint
           : '';
@@ -502,19 +544,23 @@ export function startPractice(o) {
 
   /** The match part of the screen: whose turn, which balls, the small text line, the end. */
   function showMatch() {
+    const content = [];
     for (let p = 0; p < state.groups.length && p < hud.who.length; p++) {
       const g = state.groups[p], left = rules.ballsLeft ? rules.ballsLeft(state, p) : 7;
       hud.who[p].classList.toggle('turn', state.phase !== 'over' && state.turn === p);
-      const text = g === 'open' ? 'open table' : left > 0 ? (KIND_NAMES[g] || g) + ' · ' + left + ' left' : 'on the 8';
-      if (hud.grp[p].textContent !== text) hud.grp[p].textContent = text;
-      showSunk(p, g);
+      const down = showSunk(p, g);
+      barText[p] = { g, left, down };
+      content.push(g + ':' + left + ':' + sunkShown[p]);
     }
+    showBarTexts(bar.level);
     const over = state.phase === 'over';
     const netLine = online ? online.statusText() : '';
     // the 7, 8 and 9-foot tables have a line only while the table is frozen; on the 12-foot table play can go on while
     // someone is away, so the line about them comes first and whose turn it is after it
-    const msgText = netLine ? (online.up() && !over && message ? netLine + ' · ' + message : netLine) : (over ? '' : message);
+    let msgText = netLine ? (online.up() && !over && message ? netLine + ' · ' + message : netLine) : (over ? '' : message);
+    if (testLine !== null) msgText = testLine;   // test only
     if (hud.matchMsg.textContent !== msgText) hud.matchMsg.textContent = msgText;
+    layoutBar(content.join('/'));
     if (hud.overPanel.hidden === over) {
       hud.overPanel.hidden = !over;
       if (over) {
@@ -549,13 +595,14 @@ export function startPractice(o) {
    * @param {number} p @param {string} g  that player's group
    */
   const sunkShown = ['', '', '', ''];
+  /** @returns {number} how many balls are shown by the name */
   function showSunk(p, g) {
     const el = hud.sunk && hud.sunk[p];
-    if (!el) return;
+    if (!el) return 0;
     const ids = [];
     if (g !== 'open') for (const b of state.balls) if (b.id > 0 && b.id !== 8 && rules.kindOfId(b.id) === g && b.where !== 'table') ids.push(b.id);
     const key = ids.join(',');
-    if (key === sunkShown[p]) return;
+    if (key === sunkShown[p]) return ids.length;
     sunkShown[p] = key;
     el.textContent = '';
     for (const id of ids) {
@@ -575,6 +622,178 @@ export function startPractice(o) {
       i.title = String(id);
       el.appendChild(i);
     }
+    return ids.length;
+  }
+
+  // ---- item 61: the names in one row; from above split round the top side pocket; the message line low from above
+  const barHalves = [hud.matchBar.querySelector('#barL'), hud.matchBar.querySelector('#barR')];
+  const homeHalf = hud.who.map(w => w.parentElement);   // where each name sits in index.html (put back on stop)
+  /** What the bar shows now: the fit step, whether it is split round the pocket, the gap, the room each half has. */
+  const bar = { key: '', level: 0, split: false, gap: /** @type {number[]|null} */ (null), room: /** @type {number[]|null} */ (null),
+    msgPlace: 'top', msgRoom: /** @type {number[]|null} */ (null), lastFit: true };
+  const FIT_STEPS = 7, BAR_MARGIN = 6;    // the last fit step (index.html); pixels kept clear round a pocket
+  /** @type {{g:string, left:number, down:number}[]} */
+  const barText = [];
+  let testLine = /** @type {string|null} */ (null);
+  /** The kind names when room is short (fit step 2 and on). */
+  const SHORT_KIND = { spots: 'spots' };
+  /**
+   * The kind and "N left" text by each name, for a fit step. With 2 players the text is always the full one.
+   * @param {number} lv
+   */
+  function showBarTexts(lv) {
+    const many = BAR.length > 2;
+    for (let p = 0; p < barText.length && p < hud.grp.length; p++) {
+      const { g, left, down } = barText[p];
+      let text;
+      if (g === 'open') text = many && lv >= 2 ? 'open' : 'open table';
+      else if (left <= 0) text = 'on the 8';
+      else {
+        const parts = [];
+        if (!(many && lv >= 6 && down > 0)) parts.push(many && lv >= 2 ? (SHORT_KIND[g] || KIND_NAMES[g] || g) : (KIND_NAMES[g] || g));
+        if (!(many && lv >= 3 && down > 0)) parts.push(left + ' left');
+        text = parts.join(' · ');
+      }
+      if (hud.grp[p].textContent !== text) hud.grp[p].textContent = text;
+    }
+  }
+  /** @param {number} lv */
+  function setFitStep(lv) {
+    bar.level = lv;
+    for (let k = 1; k <= FIT_STEPS; k++) hud.matchBar.classList.toggle('fit' + k, k <= lv);
+    showBarTexts(lv);
+  }
+  /** Does a box overlap another (with a margin)? */
+  const overlaps = (a, b, m = 0) => a.x0 < b.x1 + m && a.x1 > b.x0 - m && a.y0 < b.y1 + m && a.y1 > b.y0 - m;
+  const boxOf = r => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+  /** Does the row fit its room now? */
+  function barFits(W, pk) {
+    const L = barHalves[0].getBoundingClientRect(), R = barHalves[1].getBoundingClientRect();
+    if (!bar.split) { bar.room = [8, W - 8]; return L.left >= 8 - 0.5 && R.right <= W - 8 + 0.5; }
+    // from above each half has the room between the side pocket and the corner pocket on its side, where a corner
+    // pocket reaches the bar's height; else up to the window's edge
+    const y0 = Math.min(L.top, R.top), y1 = Math.max(L.bottom, R.bottom);
+    let a = 8, b = W - 8;
+    for (const p of pk.pockets) {
+      if (p.kind !== 'corner' || p.y0 >= y1 || p.y1 <= y0) continue;
+      if ((p.x0 + p.x1) / 2 < W / 2) a = Math.max(a, p.x1 + BAR_MARGIN); else b = Math.min(b, p.x0 - BAR_MARGIN);
+    }
+    bar.room = [a, bar.gap[0], bar.gap[1], b];
+    return L.left >= a - 0.5 && R.right <= b + 0.5;
+  }
+  /**
+   * Lays out the bar and the message line when anything in them, the view or the window size changes.
+   * @param {string} content  the state shown by the names (kinds, balls left, balls down)
+   */
+  function layoutBar(content) {
+    const W = window.innerWidth, H = window.innerHeight, top = view.getMode() === 'top';
+    const key = [W, H, top, BAR.length, content, labels.map(b => (b ? b.textContent : '')).join(','), hud.matchMsg.textContent].join('|');
+    if (key === bar.key) return;
+    bar.key = key;
+    const pk = top ? view.pocketsFromAbove() : null;
+    // the gap: the side pocket at the top of the screen (in a wide window the table lies on its side; in a tall one an
+    // end rail is at the top, with no pocket in the middle, and the row stays whole)
+    const gp = pk ? pk.pockets.find(p => p.kind === 'side' && (p.y0 + p.y1) / 2 < H / 2 && Math.abs((p.x0 + p.x1) / 2 - W / 2) < W / 4) : null;
+    bar.split = !!gp;
+    bar.gap = gp ? [gp.x0 - BAR_MARGIN, gp.x1 + BAR_MARGIN] : null;
+    hud.matchBar.classList.toggle('split', bar.split);
+    if (gp) { hud.matchBar.style.setProperty('--gapL', bar.gap[0] + 'px'); hud.matchBar.style.setProperty('--gapR', bar.gap[1] + 'px'); }
+    // with 2 players each name has two lines; from above, where the table fills the window's height (the 12-foot table
+    // at 1280 x 720, or any table in a smaller wide window), those would reach the felt: then one line each, as with 3 or 4
+    hud.matchBar.classList.toggle('many', BAR.length > 2);
+    setFitStep(0);
+    if (bar.split && BAR.length <= 2) {
+      const L = barHalves[0].getBoundingClientRect(), R = barHalves[1].getBoundingClientRect();
+      if (Math.max(L.bottom, R.bottom) > pk.felt.y0 + 0.5) hud.matchBar.classList.add('many');
+    }
+    // the smallest fit step at which the row fits (the 2 player bar has no steps)
+    let lv = 0;
+    for (;;) {
+      setFitStep(lv);
+      bar.lastFit = barFits(W, pk);
+      if (bar.lastFit || BAR.length <= 2 || lv >= FIT_STEPS) break;
+      lv++;
+    }
+    placeMsg(W, H, pk);
+  }
+  /** How tall the help text is with its longest line at this window size (kept free under the message line from above). */
+  const hintRoom = { key: '', h: 0 };
+  function hintHeight(W, H) {
+    const k = W + 'x' + H;
+    if (hintRoom.key !== k) {
+      const c = /** @type {HTMLElement} */ (hud.hint.cloneNode(false));
+      c.removeAttribute('id'); c.className = hud.hint.className; c.style.visibility = 'hidden';
+      c.textContent = POWER_HINT;
+      hud.hint.parentElement.appendChild(c);
+      hintRoom.h = c.getBoundingClientRect().height; hintRoom.key = k;
+      c.remove();
+    }
+    return hintRoom.h;
+  }
+  /** The area two boxes share. */
+  const shared = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+  /**
+   * The message line. Behind the ball: under the names, as before. From above it moves low, and never onto a pocket.
+   * Tried in turn, the first that covers no pocket, no felt and not the power gauge wins: 1 across the bottom just above
+   * the help text (with room kept for the help text's longest line, so the line does not jump while the cue is drawn);
+   * 2 across the bottom just above the power gauge; 3 on the bottom rail, in the widest stretch between its pockets
+   * (and left of the power gauge where that reaches the rail). If none is quite clear: the one covering least of the
+   * felt and the power gauge (the line is drawn above the gauge), never a pocket. A line that would wrap gets the
+   * smaller size (13 px).
+   */
+  function placeMsg(W, H, pk) {
+    const m = hud.matchMsg, s = m.style;
+    m.classList.toggle('low', !!pk);
+    m.classList.remove('small');
+    s.left = s.right = s.bottom = s.width = '';
+    bar.msgRoom = null;
+    if (!pk) { bar.msgPlace = 'under the names'; return; }
+    const lines = () => { const r = document.createRange(); r.selectNodeContents(m); return [...r.getClientRects()].map(boxOf); };
+    const power = boxOf(hud.power.getBoundingClientRect());   // where the power gauge is (also while it is hidden)
+    const O = pk.outer, F = pk.felt;
+    const hintTop = H - 12 - Math.max(hintHeight(W, H), parseFloat(getComputedStyle(hud.hint).fontSize) * 1.2);
+    // the bottom rail's widest clear stretch (the left one when two are as wide), left of the power gauge where it reaches the rail
+    const band = { y0: F.y1, y1: O.y1 };
+    const railSpan = () => {
+      const stops = pk.pockets.filter(p => p.y0 < band.y1 && p.y1 > band.y0).map(p => ({ x0: p.x0, x1: p.x1 }));
+      if (power.y0 < band.y1 && power.y1 > band.y0) stops.push({ x0: power.x0, x1: W });
+      stops.sort((a, b) => a.x0 - b.x0);
+      let x = 8, span = [8, 8];
+      for (const p of stops.concat([{ x0: W - 8 + BAR_MARGIN, x1: W }])) {
+        const a = x, b = p.x0 - BAR_MARGIN;
+        if (b - a > span[1] - span[0] + 1) span = [a, b];
+        x = Math.max(x, p.x1 + BAR_MARGIN);
+      }
+      return span;
+    };
+    const rail = (name, span) => ({ name, span, left: span[0] + 'px', width: Math.max(0, span[1] - span[0]) + 'px', right: 'auto', bottom: H - O.y1 + 3 });
+    const places = [
+      { name: 'bottom', left: '', width: '', right: '', bottom: H - hintTop + 2 },
+      { name: 'above the power gauge', left: '', width: '', right: '', bottom: H - power.y0 + 2 },
+      rail('rail', railSpan()),
+    ];
+    /** @param {Object} c @returns {{pocket:boolean, cover:number}} */
+    const tryPlace = c => {
+      m.classList.remove('small');
+      s.left = c.left; s.width = c.width; s.right = c.right; s.bottom = c.bottom + 'px';
+      if (lines().length > 1) m.classList.add('small');
+      let pocket = false, cover = 0;
+      for (const l of lines()) {
+        if (pk.pockets.some(p => overlaps(l, p, 2))) pocket = true;
+        cover += shared(l, power) + shared(l, F);
+      }
+      return { pocket, cover };
+    };
+    let pick = null, pickScore = null;
+    for (const c of places) {
+      const sc = tryPlace(c);
+      if (sc.pocket) continue;
+      if (!pick || sc.cover < pickScore.cover) { pick = c; pickScore = sc; }
+      if (sc.cover === 0) break;
+    }
+    pick = pick || places[2];
+    tryPlace(pick);
+    bar.msgPlace = pick.name; bar.msgRoom = pick.span || null;
   }
   /** The bottom line for the player who waits. */
   function watchHint() {
@@ -593,6 +812,10 @@ export function startPractice(o) {
     if (online) labels.forEach((b, i) => { if (b && BAR[i] && b.textContent !== BAR[i]) b.textContent = BAR[i]; });
     hud.who.forEach((w, i) => { w.hidden = i >= BAR.length; w.classList.toggle('me', !!online && bigOnline && i === me); });
     hud.matchBar.classList.toggle('many', BAR.length > 2);
+    // item 61: one row in player order: the first half of the names in the left half (the odd one on the left with 3)
+    const nLeft = Math.ceil(BAR.length / 2);
+    hud.who.forEach((w, i) => { if (barHalves[0] && barHalves[1]) barHalves[i < nLeft ? 0 : 1].appendChild(w); });
+    bar.key = '';
   }
   showNames();
   hud.matchBar.hidden = !isMatch; hud.matchMsg.hidden = !isMatch; hud.rackBtn.hidden = isMatch;
@@ -610,6 +833,11 @@ export function startPractice(o) {
     labels.forEach((b, i) => { if (b) b.textContent = oldLabels[i]; });
     hud.who.forEach((w, i) => { w.hidden = i >= 2; w.classList.remove('turn'); w.classList.remove('me'); });
     hud.matchBar.classList.remove('many');
+    // item 61: the names back in their places in index.html, the bar and the line as they were
+    hud.who.forEach((w, i) => { if (homeHalf[i]) homeHalf[i].appendChild(w); });
+    for (let k = 1; k <= FIT_STEPS; k++) hud.matchBar.classList.remove('fit' + k);
+    hud.matchBar.classList.remove('split'); hud.matchMsg.classList.remove('low', 'small');
+    hud.matchMsg.style.left = hud.matchMsg.style.right = hud.matchMsg.style.bottom = hud.matchMsg.style.width = '';
     if (hud.sunk) hud.sunk.forEach(el => { if (el) el.textContent = ''; });
     running = false;
     input.setMode('off'); input.setTable(false); input.release();
@@ -913,6 +1141,7 @@ export function startPractice(o) {
     }
     if (online.settings.nudge === true) opts.nudge = true;
     if (online.settings.ballsBack === true) opts.ballsBack = true;
+    if (online.settings.ballSize === 'small' || online.settings.ballSize === 'tiny') opts.ballSize = online.settings.ballSize;   // item 62
     const game = sync.game + 1;
     online.send(make.start(game, opts, online.settings));
     startOnlineGame(game, opts);
@@ -1039,7 +1268,7 @@ export function startPractice(o) {
   if (testQ.get('view') === 'top' && allowTop) { view.setMode('top'); showButtons(); }
   if (testQ.get('cam')) view.setDebugCamera(/^[-\d.,]+$/.test(testQ.get('cam')) ? testQ.get('cam').split(',').map(Number) : testQ.get('cam'));
   if (testQ.get('aim')) yaw = Number(testQ.get('aim')) * Math.PI / 180;
-  const look = online ? null : testQ.get('look'), put = (id, x, z) => { const b = state.balls[id]; b.x = x; b.z = z; b.y = data.table.ball.radius; savePrev(); };
+  const look = online ? null : testQ.get('look'), put = (id, x, z) => { const b = state.balls[id]; b.x = x; b.z = z; b.y = geom.ballRadius; savePrev(); };
   if (look === 'break') queueShot(1);
   if (look === 'raised') setElev(30);
   if (look === 'rail') { put(0, geom.halfW - 0.12, 0.62); yaw = -Math.PI / 2 + 0.25; }
@@ -1063,7 +1292,7 @@ export function startPractice(o) {
     events: () => ({ count: eventCount, last: lastEvents }),
     record: () => record,
     /** The table's shape: pockets, the line, the half length and width. */
-    geom: () => ({ size, pockets: geom.pockets.map(p => ({ x: p.x, z: p.z, r: p.r, kind: p.kind })), lineZ: geom.lineZ, halfW: geom.halfW, halfL: geom.halfL, R: data.table.ball.radius }),
+    geom: () => ({ size, pockets: geom.pockets.map(p => ({ x: p.x, z: p.z, r: p.r, kind: p.kind })), lineZ: geom.lineZ, halfW: geom.halfW, halfL: geom.halfL, R: geom.ballRadius, ballSize }),
     /** Aim by degrees (0 = straight down the table, positive = right). */
     setAim(deg) { yaw = deg * Math.PI / 180; },
     aim: () => yaw * 180 / Math.PI,
@@ -1071,8 +1300,12 @@ export function startPractice(o) {
     setSpin(x, y) { setSpin(x, y); return { x: spinX, y: spinY }; },
     setElev(deg) { setElev(deg); return elevDeg; },
     spin: () => ({ x: spinX, y: spinY, elevDeg }),
-    /** The full aim help's last look-ahead (item 40), or null when it is not in use. */
+    /** The aim help's last look-ahead (items 40 and 60, the full lines), or null when it is not in use. */
     preview: () => pvLast,
+    /** Item 60: the lines handed to the view in the last picture (the short aim help's cut lines, or the full ones), or null. */
+    aimLines: () => pvDrawn,
+    /** Item 60: the pull the lines assume for a pull of the cue (a medium shot while it cannot shoot). */
+    linePull: p => linePull(p),
     /** What the look-ahead has cost so far: runs, average, highest and last time in ms. */
     previewStats: () => ({ runs: pvStats.runs, avgMs: pvStats.runs ? pvStats.totalMs / pvStats.runs : 0, maxMs: pvStats.maxMs, lastMs: pvStats.lastMs }),
     /** Test only: time n look-aheads of the shot as it stands now (pull 0 to 1), in ms each. */
@@ -1155,6 +1388,23 @@ export function startPractice(o) {
     },
     /** Item 42 stage 3 (host, 12-foot table): the wait for players who are away, and the skips sent so far. */
     awayInfo: () => ({ waitMs: awayWait, away: away.map(a => ({ ...a })), stats: { ...awayStats, skipMs: awayStats.skipMs.slice() }, names: BAR.slice(), me }),
+    /**
+     * Item 61: the match bar and the message line as laid out now: the view, the fit step, split or whole, the gap and
+     * the room of each half, every name box and text line on screen, the pockets from above (from the view).
+     */
+    barInfo: () => {
+      const box = el => { const r = el.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; };
+      const rg = document.createRange(); rg.selectNodeContents(hud.matchMsg);
+      return { view: view.getMode(), W: window.innerWidth, H: window.innerHeight, players: BAR.length, level: bar.level, fits: bar.lastFit,
+        split: bar.split, gap: bar.gap, room: bar.room, msgPlace: bar.msgPlace, msgRoom: bar.msgRoom, msgSmall: hud.matchMsg.classList.contains('small'),
+        boxes: hud.who.filter(w => !w.hidden).map(w => ({ id: w.id, half: w.parentElement.id, text: w.textContent, ...box(w),
+          font: parseFloat(getComputedStyle(w).fontSize), icons: w.querySelectorAll('.sunk i').length })),
+        halves: barHalves.map(box), msg: hud.matchMsg.textContent, msgLines: [...rg.getClientRects()].map(r => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })),
+        msgFont: parseFloat(getComputedStyle(hud.matchMsg).fontSize), hint: box(hud.hint), power: box(hud.power), buttons: box(hud.matchBar.ownerDocument.querySelector('.hudrow')),
+        above: view.pocketsFromAbove() };
+    },
+    /** Test only: show this text on the message line instead of the game's (null gives the game's line back). */
+    testLine(text) { testLine = typeof text === 'string' ? text : null; },
     /** Lines on screen now. */
     lines: () => ({ top: hud.matchMsg.textContent, bottom: hud.hint.textContent, over: hud.overPanel.hidden ? '' : hud.overText.textContent + ' / ' + hud.overWhy.textContent + ' / ' + hud.overWait.textContent }),
   };
@@ -1168,5 +1418,10 @@ export function startPractice(o) {
     setQuality(name) { if (running) view.setQuality(name); },
     setFelt(name) { if (running) view.setFelt(name); },
     /** Item 45: the small view from above's size (this player's own). */
-    setMiniSize(name) { if (running) view.setMiniSize(name); } };
+    setMiniSize(name) { if (running) view.setMiniSize(name); },
+    /** Item 62: the ball size of this table ('normal', 'small' or 'tiny'), and whether it is the practice table. */
+    ballSize: () => ballSize,
+    isPractice: () => !isMatch,
+    /** Item 62, practice only: new balls of this size, racked at once. Returns whether it changed anything. */
+    setBallSize };
 }

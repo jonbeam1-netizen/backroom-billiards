@@ -20,6 +20,7 @@ const LABEL = {
   noHitFoul: v => 'Cue ball hits nothing: ' + (v ? 'foul' : 'no foul'),
   nudge: v => 'Nudge (W A S D): ' + (v ? 'on' : 'off'),
   ballsBack: v => 'Balls shot off the table: ' + (v ? 'go back on' : 'stay off'),
+  ballSize: v => 'Balls: ' + v,   // item 62: normal, small or tiny
 };
 const FAILED = {
   unreachable: () => 'Could not reach the join-code service. Check your internet connection and try again.',
@@ -85,7 +86,7 @@ export function createOnline(o) {
   });
   bindPageButton(ui.leaveBtn, () => { leave(); o.showTitle(); });
   bindPageButton(ui.startBtn, () => startMatch());
-  const settingButtons = { aimHelp: ui.setAim, foulRule: ui.setFoul, size: ui.setSize, allowTop: ui.setTop, noHitFoul: ui.setNoHit, nudge: ui.setNudge, ballsBack: ui.setBack };
+  const settingButtons = { aimHelp: ui.setAim, foulRule: ui.setFoul, size: ui.setSize, allowTop: ui.setTop, noHitFoul: ui.setNoHit, nudge: ui.setNudge, ballsBack: ui.setBack, ballSize: ui.setBalls };
   for (const name of Object.keys(settingButtons)) bindPageButton(settingButtons[name], () => cycleSetting(name));
   const slots = [ui.lobbyHost, ui.lobbyFriend, ui.lobbyP3, ui.lobbyP4];
 
@@ -267,6 +268,7 @@ export function createOnline(o) {
     if (players < 2) return;
     const opts = { size: settings.size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: settings.foulRule, noHitFoul: settings.noHitFoul === true, nudge: settings.nudge === true, ballsBack: settings.ballsBack === true };
     if (settings.size === BIG && players > 2) opts.players = players;
+    if (settings.ballSize !== 'normal') opts.ballSize = settings.ballSize;   // item 62: only when not normal, like the game state
     net.send(make.start(1, opts, settings));
     openTable({ game: 1, opts, resume: null });
   }

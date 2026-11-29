@@ -37,6 +37,9 @@
  * @property {NudgeState} [nudge]  only while the nudge is switched on (item 41); missing means off
  * @property {true} [ballsBack]   item 46: balls shot off the table go back on (foot spot); only present when on, so a state
  *                                without it (the setting off, or from before item 46) hashes and plays exactly as before
+ * @property {'small'|'tiny'} [ballSize]  item 62: the balls are smaller (data/table.json ball.sizes); only present when not
+ *                                normal, so a state without it (normal balls, or from before item 62) hashes and plays exactly
+ *                                as before. Every rules function takes the radius from it (buildTable and getConst get it passed).
  */
 
 /**

@@ -38,8 +38,9 @@ const SETTLE_CAP_TICKS = 60 * 600;
  * @returns {GameEvent[]}
  */
 export function step(state, data, actions) {
-  const geo = buildTable(data, state.size);
-  const k = getConst(data);
+  // item 62: the ball size is part of the game (state.ballSize, missing for the normal ball)
+  const geo = buildTable(data, state.size, state.ballSize);
+  const k = getConst(data, state.ballSize);
   /** @type {GameEvent[]} */
   const events = [];
   const list = actions || [];
@@ -112,7 +113,7 @@ function applyAction(state, data, geo, k, a, events) {
  * nudge, or two players' nudges) are applied together in that one tick, in the recorded order.
  * The record's actions must be in tick order.
  * @param {{table:Object, physics:Object}} data
- * @param {{opts:{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:string, noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number}, shots:{tick:number, action:Action}[]}} record
+ * @param {{opts:{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:string, noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, ballSize?:string}, shots:{tick:number, action:Action}[]}} record
  * @returns {{hash:string, state:GameState}}
  */
 export function runReplay(data, record) {

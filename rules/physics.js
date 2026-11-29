@@ -6,6 +6,8 @@
 /** @typedef {import('./types.js').GameEvent} GameEvent */
 /** @typedef {import('./types.js').TableGeometry} TableGeometry */
 
+import { ballScale } from './table.js';
+
 /** Support height meaning "nothing under the ball". */
 export const NO_SUPPORT = -1e9;
 const SLIP_EPS = 1e-6;
@@ -26,16 +28,30 @@ const TOUCH_EPS = 1e-7;
  * @property {number} maxMove @property {number} maxSubsteps @property {number} maxPasses
  * @property {number} restSpeed @property {number} restSpin @property {number} potDepth
  * @property {number} rackGap @property {number} rackJitter
- * @property {number} spotSpin  upright spin slow-down (rad/s per second) for a ball spinning on the spot
+ * @property {number} spotEase  seconds: a ball spinning on the spot loses its upright spin at (spin / spotEase) per second, never slower than the travelling rate
  */
 
 /**
+ * Item 62, smaller balls "that feel the same": with a ball size other than normal the radius is scaled
+ * (rules/table.js ballScale). Everything in the simulation is worked out in speeds at the ball's surface, so the
+ * same strike gives the same speeds, the same slowing down and the same curve of the path on screen; the spin in
+ * rad/s grows as the ball shrinks, and only the numbers below that are about the ball's own size follow the scale:
+ * - R (and with it I, the share-of-the-radius move per substep, the pot depth and the tip offset, which are already
+ *   given as shares of the radius);
+ * - rackGap and rackJitter (metres between racked balls; scaled so the rack is the same shape in balls);
+ * - restSpin (rad/s): a smaller ball spins faster for the same surface speed, so the "hardly spinning" line is
+ *   divided by the scale, and a spin on the spot stops after the same time as with a normal ball.
+ * Speeds and heights (gravity, restSpeed, bounce, lift and hop speeds, pressReach, the nudge) stay as they are:
+ * the ball moves through the same speeds and rises the same heights as a normal ball. Mass stays the same.
+ * With the normal size every number is exactly as before (the scale is 1).
  * @param {{table:Object, physics:Object}} data
+ * @param {string} [ballSize]  the game's state.ballSize: 'small' or 'tiny'; missing (or 'normal') is the normal ball
  * @returns {PhysicsConst}
  */
-export function getConst(data) {
+export function getConst(data, ballSize) {
   const t = data.table, p = data.physics;
-  const R = t.ball.radius, m = t.ball.mass;
+  const scale = ballScale(t, ballSize);
+  const R = t.ball.radius * scale, m = t.ball.mass;
   return {
     R, m, I: 0.4 * m * R * R, g: p.gravity, dt: 1 / p.tickRate,
     muS: p.cloth.slidingFriction, muR: p.cloth.rollingFriction, muSp: p.cloth.spinFriction,
@@ -47,12 +63,15 @@ export function getConst(data) {
     maxShotSpeed: p.shot.maxShotSpeed, elevSin: p.shot.defaultElevSin, elevCos: p.shot.defaultElevCos, maxTip: p.shot.maxTipOffset,
     strikeE: p.shot.bedRestitution, strikeSoft: p.shot.bedSqueezeSpeed, squeezeLoss: p.shot.squeezeLoss,
     maxMove: p.sim.maxMovePerSubstep, maxSubsteps: p.sim.maxSubsteps, maxPasses: p.sim.maxSolverPasses,
-    restSpeed: p.sim.restSpeed, restSpin: p.sim.restSpin, potDepth: p.sim.potDepth,
-    rackGap: p.rack.gap, rackJitter: p.rack.jitter,
+    restSpeed: p.sim.restSpeed, restSpin: p.sim.restSpin / scale, potDepth: p.sim.potDepth,
+    rackGap: p.rack.gap * scale, rackJitter: p.rack.jitter * scale,
     // the largest upright spin a cue can give (full power, tip as far to the side as allowed), run down
     // to nothing in spotSpinStopTime seconds: rad/s per second for a ball spinning on the spot
     // (spin = speed x tip offset x R x m / I, with I = 0.4 m R x R)
-    spotSpin: p.shot.maxShotSpeed * p.shot.maxTipOffset / (0.4 * R) / p.cloth.spotSpinStopTime,
+    // Items 50 and 58: on the spot the spin falls away in proportion to itself with this time constant and
+    // ends at the normal travelling rate. The share is tuned so the largest spin a cue can give (about
+    // 437 rad/s) is gone in about spotSpinStopTime seconds.
+    spotEase: p.cloth.spotSpinStopTime * p.cloth.spotSpinEaseShare,
   };
 }
 
@@ -255,7 +274,10 @@ function surfaceMotion(b, k, h) {
   const sx = b.vx + R * b.wz, sz = b.vz - R * b.wx;
   const onSpot = b.vx * b.vx + b.vz * b.vz <= rs2 && sx * sx + sz * sz <= rs2;
   const travelRate = 2.5 * k.muSp * k.g / R;
-  const dwy = (onSpot ? Math.max(k.spotSpin, travelRate) : travelRate) * h;
+  // Item 58: on the spot a big spin is shed fast at first (spin / spotEase per second) and the last of it
+  // dies at the normal steady rate, so it settles gently instead of stopping dead.
+  const own = (b.wy < 0 ? -b.wy : b.wy) / k.spotEase;
+  const dwy = (onSpot && own > travelRate ? own : travelRate) * h;
   if (Math.abs(b.wy) <= dwy) b.wy = 0; else b.wy -= b.wy > 0 ? dwy : -dwy;
 }
 

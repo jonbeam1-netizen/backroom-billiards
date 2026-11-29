@@ -28,6 +28,8 @@ export function aimSpeedToSlider(v) {
  * @property {string} felt
  * @property {string} miniSize     the small view from above while the balls roll (item 45)
  * @property {boolean} lookFromAddress   quality or felt was set by the address for this run
+ * @property {boolean} [practiceOpen]   item 62: the practice table is open (its part of the panel shows)
+ * @property {string} [practiceBalls]   item 62: the practice table's ball size: 'normal', 'small' or 'tiny'
  */
 
 /**
@@ -50,6 +52,8 @@ export function createSettingsScreen(o) {
   for (const b of ui.qualityChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('quality', b.dataset.v); draw(); });
   for (const b of ui.feltChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('felt', b.dataset.v); draw(); });
   for (const b of ui.miniChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('miniSize', b.dataset.v); draw(); });
+  // item 62: the practice table's ball size (shown only while the practice table is open)
+  if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('practiceBalls', b.dataset.v); draw(); });
   bindPageButton(ui.doneBtn, () => close());
   bindPageKey('Escape', () => { if (!open) return false; close(); });
 
@@ -70,6 +74,8 @@ export function createSettingsScreen(o) {
     for (const b of ui.feltChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.felt));
     for (const b of ui.miniChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.miniSize));
     ui.lookNote.hidden = !s.lookFromAddress;
+    if (ui.practicePart) for (const el of ui.practicePart) if (el) el.hidden = !s.practiceOpen;
+    if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceBalls));
   }
   function show() {
     if (open) { draw(); return; }
@@ -99,6 +105,8 @@ export function createSettingsScreen(o) {
       felt: [...ui.feltChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       miniSize: [...ui.miniChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       lookNote: !ui.lookNote.hidden,
+      practicePart: !!(ui.ballsChoice && !ui.ballsChoice.hidden),
+      practiceBalls: ui.ballsChoice ? [...ui.ballsChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '',
     }),
   };
 }

@@ -12,12 +12,13 @@
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 6;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+export const PROTOCOL = 7;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
                              // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
                              // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack;
                              // 6: up to four players on the 12-foot table (item 42 stage 3): welcome carries the seat, new
                              //    messages seat and roster, rematch carries by, act/aim/nudge for players 0 to 3, the 'skip' action,
                              //    table size '12', refuse reasons 'fullBig' and 'running', resume.rematch is {list}
+                             // 7: smaller balls (item 62): the settings carry ballSize; createGame opts carry it when it is not normal
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;
@@ -56,6 +57,7 @@ export function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
  * @property {boolean} noHitFoul                  the cue ball touching no ball is a foul (default: not a foul)
  * @property {boolean} nudge                      the nudge joke (W A S D while the balls roll) works in this match (default: off)
  * @property {boolean} ballsBack                  balls shot off the table go back on the foot spot, still a foul (default: on; item 46)
+ * @property {'normal'|'small'|'tiny'} ballSize   the size of the balls, just for fun (default: normal; item 62)
  */
 export const SETTING_CHOICES = {
   aimHelp: ['short', 'full', 'none'],
@@ -65,9 +67,10 @@ export const SETTING_CHOICES = {
   noHitFoul: [false, true],
   nudge: [false, true],
   ballsBack: [true, false],
+  ballSize: ['normal', 'small', 'tiny'],
 };
 /** @returns {MatchSettings} */
-export function defaultSettings() { return { aimHelp: 'short', foulRule: 'anywhere', size: '9', allowTop: true, noHitFoul: false, nudge: false, ballsBack: true }; }
+export function defaultSettings() { return { aimHelp: 'short', foulRule: 'anywhere', size: '9', allowTop: true, noHitFoul: false, nudge: false, ballsBack: true, ballSize: 'normal' }; }
 /**
  * Settings from a message or a save, with anything odd replaced by the default.
  * @param {any} s
@@ -83,6 +86,7 @@ export function cleanSettings(s) {
     noHitFoul: typeof o.noHitFoul === 'boolean' ? o.noHitFoul : d.noHitFoul,   // missing in a match kept from before: the default
     nudge: typeof o.nudge === 'boolean' ? o.nudge : d.nudge,                   // missing in a match kept from before: off
     ballsBack: typeof o.ballsBack === 'boolean' ? o.ballsBack : d.ballsBack,
+    ballSize: SETTING_CHOICES.ballSize.includes(o.ballSize) ? o.ballSize : d.ballSize,   // missing in a match kept from before: normal
   };
 }
 /**

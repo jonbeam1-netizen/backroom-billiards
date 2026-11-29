@@ -16,7 +16,7 @@ const FAR = 1e9;
  */
 export function canPlaceCue(state, data, x, z) {
   if (typeof x !== 'number' || typeof z !== 'number' || x !== x || z !== z) return false;
-  const geo = buildTable(data, state.size);
+  const geo = buildTable(data, state.size, state.ballSize);   // item 62: the game's ball size
   const R = geo.ballRadius;
   if (Math.abs(x) > geo.halfW - R || Math.abs(z) > geo.halfL - R) return false;
   if (state.mode === 'match' && /** @type {any} */ (state).placeBehindLine && z < geo.lineZ) return false;
@@ -57,7 +57,7 @@ function rayCircle(px, pz, dx, dz, cx, cz, r) {
  * @returns {Contact}
  */
 export function firstContact(state, data, dirX, dirZ) {
-  const geo = buildTable(data, state.size);
+  const geo = buildTable(data, state.size, state.ballSize);   // item 62: the game's ball size
   const R = geo.ballRadius;
   const cue = state.balls[0];
   /** @type {Contact} */

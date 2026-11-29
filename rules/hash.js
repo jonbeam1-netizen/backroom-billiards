@@ -49,6 +49,8 @@ export function cloneState(state) {
   if (s2.order) o2.order = s2.order.slice();
   // balls shot off the table go back on (item 46): only on a state that has it switched on
   if (/** @type {any} */ (state).ballsBack === true) /** @type {any} */ (out).ballsBack = true;
+  // smaller balls (item 62): only on a state that has them
+  if (typeof /** @type {any} */ (state).ballSize === 'string') /** @type {any} */ (out).ballSize = /** @type {any} */ (state).ballSize;
   return out;
 }
 
@@ -140,6 +142,10 @@ export function hashState(state) {
   // Balls shot off the table go back on (item 46), only when it is switched on: a state without it (the setting off,
   // and every game and saved match from before item 46) hashes exactly as before.
   if (/** @type {any} */ (state).ballsBack === true) addString('ballsBack');
+  // Smaller balls (item 62), only on a state that has them: a game with normal balls (and every game and saved match
+  // from before item 62) hashes exactly as before.
+  const bs = /** @type {any} */ (state).ballSize;
+  if (typeof bs === 'string') { addString('ballSize'); addString(bs); }
   return hex(h1) + hex(h2);
 }
 

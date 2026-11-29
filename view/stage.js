@@ -60,7 +60,7 @@ function buildEnvironment(renderer, geom, feltHex, lamp) {
  *        ballCount: how many balls (the cue ball included): 16, or 23 or 30 on the big table (item 42)
  */
 export function createStage(renderer, geom, table, opts) {
-  const R = table.ball.radius;
+  const R = geom.ballRadius || table.ball.radius;   // item 62: the game's ball size (the table is built for it)
   const scene = new THREE.Scene();
   const ballCount = opts.ballCount === 23 || opts.ballCount === 30 ? opts.ballCount : 16;
   const lamp = lampFor(table, geom.size);

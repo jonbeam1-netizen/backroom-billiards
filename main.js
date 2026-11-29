@@ -37,6 +37,12 @@ let titleScene = null;
 let online = null;
 /** The table while it is open (practice, the local match or online). */
 let liveTable = null;
+/**
+ * Item 62: the practice table's ball size, chosen on the settings screen while the practice table is open. Kept while
+ * this page is open (the next practice table starts with it), not saved.
+ */
+const BALL_CHOICES = ['normal', 'small', 'tiny'];
+let practiceBalls = 'normal';
 
 /**
  * A choice changed (on the settings screen, the title's sound button or the F key): apply it at once and save it.
@@ -61,6 +67,10 @@ function changeSetting(name, value) {
   } else if (name === 'miniSize' && MINI_CHOICES.includes(value)) {
     settings.miniSize = value;
     if (liveTable) liveTable.setMiniSize(value);
+  } else if (name === 'practiceBalls' && BALL_CHOICES.includes(value)) {
+    // item 62: the practice table only, racked again at once at the new size; not a saved setting
+    if (liveTable && liveTable.isPractice() && liveTable.running()) { practiceBalls = value; liveTable.setBallSize(value); }
+    return;
   } else return;
   saveChoices(settings);
 }
@@ -73,9 +83,12 @@ const settingsScreen = createSettingsScreen({
     layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundBtn: $('soundBtn'), soundNote: $('soundNote'),
     aimSlider: $('aimSlider'), aimVal: $('aimVal'), fineBtn: $('fineBtn'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
     miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
+    practicePart: [$('practiceHead'), $('ballsName'), $('ballsChoice')], ballsChoice: $('ballsChoice'),
   },
   get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim,
-    ...look(), lookFromAddress: !!(forced.quality || forced.felt) }),
+    ...look(), lookFromAddress: !!(forced.quality || forced.felt),
+    // item 62: the "Practice table" part shows only while the practice table is open
+    practiceOpen: !!(liveTable && liveTable.isPractice() && liveTable.running()), practiceBalls: liveTable && liveTable.isPractice() ? liveTable.ballSize() : practiceBalls }),
   set: changeSetting,
   // while the panel is open over the table, the table takes no clicks or keys (an online match goes on regardless)
   onOpenChange: open => { if (input) input.setPaused(open); },
@@ -117,6 +130,7 @@ window.GAME = {
 
 function showTitle() {
   liveTable = null;
+  if (settingsScreen.isOpen()) settingsScreen.draw();   // the practice table's part goes away
   $('title').hidden = false; $('stamp').hidden = false; $('hud').hidden = true;
   $('game').hidden = true; $('scene').hidden = false;
   if (online) online.showTitlePanel();
@@ -166,6 +180,7 @@ async function openPractice(mode, link) {
       input.bindSpinPad($('spinPad'));
       input.bindSpinBox($('spinBox'));   // item 54: the cursor on the picture opens it
       input.bindElevation(/** @type {HTMLInputElement} */ ($('elevSlider')));
+      input.bindSpinReset($('spinReset'));   // back to the centre of the ball and the lowest cue angle
       input.setAimSpeed(settings.aimSpeed);
       input.setFineAim(settings.fineAim);
       input.onFineAim(on => { changeSetting('fineAim', on); settingsScreen.draw(); });   // the F key at the table
@@ -173,6 +188,7 @@ async function openPractice(mode, link) {
     input.setPaused(settingsScreen.isOpen());
     const opened = practice.startPractice({
       canvas: gameCanvas, data: { table, physics }, controls, tracks, input, look: look(),
+      ballSize: mode === 'practice' ? practiceBalls : 'normal',   // item 62: the practice table's ball size (online: the lobby setting; ?balls= for tests)
       mode, online: link, foulRule: query.get('foul') === 'line' ? 'behindLine' : 'anywhere',   // the local match: ?foul=line (online: the lobby setting)
       noHitFoul: query.get('nohit') === 'foul',   // the local match: ?nohit=foul makes the cue ball hitting nothing a foul (online: the lobby setting)
       nudge: query.get('nudge') === '1',          // the local match: ?nudge=1 turns the nudge on (online: the lobby setting; practice: its button)
@@ -189,6 +205,7 @@ async function openPractice(mode, link) {
       onExit: () => { if (online) online.tableClosed(); showTitle(); },
     });
     liveTable = opened;
+    if (settingsScreen.isOpen()) settingsScreen.draw();
     return opened;
   } catch (e) {
     console.error(e);
@@ -209,7 +226,7 @@ online = createOnline({
     hostBtn: $('hostBtn'), joinBtn: $('joinBtn'), resumeBtn: $('resumeBtn'),
     joinBox: $('joinBox'), codeBox: $('codeBox'), joinGoBtn: $('joinGoBtn'), joinBackBtn: $('joinBackBtn'),
     lobby: $('lobby'), lobbyCode: $('lobbyCode'), lobbyHost: $('lobbyHost'), lobbyFriend: $('lobbyFriend'), lobbyP3: $('lobbyP3'), lobbyP4: $('lobbyP4'), playersBox: $('playersBox'),
-    setAim: $('setAim'), setFoul: $('setFoul'), setSize: $('setSize'), setTop: $('setTop'), setNoHit: $('setNoHit'), setNudge: $('setNudge'), setBack: $('setBack'),
+    setAim: $('setAim'), setFoul: $('setFoul'), setSize: $('setSize'), setTop: $('setTop'), setNoHit: $('setNoHit'), setNudge: $('setNudge'), setBack: $('setBack'), setBalls: $('setBalls'),
     lobbyNote: $('lobbyNote'), lobbyStatus: $('lobbyStatus'), startBtn: $('startBtn'), leaveBtn: $('leaveBtn'),
   },
   openTable: link => openPractice('online', link),

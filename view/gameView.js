@@ -19,8 +19,9 @@ import { createTracks } from './tracks.js';
  * @property {number} pull           0 to 1
  * @property {'short'|'full'|'none'} aimHelp
  * @property {import('../rules/types.js').Contact|null} contact
- * @property {import('../rules/preview.js').ShotPreview|null} [preview]   full aim help only: the shot played ahead with the real rules
- *           (spin, raised cue and power included). When it is missing the full aim help draws the plain straight lines.
+ * @property {import('../rules/preview.js').ShotPreview|null} [preview]   short and full aim help (item 60): the shot played ahead with
+ *           the real rules (spin, raised cue and power included); for the short aim help already cut short (rules/preview.js
+ *           shortLines). When it is missing the plain straight lines of `contact` are drawn.
  * @property {{x:number, z:number, ok:boolean}|null} ghost   the cue ball in hand
  * @property {boolean} [peek]        the spacebar is held: lift the camera a little (view behind the ball only)
  * @property {number} [lookDelta]    turn the view in place by this much (radians, positive = right) while the balls roll
@@ -155,12 +156,17 @@ function clipLength(x, z, dx, dz, hw, hl, maxLen) {
  *        ballCount: how many balls the games on this table have, the cue ball included (16; 23 or 30 on the big table, item 42).
  */
 export function createGameView(canvas, geom, data, controls, opts = {}) {
-  const R = data.table.ball.radius, cam = controls.camera, T = data.table;
+  // item 62: the balls are drawn at the game's ball size (geom is built for it: geom.ballRadius). The camera behind the
+  // ball keeps its height and distance (they frame the table, not the ball), and the cue keeps its size.
+  const R = geom.ballRadius || data.table.ball.radius, cam = controls.camera, T = data.table;
+  const ballShare = R / data.table.ball.radius;
   const hw = geom.halfW, hl = geom.halfL, ox = geom.outerHalfW, oz = geom.outerHalfL;
+  // hN: the normal cushion's nose, for lifting the cue over the rail (a lower nose is never higher, so it stays safe)
   const depth = T.cushion.depth, hN = T.cushion.noseHeight, hT = T.cushion.railTopHeight;
   const cueLen = controls.cue.length;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const tracks = createTracks(geom, opts.tracks);
+  // the pale track a hard shot leaves is as wide as the ball's footprint, so it narrows with a smaller ball
+  const tracks = createTracks(geom, opts.tracks && ballShare !== 1 && typeof opts.tracks.width === 'number' ? { ...opts.tracks, width: opts.tracks.width * ballShare } : opts.tracks);
   const stage = createStage(renderer, geom, T, { cueLength: cueLen, quality: opts.quality || 'high', felt: opts.felt || 'green', marks: tracks, ballCount: opts.ballCount });
   const NB = stage.balls.length;          // 16, or 23 or 30 on the big table (item 42)
   const scene = stage.scene, occ = stage.occ;
@@ -179,6 +185,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   scene.add(cuePath, cueAfterPath, targetPath);
   let shownPreview = null;               // the preview the paths were last built from (rebuilt only when it changes)
   const dotsCfg = (controls.aimHelp && controls.aimHelp.dots) || { dash: 0.007, gap: 0.008 };
+  const shortLen = (controls.aimHelp && controls.aimHelp.short && controls.aimHelp.short.targetLength) || 0.13;
   let aimShown = 'none';                // test only (info): which aim lines the last picture had: 'paths', 'straight' or 'none'
 
   const camera = new THREE.PerspectiveCamera(cam.aimFov, 1, 0.02, 30);
@@ -440,6 +447,59 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     under: () => [ox + 1.6, 0.0, 0.4, 0, -0.35, 0, 42],
     cueSide: () => { const b = stage.balls[0].position; return [b.x + 0.45, 0.2, b.z + 0.45, b.x, 0.05, b.z + 0.35, 45]; },
   };
+  /**
+   * The view from above: straight over the middle, high enough that the whole table fits; a wide window lays the
+   * table on its side. Used for the picture and (item 61) to find where the pockets land on the screen.
+   * @param {THREE.PerspectiveCamera} c   its aspect already set
+   */
+  function placeTopCamera(c) {
+    const t = Math.tan((cam.topFov * Math.PI / 180) / 2), wide = c.aspect >= 1;
+    const along = geom.outerHalfL + cam.topMargin, across = geom.outerHalfW + cam.topMargin;
+    const h = wide ? Math.max(across / t, along / (t * c.aspect)) : Math.max(along / t, across / (t * c.aspect));
+    if (c.fov !== cam.topFov) { c.fov = cam.topFov; c.updateProjectionMatrix(); }
+    c.position.set(0, h, 0);
+    c.up.set(wide ? -1 : 0, 0, wide ? 0 : -1);   // a wide window lays the table on its side
+    c.lookAt(0, 0, 0);
+  }
+
+  // ---------------------------------------------------------------- item 61: the pockets on the screen, from above
+  // Read only: a camera of its own, placed like the view from above, so the answer does not depend on the view in use.
+  const topCam = new THREE.PerspectiveCamera(cam.topFov, 1, 0.02, 30), pv = new THREE.Vector3();
+  /** @type {number[][]|null} per pocket [x0, x1, z0, z1, yTop] on the table: the hole, the mouth and the metal casting over it */
+  let pocketExtents = null;
+  function pocketsOnTable() {
+    if (pocketExtents) return pocketExtents;
+    const P = geom.pockets;
+    const ext = P.map(p => [p.x - p.r, p.x + p.r, p.z - p.r, p.z + p.r, hT]);
+    const grow = (e, x, y, z) => { e[0] = Math.min(e[0], x); e[1] = Math.max(e[1], x); e[2] = Math.min(e[2], z); e[3] = Math.max(e[3], z); e[4] = Math.max(e[4], y); };
+    // the mouth: the two cushion tips and where the jaws meet the wood
+    P.forEach((p, i) => { for (let k = 0; k + 1 < p.quad.length; k += 2) grow(ext[i], p.quad[k], hT, p.quad[k + 1]); });
+    // the castings as they are built (view/models.js): every corner of the model counts for the pocket it is nearest to
+    const cast = scene.getObjectByName('castings');
+    if (cast && cast.geometry && cast.geometry.attributes.position) {
+      cast.updateWorldMatrix(true, false);
+      const pos = cast.geometry.attributes.position;
+      for (let v = 0; v < pos.count; v++) {
+        pv.fromBufferAttribute(pos, v).applyMatrix4(cast.matrixWorld);
+        let best = 0, bd = Infinity;
+        for (let i = 0; i < P.length; i++) { const d = (pv.x - P[i].x) ** 2 + (pv.z - P[i].z) ** 2; if (d < bd) { bd = d; best = i; } }
+        grow(ext[best], pv.x, pv.y, pv.z);
+      }
+    }
+    pocketExtents = ext;
+    return ext;
+  }
+  /** A box on the table (x0..x1, z0..z1, from y0 up to y1) as a box on the screen, seen from topCam. */
+  function screenBox(x0, x1, z0, z1, y0, y1, w, h) {
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const x of [x0, x1]) for (const z of [z0, z1]) for (const y of [y0, y1]) {
+      pv.set(x, y, z).project(topCam);
+      const sx = (pv.x + 1) / 2 * w, sy = (1 - pv.y) / 2 * h;
+      a = Math.min(a, sx); b = Math.min(b, sy); c = Math.max(c, sx); d = Math.max(d, sy);
+    }
+    return { x0: a, y0: b, x1: c, y1: d };
+  }
+
   function debugCamera() {
     let s = debugCam;
     if (typeof s === 'string') {
@@ -546,6 +606,21 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       proj.set(x, R, z).project(camera);
       return { x: (proj.x + 1) / 2 * (canvas.clientWidth || 1), y: (1 - proj.y) / 2 * (canvas.clientHeight || 1) };
     },
+    /**
+     * Item 61, read only: where things are on the screen in the view from above at this window size (whichever view is
+     * in use now), in pixels from the canvas's top left. pockets: one box per pocket (the hole, the mouth and its metal
+     * casting), in the rules' order, with its kind; outer: the table to the outer edge of the wood; felt: the playing
+     * surface to the cushion noses.
+     * @returns {{pockets:{kind:string, x0:number, y0:number, x1:number, y1:number}[], outer:Object, felt:Object, wide:boolean}}
+     */
+    pocketsFromAbove() {
+      const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+      topCam.aspect = w / h; topCam.updateProjectionMatrix();
+      placeTopCamera(topCam);
+      topCam.updateMatrixWorld();
+      const pockets = pocketsOnTable().map((e, i) => ({ kind: geom.pockets[i].kind, ...screenBox(e[0], e[1], e[2], e[3], 0, e[4], w, h) }));
+      return { pockets, outer: screenBox(-ox, ox, -oz, oz, 0, hT, w, h), felt: screenBox(-hw, hw, -hl, hl, 0, 0, w, h), wide: w >= h };
+    },
 
     /** @param {FrameInfo} f */
     render(f) {
@@ -585,12 +660,14 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
 
       // aim help
       const c = aiming && f.aimHelp !== 'none' ? f.contact : null;
-      const pv = aiming && f.aimHelp === 'full' && f.preview && f.preview.ok ? f.preview : null;
+      // item 60: the short and the full aim help both draw the look-ahead's lines (the short one gets them cut short:
+      // no cue ball line after the contact, a short hint of the hit ball's way)
+      const pv = aiming && f.aimHelp !== 'none' && f.preview && f.preview.ok ? f.preview : null;
       cueLine.visible = targetLine.visible = glanceLine.visible = ring.visible = false;
       cuePath.visible = cueAfterPath.visible = targetPath.visible = false;
       aimShown = pv ? 'paths' : c && c.kind !== 'none' ? 'straight' : 'none';
       if (pv) {
-        // full aim help: the real paths from the look-ahead (item 40); the view only draws what the rules worked out
+        // the real paths from the look-ahead (items 40 and 60); the view only draws what the rules worked out
         const y = 0.0015;
         if (pv !== shownPreview) {
           shownPreview = pv;
@@ -609,7 +686,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         ring.visible = true; ring.position.set(c.x, y, c.z);
         if (c.kind === 'ball') {
           const tb = st.balls[c.ballId];
-          const tl = clipLength(tb.x, tb.z, c.targetDirX, c.targetDirZ, geom.halfW, geom.halfL, full ? 1.6 : 0.13 + R);
+          const tl = clipLength(tb.x, tb.z, c.targetDirX, c.targetDirZ, geom.halfW, geom.halfL, full ? 1.6 : shortLen + R);
           setStrip(targetLine, tb.x + c.targetDirX * R, tb.z + c.targetDirZ * R, tb.x + c.targetDirX * tl, tb.z + c.targetDirZ * tl, 0.004, y);
           if (full) {
             const gl = clipLength(c.x, c.z, c.cueDirX, c.cueDirZ, geom.halfW, geom.halfL, 0.8);
@@ -630,13 +707,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (debugCam && debugCamera()) {
         // test only
       } else if (mode === 'top') {
-        const t = Math.tan((cam.topFov * Math.PI / 180) / 2), wide = camera.aspect >= 1;
-        const along = geom.outerHalfL + cam.topMargin, across = geom.outerHalfW + cam.topMargin;
-        const h = wide ? Math.max(across / t, along / (t * camera.aspect)) : Math.max(along / t, across / (t * camera.aspect));
-        if (camera.fov !== cam.topFov) { camera.fov = cam.topFov; camera.updateProjectionMatrix(); }
-        camera.position.set(0, h, 0);
-        camera.up.set(wide ? -1 : 0, 0, wide ? 0 : -1);   // a wide window lays the table on its side
-        camera.lookAt(0, 0, 0);
+        placeTopCamera(camera);
       } else {
         if (camera.fov !== cam.aimFov) { camera.fov = cam.aimFov; camera.updateProjectionMatrix(); }
         camera.up.set(0, 1, 0);
@@ -741,7 +812,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     info() {
       return { quality: stage.quality, felt: stage.felt, frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
-        textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },
         peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: drops.size, nudges: joltCount, jolt: joltNow,
         aim: { shown: aimShown, pieces: [cuePath, cueAfterPath, targetPath].map(m => (m.visible ? m.userData.pieces || 1 : 0)),lines: [cueLine, targetLine, glanceLine, ring].map(m => (m.visible ? [m.position.x, m.position.z, m.scale.x, m.rotation.z].map(n => Math.round(n * 1e6) / 1e6) : null)) },

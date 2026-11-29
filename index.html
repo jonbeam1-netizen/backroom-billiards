@@ -76,6 +76,11 @@
   #spinBox.open #elevText, #spinBox.open #elevSlider { opacity: 1; visibility: inherit; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s; }
   #elevText { margin-top: 6px; font-size: 13px; color: var(--ink); text-shadow: 0 1px 2px #000; }
   #elevSlider { width: 100%; margin: 3px 0 0; accent-color: var(--brass); cursor: pointer; }
+  /* the reset plate under the slider: only while the picture is open, like the text and the slider */
+  #spinReset { min-width: 0; width: 100%; margin: 5px 0 0; padding: 3px 16px; font-size: 12px; pointer-events: auto;
+    opacity: 0; visibility: hidden; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s linear var(--spin-grow, .15s); }
+  #spinReset::before { left: 5px; } #spinReset::after { right: 5px; }
+  #spinBox.open #spinReset { opacity: 1; visibility: inherit; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s; }
   /* the frame round the small view from above (item 32): the picture itself is drawn into the canvas under it.
      Its place and size are set by view/gameView.js from data/controls.json camera.mini. */
   #miniFrame { position: absolute; left: 12px; bottom: 52px; width: 0; height: 0; box-sizing: border-box; pointer-events: none;
@@ -126,7 +131,15 @@
     box-shadow: 0 2px 0 #4c4434, 0 3px 8px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,250,230,.25); }
   button:disabled::before, button:disabled::after { background: radial-gradient(circle at 35% 35%, #d8d0bc, #7d735e 60%, #4a4232); }
   /* the match: whose turn, which balls, the small foul line, the end of the game */
-  #matchBar { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); display: flex; gap: 10px; }
+  /* item 61: always one row. Behind the ball the two halves sit side by side in the middle; from above (class "split",
+     set by practice.js) the left half ends just left of the top side pocket (--gapL) and the right half starts just
+     right of it (--gapR), both measured from the window's left edge */
+  #matchBar { position: absolute; left: 8px; right: 8px; top: 52px; display: flex; justify-content: center; gap: 10px; }
+  #matchBar .half { display: flex; gap: 10px; flex: none; }
+  #matchBar.split { display: block; left: 0; right: 0; }
+  #matchBar.split .half { position: absolute; top: 0; }
+  #matchBar.split #barL { right: calc(100% - var(--gapL, 50%)); }
+  #matchBar.split #barR { left: var(--gapR, 50%); }
   #matchBar .who { min-width: clamp(120px, 20vw, 190px); padding: 5px 12px 6px; text-align: center; border-radius: 4px;
     border: 1px solid rgba(201,162,74,.45); background: rgba(8,24,14,.72); color: var(--ink-soft); font-size: clamp(13px, 1.6vw, 15px);
     box-shadow: 0 2px 8px rgba(0,0,0,.55); }
@@ -140,8 +153,8 @@
     background: #f6f0e0; display: flex; align-items: center; justify-content: center; letter-spacing: -.5px; }
   #matchBar .sunk i.two::before { width: 9px; margin-left: -4.5px; font-size: 7px; }
   #matchBar .who.turn { border-color: var(--brass-light); color: var(--ink); box-shadow: 0 0 0 1px var(--brass), 0 2px 10px rgba(0,0,0,.6); background: rgba(20,60,34,.86); }
-  /* item 42, the big table with 3 or 4 players: one line per player, two players a row, so the bar is about as tall as with two */
-  #matchBar.many { display: grid; grid-template-columns: auto auto; gap: 4px 8px; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100% - 16px); transform: none; }
+  /* item 42, the big table with 3 or 4 players: one line per player; item 61: all of them in one row */
+  #matchBar.many, #matchBar.many .half { gap: 8px; }
   #matchBar.many .who { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 6px 3px 5px; font-size: 13px; text-align: left; white-space: nowrap; }
   #matchBar.many .who[hidden] { display: none; }
   /* stage 2: name, then kind and balls left, then the sunk balls at the right end of the box (the same order in every box) */
@@ -158,9 +171,26 @@
      number cannot be read, and the colour with the look (plain, stripe, white spots, checker) says which ball it is */
   #matchBar.many .sunk i { width: 15px; height: 15px; }
   #matchBar.many .sunk i::before { display: none; }
-  @media (max-width: 560px) { #matchBar.many { grid-template-columns: auto; } }
+  /* item 61: when the row does not fit (a small window, or from above where each half has only the room between a
+     corner pocket and the side pocket), practice.js steps through these one at a time until it fits; each step keeps
+     the ones before it. fit1: tighter spacing, the small balls touch. (fit2: "white spots" says "spots"; fit3: no
+     "N left" once balls are down: the small balls show it; fit6: no kind name once balls are down: their look shows
+     it; those three are text, set by practice.js.) fit4: smaller balls, overlapping a little. fit5: 12 px text.
+     fit7: 11 px text, the smallest. */
+  #matchBar.many.fit1, #matchBar.many.fit1 .half { gap: 5px; }
+  #matchBar.many.fit1 .who { gap: 4px; padding: 2px 4px 3px 3px; }
+  #matchBar.many.fit1 .nm::before { margin-right: 2px; }
+  #matchBar.many.fit1 .sunk i + i { margin-left: -1px; }
+  #matchBar.many.fit4 .sunk { height: 13px; }
+  #matchBar.many.fit4 .sunk i { width: 13px; height: 13px; }
+  #matchBar.many.fit4 .sunk i + i { margin-left: -3px; }
+  #matchBar.many.fit5 .who { font-size: 12px; }
+  #matchBar.many.fit7 .who { font-size: 11px; letter-spacing: 0; }
   #matchMsg { position: absolute; left: 0; right: 0; top: 112px; text-align: center; font-size: clamp(13px, 1.7vw, 15px);
     color: var(--ink); text-shadow: 0 1px 3px #000, 0 0 8px #000; padding: 0 10px; }
+  /* item 61: from above the line sits low, clear of the pockets (practice.js sets its place); a smaller size when it is long */
+  #matchMsg.low { top: auto; line-height: 1.2; box-sizing: border-box; z-index: 1; }
+  #matchMsg.low.small { font-size: 13px; }
   #overPanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
   #overPanel h2 { margin: 0; font-size: clamp(22px, 4.4vw, 34px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
   #note { margin: 12px 0 0; font-size: 14px; color: var(--ink-soft); min-height: 1em; }
@@ -194,10 +224,16 @@
   .settings button { min-width: 0; font-size: clamp(13px, 1.7vw, 15px); padding: 8px 18px; }
   /* an odd plate out at the end spans the whole row, so the grid stays even */
   .settings button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  /* item 62: the last row is "balls shot off the table" with the short ball size plate beside it; the long one takes the
+     rest of the row so its words stay on one line and the lobby keeps its height (the panel is a little wider for it) */
+  #lobby { max-width: min(92vw, 580px); }
+  .settings .lastRow { grid-column: 1 / -1; display: flex; gap: 8px; }
+  .settings .lastRow #setBack { flex: 1 1 auto; }
+  .settings .lastRow #setBalls { flex: 0 0 auto; white-space: nowrap; padding-left: 22px; padding-right: 22px; }
   #lobbyNote, #lobbyStatus { margin: 6px 0 10px; font-size: clamp(14px, 1.8vw, 16px); }
   #lobbyNote { color: var(--ink-soft); font-style: italic; }
   #lobbyStatus { color: var(--ink); min-height: 1.3em; }
-  @media (max-width: 460px) { .settings { grid-template-columns: 1fr; } }
+  @media (max-width: 460px) { .settings { grid-template-columns: 1fr; } .settings .lastRow { flex-direction: column; } }
   /* ---- the settings screen: a felt panel over the title or the table */
   #settingsLayer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box;
     background: rgba(2,1,0,.5); z-index: 20; }
@@ -212,6 +248,10 @@
   .setVal { min-width: 3.4em; font-size: clamp(14px, 1.9vw, 16px); color: var(--brass-light); font-variant-numeric: tabular-nums; }
   .setHelp { font-size: clamp(12px, 1.6vw, 14px); color: var(--ink-soft); font-style: italic; }
   .setNote { grid-column: 1 / -1; margin: -2px 0 0; font-size: clamp(12px, 1.6vw, 14px); color: var(--ink-soft); font-style: italic; }
+  /* item 62: the practice table's own part, under a thin brass line; shown only while the practice table is open */
+  .setHead { grid-column: 1 / -1; margin: 2px 0 -4px; padding-top: clamp(4px, 1vh, 8px); border-top: 1px solid rgba(201,162,74,.4);
+    font-size: clamp(13px, 1.7vw, 15px); letter-spacing: .08em; text-transform: uppercase; color: var(--brass-light); }
+  .setGrid > [hidden] { display: none; }
   .setCtl button { min-width: 0; font-size: clamp(13px, 1.7vw, 15px); padding: 6px 20px; }
   .setCtl button::before { left: 7px; } .setCtl button::after { right: 7px; }
   /* a choice or a switch: the plate in use is pressed in and bright, the others sit back */
@@ -257,12 +297,20 @@
     <div id="spinPad"><div id="spinLimit"></div><div id="spinDot"></div></div>
     <div id="elevText">Cue raised 4°</div>
     <input id="elevSlider" type="range" min="4" max="60" step="1" value="4" aria-label="Raise the cue">
+    <button id="spinReset" type="button" title="Hit point back to the centre, cue back down">Reset</button>
   </div>
+  <!-- item 61: two halves, the left one and the right one; practice.js puts the names in them (2 players: one each;
+       3 players: two and one; 4 players: two each). Behind the ball they sit side by side as one row in the middle;
+       from above they sit either side of the top side pocket. -->
   <div id="matchBar" hidden>
-    <div class="who" id="who0"><b><span class="nm">Player 1</span><span class="sunk" id="sunk0"></span></b><span id="grp0"></span></div>
-    <div class="who" id="who1"><b><span class="nm">Player 2</span><span class="sunk" id="sunk1"></span></b><span id="grp1"></span></div>
-    <div class="who" id="who2" hidden><b><span class="nm">Player 3</span><span class="sunk" id="sunk2"></span></b><span id="grp2"></span></div>
-    <div class="who" id="who3" hidden><b><span class="nm">Player 4</span><span class="sunk" id="sunk3"></span></b><span id="grp3"></span></div>
+    <div class="half" id="barL">
+      <div class="who" id="who0"><b><span class="nm">Player 1</span><span class="sunk" id="sunk0"></span></b><span id="grp0"></span></div>
+      <div class="who" id="who2" hidden><b><span class="nm">Player 3</span><span class="sunk" id="sunk2"></span></b><span id="grp2"></span></div>
+    </div>
+    <div class="half" id="barR">
+      <div class="who" id="who1"><b><span class="nm">Player 2</span><span class="sunk" id="sunk1"></span></b><span id="grp1"></span></div>
+      <div class="who" id="who3" hidden><b><span class="nm">Player 4</span><span class="sunk" id="sunk3"></span></b><span id="grp3"></span></div>
+    </div>
   </div>
   <div id="matchMsg" hidden></div>
   <div id="overPanel" class="panel" hidden>
@@ -310,14 +358,18 @@
     <div id="lobbyCode">····</div>
     <div class="players" id="playersBox"><div id="lobbyHost">Host</div><div id="lobbyFriend">Friend</div><div id="lobbyP3" hidden>Player 3</div><div id="lobbyP4" hidden>Player 4</div></div>
     <div class="settings">
-      <!-- two short ones, the two foul rules side by side, then the view from above and the nudge -->
+      <!-- two short ones, the two foul rules side by side, then the view from above and the nudge, then balls shot off the
+           table beside the ball size (item 62), so the lobby keeps its four rows -->
       <button id="setAim" type="button">Aim help</button>
       <button id="setSize" type="button">Table</button>
       <button id="setFoul" type="button">After a foul</button>
       <button id="setNoHit" type="button">Cue ball hits nothing</button>
       <button id="setTop" type="button">View from above</button>
       <button id="setNudge" type="button">Nudge (W A S D)</button>
-      <button id="setBack" type="button">Balls shot off the table</button>
+      <div class="lastRow">
+        <button id="setBack" type="button">Balls shot off the table</button>
+        <button id="setBalls" type="button">Balls</button>
+      </div>
     </div>
     <p id="lobbyNote"></p>
     <p id="lobbyStatus"></p>
@@ -354,6 +406,12 @@
         <button type="button" data-v="small">Small</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="large">Large</button><button type="button" data-v="off">Off</button>
       </div>
       <p class="setNote" id="lookNote" hidden>The address set the picture quality or felt color for this run.</p>
+      <!-- item 62: only while the practice table is open -->
+      <p class="setHead" id="practiceHead" hidden>Practice table</p>
+      <div class="setName" id="ballsName" hidden>Ball size</div>
+      <div class="setCtl choice" id="ballsChoice" hidden>
+        <button type="button" data-v="normal">Normal</button><button type="button" data-v="small">Small</button><button type="button" data-v="tiny">Tiny</button>
+      </div>
     </div>
     <div class="buttons"><button id="settingsDone" type="button">Done</button></div>
   </div>
