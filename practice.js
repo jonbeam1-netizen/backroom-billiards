@@ -471,8 +471,9 @@ export function startPractice(o) {
     requestAnimationFrame(frame);
     let dt = Math.min(0.1, last ? (ms - last) / 1000 : TICK); last = ms;
     if (document.hidden || testHidden) { wasHidden = true; return; }
-    // item 49: back from a hidden tab with the other player's actions waiting: Space skips them until they are played
-    if (wasHidden) { wasHidden = false; if (online && skipNeeded()) catchUp = true; }
+    // item 72: back from a hidden tab online, the table is brought up to now at once, with no key: the other players'
+    // waiting actions and a roll that stood still are worked through without being drawn (item 49's skip)
+    if (wasHidden) { wasHidden = false; if (online && (skipNeeded() || state.phase === 'rolling')) { skipStats.auto++; skipWaiting(); } }
     if (catchUp && (!online || (!skipNeeded() && state.phase !== 'rolling'))) catchUp = false;
     if (testFreeze > 0) { testClock += dt; if (testClock >= testFreeze) dt = 0; }   // test only: stop the clock at a moment
     const simDt = dt * testSpeed;
@@ -1383,9 +1384,9 @@ export function startPractice(o) {
     for (const q of sync.queue) if (q.by !== me) return true;
     return false;
   }
-  const skipStats = { presses: 0, ticks: 0, actions: 0, lastTicks: 0 };
+  const skipStats = { presses: 0, auto: 0, ticks: 0, actions: 0, lastTicks: 0 };   // presses: every skip; auto: those done on coming back to the tab (item 72)
   /**
-   * Item 49: Space while the other player's shots wait. Everything waiting (and the roll in play) is worked through the
+   * Item 49: Space while the other player's shots wait; item 72: also by itself on coming back to the tab. Everything waiting (and the roll in play) is worked through the
    * rules at once, through the same steps as when watching (so the fingerprints still match the other PC and the host's
    * nudges still land on their ticks), with no sounds, no drops and no jolts. It stops once none of their actions wait
    * and the table is at rest.

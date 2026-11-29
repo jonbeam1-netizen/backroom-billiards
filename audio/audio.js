@@ -57,7 +57,7 @@ export function output() {
 let cfg = null;
 /** @type {Object<string, AudioBuffer[]>} */
 const buffers = {};
-const stats = { loaded: 0, failed: 0, played: { ball: 0, cushion: 0, cue: 0, pocket: 0, bounce: 0 } };
+const stats = { loaded: 0, failed: 0, played: { ball: 0, cushion: 0, cue: 0, pocket: 0, bounce: 0, offTable: 0 }, lastOffTable: '' };
 let loading = null;
 
 /**
@@ -71,7 +71,8 @@ export function loadSounds(config) {
   if (forcedMute || loading) return loading || Promise.resolve();
   if (!output() || !ctx) return Promise.resolve();
   const c = ctx, jobs = [];
-  for (const kind of ['ball', 'cushion', 'cue', 'pocket', 'bounce']) {
+  for (const kind of ['ball', 'cushion', 'cue', 'pocket', 'bounce', 'offTable']) {
+    if (!config[kind]) continue;
     buffers[kind] = [];
     config[kind].files.forEach((name, i) => {
       jobs.push(fetch(new URL('../' + config.folder + name, import.meta.url))
@@ -121,6 +122,37 @@ export function playPocketDrop(speed) { play('pocket', speed); }
 /** A ball that was in the air lands on the felt or the rail. @param {number} speed */
 export function playBounce(speed) { play('bounce', speed); }
 
+/**
+ * Item 71: which of the off-the-table recordings follows this ball, if any. Worked out from the event alone (the ball,
+ * where it left the table and how fast), never from Math.random, so every player online gets the same answer.
+ * @param {{ball:number, speed:number, x:number, z:number}} e   an 'offTable' event from the rules
+ * @param {{chance:number, files:string[]}} k   data/audio.json offTable
+ * @returns {number} the index into k.files, or -1 for no sound
+ */
+export function offTablePick(e, k) {
+  let h = 0x811c9dc5;
+  for (const v of [e.ball, Math.round(e.x * 1e5), Math.round(e.z * 1e5), Math.round(e.speed * 1e5)]) {
+    h ^= v | 0; h = Math.imul(h, 0x01000193); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12;
+  }
+  h >>>= 0;
+  if ((h % 10000) / 10000 >= k.chance) return -1;
+  return Math.floor(h / 10000) % k.files.length;
+}
+
+/** A ball has left the table: now and then one of Jon's recordings follows. @param {Object} e the 'offTable' event */
+export function playOffTable(e) {
+  const k = cfg && cfg.offTable;
+  if (!k || !ctx || !master || level() === 0) return;
+  const i = offTablePick(e, k), buf = i < 0 ? null : (buffers.offTable || [])[i];
+  if (!buf) return;
+  const src = ctx.createBufferSource(), gain = ctx.createGain();
+  src.buffer = buf;
+  gain.gain.value = k.gain * ((k.fileGain && k.fileGain[i]) || 1);
+  src.connect(gain); gain.connect(master);
+  src.start(ctx.currentTime + (k.delay || 0));
+  stats.played.offTable++; stats.lastOffTable = k.files[i];
+}
+
 const EVENT_SOUND = { ballBall: playBallHit, cushion: playCushionHit, cueStrike: playCueStrike, pocket: playPocketDrop, tableBounce: playBounce, railBounce: playBounce };
 
 /**
@@ -133,6 +165,7 @@ export function playEvents(events) {
   const hits = events.filter(e => EVENT_SOUND[e.type] && typeof e.speed === 'number');
   if (hits.length > cfg.maxPerTick) hits.sort((a, b) => b.speed - a.speed).length = cfg.maxPerTick;
   for (const e of hits) EVENT_SOUND[e.type](e.type === 'pocket' ? Math.max(e.speed, 0.3) : e.speed);
+  for (const e of events) if (e.type === 'offTable') playOffTable(e);
 }
 
 /** @param {boolean} m */
@@ -143,5 +176,5 @@ export function isMuted() { return muted || forcedMute; }
 export function isForcedMute() { return forcedMute; }
 /** For window.GAME.debug. */
 export function audioState() {
-  return { volume, muted, forcedMute, hidden, level: level(), context: ctx ? ctx.state : 'none', loaded: stats.loaded, failed: stats.failed, played: { ...stats.played } };
+  return { volume, muted, forcedMute, hidden, level: level(), context: ctx ? ctx.state : 'none', loaded: stats.loaded, failed: stats.failed, played: { ...stats.played }, lastOffTable: stats.lastOffTable };
 }
