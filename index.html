@@ -13,6 +13,7 @@
     --font: Georgia, 'Times New Roman', serif;
   }
   html, body { height: 100%; margin: 0; background: #030202; color: var(--ink); font-family: var(--font); overflow: hidden; }
+  body { font-size: 16px; }   /* item 69: the menus size themselves by the page's rem; everything else keeps 16 px as before */
   #scene, #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   [hidden] { display: none !important; }
 
@@ -25,490 +26,400 @@
     --wood-grain: repeating-linear-gradient(94deg, #3c1a08 0 2px, #5a2b11 2px 6px, #6c3818 6px 9px, #4f250e 9px 13px, #61311a 13px 17px);
   }
 
-  /* ---- the HUD over the table: small and out of the way */
-  #hud { position: fixed; inset: 0; pointer-events: none; }
-  .hudrow { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .hudrow button { pointer-events: auto; min-width: 0; font-size: clamp(12px, 1.4vw, 13px); padding: 4px 12px; }
-  /* the power gauge: a dark slot in a brass frame */
-  #power { position: absolute; left: 50%; bottom: 50px; transform: translateX(-50%); width: min(56vw, 340px); height: 12px; padding: 3px;
-    border-radius: 9px; box-sizing: content-box;
-    background: linear-gradient(180deg, var(--brass-light), var(--brass) 50%, var(--brass-dark));
-    box-shadow: 0 2px 8px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,250,220,.6); }
-  #power::before { content: ''; position: absolute; inset: 3px; border-radius: 6px; background: #120c06; box-shadow: inset 0 2px 4px rgba(0,0,0,.9); }
-  #powerFill { position: relative; height: 100%; width: 0; border-radius: 6px;
-    background: linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), linear-gradient(90deg, #efe0a0, #e6a13a 60%, #c8321e); }
-  /* the picture of the cue ball: where the tip hits, and how far the cue is raised.
-     Item 54: at rest it is small (scale --spin-small) and see-through: only the ball and its red dot show, faint.
-     With the class "open" (cursor on it, or W A S D, the wheel or the slider in use; set by practice.js) it is today's
-     full size and solid. It grows from the right-hand edge of the ball (transform-origin), so the small ball lies inside
-     the big one and the cursor stays on it while it grows. The numbers come from data/controls.json spinPicture. */
-  #spinBox { --spinW: clamp(84px, 12vw, 120px); position: absolute; right: 12px; bottom: 50px; width: var(--spinW); text-align: center;
-    padding: 9px 9px 7px; border: 6px solid transparent; isolation: isolate;
-    transform-origin: calc(100% - 15px) calc(15px + var(--spinW) / 2);
-    scale: var(--spin-small, .34); pointer-events: none; transition: scale var(--spin-grow, .15s) ease-out; }
-  #spinBox.open { scale: 1; pointer-events: auto; }
-  /* the wood frame and the felt: shown only while open */
-  #spinBox::before { content: ''; position: absolute; inset: -6px; z-index: -1; border-radius: 5px; background: var(--felt-cloth);
-    border: 6px solid transparent; border-image: var(--wood-grain) 6;
-    box-shadow: 0 4px 14px rgba(0,0,0,.7), inset 0 0 14px rgba(0,0,0,.55); opacity: 0; transition: opacity var(--spin-grow, .15s) ease-out; }
-  #spinBox.open::before { opacity: 1; }
-  #spinPad { position: relative; width: 100%; aspect-ratio: 1; border-radius: 50%; cursor: crosshair; pointer-events: auto; }
-  /* the ball itself: faint while small, solid while open */
-  #spinPad::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
-    background: radial-gradient(circle at 36% 30%, #fffdf6 0, #f2ead6 30%, #ddd2b6 70%, #a99d80 100%);
-    box-shadow: 0 3px 6px rgba(0,0,0,.55), inset 0 -5px 10px rgba(60,40,10,.25);
-    opacity: var(--spin-faint, .4); transition: opacity var(--spin-grow, .15s) ease-out; }
-  #spinBox.open #spinPad::before { opacity: 1; }
-  /* the ball's outline, so the small faint ball still reads (thick enough to stay about a pixel when small) */
-  #spinPad::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-    box-shadow: 0 0 0 3px rgba(250,244,226,.85), 0 0 0 6px rgba(0,0,0,.35); opacity: 1; transition: opacity var(--spin-grow, .15s) ease-out; }
-  #spinBox.open #spinPad::after { opacity: 0; }
-  #spinLimit { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; border-radius: 50%; border: 1px dashed rgba(70,45,10,.5); box-sizing: border-box;
-    opacity: 0; transition: opacity var(--spin-grow, .15s) ease-out; }
-  #spinBox.open #spinLimit { opacity: 1; }
-  /* the red dot: larger while small, so it still reads (its place is set with `translate` by practice.js) */
-  #spinDot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #e8604a, #b52a17 60%, #6e1408); box-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none;
-    scale: var(--spin-dot, 1.8); opacity: var(--spin-dot-alpha, .95); transition: scale var(--spin-grow, .15s) ease-out, opacity var(--spin-grow, .15s) ease-out; }
-  #spinBox.open #spinDot { scale: 1; opacity: 1; }
-  /* "Cue raised" and its slider: only while open */
-  #elevText, #elevSlider { opacity: 0; visibility: hidden; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s linear var(--spin-grow, .15s); }
-  #spinBox.open #elevText, #spinBox.open #elevSlider { opacity: 1; visibility: inherit; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s; }
-  #elevText { margin-top: 6px; font-size: 13px; color: var(--ink); text-shadow: 0 1px 2px #000; }
-  #elevSlider { width: 100%; margin: 3px 0 0; accent-color: var(--brass); cursor: pointer; }
-  /* the reset plate under the slider: only while the picture is open, like the text and the slider */
-  #spinReset { min-width: 0; width: 100%; margin: 5px 0 0; padding: 3px 16px; font-size: 12px; pointer-events: auto;
-    opacity: 0; visibility: hidden; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s linear var(--spin-grow, .15s); }
-  #spinReset::before { left: 5px; } #spinReset::after { right: 5px; }
-  #spinBox.open #spinReset { opacity: 1; visibility: inherit; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s; }
-  /* the frame round the small view from above (item 32): the picture itself is drawn into the canvas under it.
-     Its place and size are set by view/gameView.js from data/controls.json camera.mini. */
-  #miniFrame { position: absolute; left: 12px; bottom: 52px; width: 0; height: 0; box-sizing: border-box; pointer-events: none;
-    visibility: hidden; opacity: 0; border: 0 solid transparent; border-radius: 3px;   /* no frame round the small view (Jon, 2026-11-29): just the table */
-    box-shadow: 0 4px 14px rgba(0,0,0,.6); }
-  #hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: clamp(13px, 1.7vw, 15px);
-    color: var(--ink); text-shadow: 0 1px 2px #000, 0 0 6px #000, 0 0 12px #000; padding: 0 12px; }
-
-  /* ---- the title */
-  #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
-    padding: clamp(10px, 5vh, 56px) 16px 16px; box-sizing: border-box; pointer-events: none; }
-  /* a felt panel in a wood frame, with a thin brass line inside the frame */
-  .panel { pointer-events: auto; text-align: center; max-width: min(92vw, 500px); box-sizing: border-box;
-    padding: clamp(12px, 3vh, 26px) clamp(18px, 5vw, 44px) clamp(10px, 2.4vh, 20px);
-    background: var(--felt-cloth);
-    border: clamp(9px, 1.8vh, 15px) solid transparent; border-image: var(--wood-grain) 15;
-    border-radius: 3px;
-    box-shadow: 0 14px 44px rgba(0,0,0,.75), inset 0 0 0 1px rgba(201,162,74,.55), inset 0 0 0 3px rgba(0,0,0,.35), inset 0 0 30px rgba(0,0,0,.5); }
-  h1 { margin: 0 0 2px; font-size: clamp(26px, 6vw, 46px); line-height: 1.05; letter-spacing: .03em; font-weight: 700; color: #f4ead2;
-    text-shadow: 0 -1px 0 rgba(0,0,0,.6), 0 2px 0 rgba(0,0,0,.45), 0 0 18px rgba(255,230,170,.12); }
-  .sub { margin: 4px 0 clamp(10px, 2.4vh, 20px); font-size: clamp(14px, 2.1vw, 17px); color: var(--ink-soft); font-style: italic; letter-spacing: .04em; }
-  .buttons { display: flex; flex-direction: column; gap: 10px; align-items: center; }
-  /* two smaller plates side by side (Sound and Settings on the title); they stack when there is no room */
-  .pair { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-  .pair button { min-width: min(36vw, 125px); }
-
-  /* ---- a brass plate: engraved lettering, two small screws, presses in */
-  button { position: relative; font-family: var(--font); font-size: clamp(15px, 2.3vw, 18px); font-weight: 700; color: #33240a; cursor: pointer;
-    min-width: min(72vw, 260px); padding: 10px 30px; border-radius: 3px; border: 1px solid #6a4f16;
-    background: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,0) 45%, rgba(0,0,0,.08) 100%),
-      repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 1px, rgba(0,0,0,.03) 1px 3px),
-      linear-gradient(180deg, #ecd48c, #c9a24a 55%, #a5822f);
-    text-shadow: 0 1px 0 rgba(255,244,205,.65), 0 -1px 0 rgba(60,40,5,.25);
-    box-shadow: 0 2px 0 #6a4f16, 0 4px 10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,250,225,.7), inset 0 -1px 0 rgba(90,60,10,.4); }
-  button::before, button::after { content: ''; position: absolute; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #fff3c4, #b08a35 55%, #5c4310); box-shadow: 0 0 0 1px rgba(80,55,10,.35); }
-  button::before { left: 9px; } button::after { right: 9px; }
-  .hudrow button { padding: 4px 19px; }
-  .hudrow button::before { left: 7px; } .hudrow button::after { right: 7px; }
-  /* a small window: slimmer plates, so the whole row (with Settings) stays on one line clear of the corner pockets */
-  @media (max-width: 820px) { .hudrow { gap: 6px; } .hudrow button { padding: 4px 14px; } .hudrow button::before { left: 5px; } .hudrow button::after { right: 5px; } }
-  /* item 67, from above: practice.js places each plate of the row (left and top, set in its code) so the row has a gap
-     where a pocket would be under it; when room is short it is tighter first, then its text smaller (11 px at least) */
-  .hudrow.placed button { position: absolute; }
-  .hudrow.tight { gap: 5px; } .hudrow.tight button { padding: 4px 12px; }
-  .hudrow.tight button::before { left: 4px; } .hudrow.tight button::after { right: 4px; }
-  .hudrow.small button { font-size: 11px; padding: 4px 12px; }
-  button:hover:not(:disabled) { filter: brightness(1.07); }
-  button:focus-visible { outline: 2px solid #f6e7b0; outline-offset: 2px; }
-  button:active:not(:disabled) { transform: translateY(2px);
-    box-shadow: 0 0 0 #6a4f16, 0 1px 4px rgba(0,0,0,.6), inset 0 2px 4px rgba(80,55,10,.45); }
-  button:disabled { cursor: default; color: #3b3326; text-shadow: 0 1px 0 rgba(255,240,210,.25);
-    background: linear-gradient(180deg, #a59a80, #857a62 60%, #6c624d); border-color: #4c4434;
-    box-shadow: 0 2px 0 #4c4434, 0 3px 8px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,250,230,.25); }
-  button:disabled::before, button:disabled::after { background: radial-gradient(circle at 35% 35%, #d8d0bc, #7d735e 60%, #4a4232); }
-  /* the match: whose turn, which balls, the small foul line, the end of the game */
-  /* item 61: always one row. Behind the ball the two halves sit side by side in the middle; from above (class "split",
-     set by practice.js) the left half ends just left of the top side pocket (--gapL) and the right half starts just
-     right of it (--gapR), both measured from the window's left edge */
-  #matchBar { position: absolute; left: 8px; right: 8px; top: 52px; display: flex; justify-content: center; gap: 10px; }
-  #matchBar .half { display: flex; gap: 10px; flex: none; }
-  #matchBar.split { display: block; left: 0; right: 0; }
-  #matchBar.split .half { position: absolute; top: 0; }
-  #matchBar.split #barL { right: calc(100% - var(--gapL, 50%)); }
-  #matchBar.split #barR { left: var(--gapR, 50%); }
-  #matchBar .who { min-width: clamp(120px, 20vw, 190px); padding: 5px 12px 6px; text-align: center; border-radius: 4px;
-    border: 1px solid rgba(201,162,74,.45); background: rgba(8,24,14,.72); color: var(--ink-soft); font-size: clamp(13px, 1.6vw, 15px);
-    box-shadow: 0 2px 8px rgba(0,0,0,.55); }
-  #matchBar .who b { display: block; color: var(--ink); letter-spacing: .04em; }
-  /* item 44: small numbered pictures of the player's balls already sunk, on the name line (the bar must not grow taller) */
-  #matchBar .sunk { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: -2px; height: 13px; }
-  #matchBar .sunk:empty { display: none; }
-  #matchBar .sunk i { position: relative; width: 13px; height: 13px; border-radius: 50%; font: normal 700 8px/1 Arial, Helvetica, sans-serif; color: #111;
-    box-shadow: inset -1px -2px 3px rgba(0,0,0,.45), 0 1px 1px rgba(0,0,0,.6); }
-  #matchBar .sunk i::before { content: attr(data-n); position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
-    background: #f6f0e0; display: flex; align-items: center; justify-content: center; letter-spacing: -.5px; }
-  #matchBar .sunk i.two::before { width: 9px; margin-left: -4.5px; font-size: 7px; }
-  #matchBar .who.turn { border-color: var(--brass-light); color: var(--ink); box-shadow: 0 0 0 1px var(--brass), 0 2px 10px rgba(0,0,0,.6); background: rgba(20,60,34,.86); }
-  /* item 42, the big table with 3 or 4 players: one line per player; item 61: all of them in one row */
-  #matchBar.many, #matchBar.many .half { gap: 8px; }
-  #matchBar.many .who { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 6px 3px 5px; font-size: 13px; text-align: left; white-space: nowrap; }
-  #matchBar.many .who[hidden] { display: none; }
-  /* stage 2: name, then kind and balls left, then the sunk balls at the right end of the box (the same order in every box) */
-  #matchBar.many .who b { display: contents; }
-  #matchBar.many .nm { order: 0; color: var(--ink); font-weight: 700; letter-spacing: .04em; }
-  #matchBar.many .who > span { order: 1; }
-  #matchBar.many .sunk { order: 2; margin-left: auto; padding-left: 2px; vertical-align: 0; height: 15px; gap: 0; }
-  /* whose turn: a small brass pointer before the name (every box keeps room for it, so nothing moves when the turn passes) */
-  #matchBar.many .nm::before { content: ''; display: inline-block; width: 0; height: 0; margin: 0 3px 1px 0; vertical-align: 1px;
-    border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 6px solid transparent; }
-  #matchBar.many .who.turn .nm::before { border-left-color: var(--brass-light); }
-  #matchBar.many .who:not(.turn) { background: rgba(6,18,10,.66); }
-  /* the sunk balls a little bigger here, side by side like balls in a row, and with no number: at this size a two-digit
-     number cannot be read, and the colour with the look (plain, stripe, white spots, checker) says which ball it is */
-  #matchBar.many .sunk i { width: 15px; height: 15px; }
-  #matchBar.many .sunk i::before { display: none; }
-  /* item 61: when the row does not fit (a small window, or from above where each half has only the room between a
-     corner pocket and the side pocket), practice.js steps through these one at a time until it fits; each step keeps
-     the ones before it. fit1: tighter spacing, the small balls touch. (fit2: "white spots" says "spots"; fit3: no
-     "N left" once balls are down: the small balls show it; fit6: no kind name once balls are down: their look shows
-     it; those three are text, set by practice.js.) fit4: smaller balls, overlapping a little. fit5: 12 px text.
-     fit7: 11 px text, the smallest. */
-  #matchBar.many.fit1, #matchBar.many.fit1 .half { gap: 5px; }
-  #matchBar.many.fit1 .who { gap: 4px; padding: 2px 4px 3px 3px; }
-  #matchBar.many.fit1 .nm::before { margin-right: 2px; }
-  #matchBar.many.fit1 .sunk i + i { margin-left: -1px; }
-  #matchBar.many.fit4 .sunk { height: 13px; }
-  #matchBar.many.fit4 .sunk i { width: 13px; height: 13px; }
-  #matchBar.many.fit4 .sunk i + i { margin-left: -3px; }
-  #matchBar.many.fit5 .who { font-size: 12px; }
-  #matchBar.many.fit7 .who { font-size: 11px; letter-spacing: 0; }
-  #matchMsg { position: absolute; left: 0; right: 0; top: 112px; text-align: center; font-size: clamp(13px, 1.7vw, 15px);
-    color: var(--ink); text-shadow: 0 1px 3px #000, 0 0 8px #000; padding: 0 10px; }
-  /* item 61: from above the line sits low, clear of the pockets (practice.js sets its place); a smaller size when it is long */
-  #matchMsg.low { top: auto; line-height: 1.2; box-sizing: border-box; z-index: 1; }
-  #matchMsg.low.small { font-size: 13px; }
-  #overPanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-  #overPanel h2 { margin: 0; font-size: clamp(22px, 4.4vw, 34px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
-  #note { margin: 12px 0 0; font-size: 14px; color: var(--ink-soft); min-height: 1em; }
-  #note:empty { margin: 0; min-height: 0; }
-  /* a different version (HANDOFF item 57): the reason stands out on the join screen, so it does not read as being kicked */
-  #note.warn:not(:empty) { margin: 14px 0 0; padding: 10px 14px; font-size: clamp(15px, 2vw, 17px); line-height: 1.35; font-weight: 700;
-    color: #fff4d4; background: rgba(70,22,8,.82); border: 2px solid var(--brass-light); border-radius: 4px;
-    box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 4px 12px rgba(0,0,0,.5); text-align: left; }
-  #overWait { margin: 0 0 12px; font-size: clamp(14px, 1.9vw, 16px); color: var(--brass-light); }
-
-  /* ---- online: the join box and the lobby */
-  #title { overflow-y: auto; }
-  .codeInput { font-family: var(--font); font-size: clamp(28px, 6vw, 40px); font-weight: 700; letter-spacing: .3em; text-align: center;
-    text-transform: uppercase; width: 5.2em; padding: 6px 0 6px .3em; margin: 4px 0 12px; color: var(--ink); background: rgba(5,18,10,.75);
-    border: 2px solid var(--brass); border-radius: 4px; box-shadow: inset 0 2px 6px rgba(0,0,0,.8); outline: none; }
-  .codeInput:focus { border-color: var(--brass-light); }
-  .label { font-size: clamp(13px, 1.8vw, 15px); color: var(--ink-soft); letter-spacing: .06em; }
-  #lobby h2, #cpuPanel h2 { margin: 0 0 6px; font-size: clamp(22px, 4vw, 30px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
-  #lobbyCode { font-size: clamp(40px, 9vw, 64px); font-weight: 700; letter-spacing: .25em; padding-left: .25em; line-height: 1.1; color: #fff4d4;
-    text-shadow: 0 2px 0 rgba(0,0,0,.6), 0 0 16px rgba(255,230,170,.18); margin: 0 0 8px; }
-  .players { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 0 0 12px; }
-  .players div { min-width: 10em; padding: 5px 10px; border-radius: 4px; border: 1px solid rgba(201,162,74,.45); background: rgba(8,24,14,.72);
-    font-size: clamp(14px, 1.8vw, 16px); }
-  .players div.on { border-color: var(--brass-light); box-shadow: 0 0 0 1px var(--brass); }
-  .players div[hidden] { display: none; }
-  /* the 12-foot table (item 42): four seats, two by two; this player's own seat is bright */
-  .players.four { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .players.four div { min-width: 0; padding: 4px 8px; font-size: clamp(13px, 1.7vw, 15px); white-space: nowrap; }
-  .players div.me { color: #fff4d4; font-weight: 700; background: rgba(20,60,34,.86); }
-  #lobbyNote.warn { color: var(--brass-light); font-style: normal; }
-  /* item 26: the host's small plate on a seat ("+ Computer", "Take out"), on the same line as the seat's words */
-  .players div { display: flex; align-items: center; justify-content: center; gap: 8px; }
-  .players .seatBtn { min-width: 0; font-size: 12px; padding: 0 14px; line-height: 1.25; flex: none; margin: -3px 0; }   /* the seat box keeps its height */
-  .players .seatBtn::before { left: 5px; } .players .seatBtn::after { right: 5px; }
-  .players div.cpu span { font-style: italic; }
-  /* the 12-foot lobby has a second row of seats: Start and Leave sit side by side so it still fits an 800 x 600 window */
-  #lobby.big .buttons, #cpuPanel.big .buttons { flex-direction: row; justify-content: center; flex-wrap: wrap; }
-  #lobby.big .buttons button, #cpuPanel.big .buttons button { min-width: min(38vw, 170px); }
-  .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px; }
-  .settings button { min-width: 0; font-size: clamp(13px, 1.7vw, 15px); padding: 8px 18px; }
-  /* an odd plate out at the end spans the whole row, so the grid stays even */
-  .settings button:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  /* item 62: the last row is "balls shot off the table" with the short ball size plate beside it; the long one takes the
-     rest of the row so its words stay on one line and the lobby keeps its height (the panel is a little wider for it) */
-  #lobby, #cpuPanel { max-width: min(92vw, 580px); }
-  /* item 26: the number of computer players (12-foot table only) takes a whole row */
-  #cpuCount { grid-column: 1 / -1; }
-  .settings .lastRow { grid-column: 1 / -1; display: flex; gap: 8px; }
-  .settings .lastRow #setBack, .settings .lastRow #cpuBack { flex: 1 1 auto; }
-  .settings .lastRow #setBalls, .settings .lastRow #cpuBalls { flex: 0 0 auto; white-space: nowrap; padding-left: 22px; padding-right: 22px; }
-  #lobbyNote, #lobbyStatus, #cpuNote { margin: 6px 0 10px; font-size: clamp(14px, 1.8vw, 16px); }
-  #lobbyNote, #cpuNote { color: var(--ink-soft); font-style: italic; }
-  #lobbyStatus { color: var(--ink); min-height: 1.3em; }
-  @media (max-width: 460px) { .settings { grid-template-columns: 1fr; } .settings .lastRow { flex-direction: column; } }
-  /* ---- the settings screen: a felt panel over the title or the table */
-  #settingsLayer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box;
-    background: rgba(2,1,0,.5); z-index: 20; }
-  body.settings-open #title, body.settings-open #stamp, body.settings-open #hint, body.settings-open #fineNote { visibility: hidden; }
-  /* items 52, 55 and 65: the panel is taller now. The title and the Done plate stay put and only the rows between them
-     scroll when the window is too low for them all, so Done can always be reached */
-  #settingsPanel { max-width: min(94vw, 680px); width: 100%; max-height: 100%; overflow: hidden; display: flex; flex-direction: column;
-    padding: clamp(10px, 2.4vh, 22px) clamp(14px, 4vw, 34px) clamp(10px, 2vh, 18px); }
-  #settingsPanel h2 { flex: none; margin: 0 0 clamp(6px, 1.6vh, 14px); font-size: clamp(22px, 4vw, 30px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
-  #settingsPanel > .buttons { flex: none; padding-top: 4px; }
-  .setGrid { display: grid; grid-template-columns: auto 1fr; gap: clamp(5px, 1.1vh, 12px) 16px; align-items: center; text-align: left; margin: 0 0 clamp(8px, 1.8vh, 14px);
-    flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; margin-right: -6px;
-    scrollbar-width: thin; scrollbar-color: var(--brass-dark) rgba(0,0,0,.25); }
-  /* while the rows scroll, a soft dark edge under them says there is more below */
-  .setGrid.scrolls { box-shadow: inset 0 -10px 10px -10px rgba(0,0,0,.8); }
-  .setName { font-size: clamp(14px, 1.9vw, 16px); color: var(--ink); letter-spacing: .03em; white-space: nowrap; }
-  .setCtl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-  .setCtl input[type=range] { flex: 1 1 140px; min-width: 110px; margin: 0; accent-color: var(--brass); cursor: pointer; }
-  .setVal { min-width: 3.4em; font-size: clamp(14px, 1.9vw, 16px); color: var(--brass-light); font-variant-numeric: tabular-nums; }
-  .setHelp { font-size: clamp(12px, 1.6vw, 14px); color: var(--ink-soft); font-style: italic; }
-  .setNote { grid-column: 1 / -1; margin: -2px 0 0; font-size: clamp(12px, 1.6vw, 14px); color: var(--ink-soft); font-style: italic; }
-  /* item 62: the practice table's own part, under a thin brass line; shown only while the practice table is open */
-  .setHead { grid-column: 1 / -1; margin: 2px 0 -4px; padding-top: clamp(4px, 1vh, 8px); border-top: 1px solid rgba(201,162,74,.4);
-    font-size: clamp(13px, 1.7vw, 15px); letter-spacing: .08em; text-transform: uppercase; color: var(--brass-light); }
-  .setGrid > [hidden] { display: none; }
-  .setCtl button { min-width: 0; font-size: clamp(13px, 1.7vw, 15px); padding: 6px 20px; }
-  .setCtl button::before { left: 7px; } .setCtl button::after { right: 7px; }
-  /* a choice or a switch: the plate in use is pressed in and bright, the others sit back */
-  .setCtl button[aria-pressed=false] { filter: brightness(.72) saturate(.7); }
-  .setCtl button[aria-pressed=false]:hover { filter: brightness(.85) saturate(.8); }
-  .setCtl button[aria-pressed=true] { transform: translateY(1px);
-    box-shadow: 0 1px 0 #6a4f16, 0 1px 4px rgba(0,0,0,.6), inset 0 2px 4px rgba(80,55,10,.4), 0 0 0 2px rgba(246,231,176,.55); }
-  .choice { gap: 8px; }
-  /* a plate is never narrower than its own name plus room for the two screws; plates that do not fit move to the next line */
-  .choice button { flex: 1 1 0; padding: 6px 20px; min-width: max-content; white-space: nowrap; }
-  /* five felt colors: two rows (three and two), each plate wide enough for its dot and its name */
-  #feltChoice button { flex: 1 1 28%; white-space: nowrap; padding: 6px 20px; }
-  /* the small view from above (item 45): four plates, two by two, so each name clears the screws; in one row when the
-     panel is wide enough for all four (items 52, 55 and 65 made the panel taller, so every row saved counts) */
-  #miniChoice button { flex: 1 1 40%; white-space: nowrap; }
-  .sw { display: inline-block; width: 13px; height: 13px; margin: 0 7px -2px 0; border-radius: 50%; border: 1px solid rgba(40,25,5,.7);
-    box-shadow: inset 0 1px 2px rgba(255,255,255,.25), 0 1px 1px rgba(255,240,200,.4); }
-  .sw.green { background: #17643c; } .sw.blue { background: #1a4f86; } .sw.red { background: #6e1822; } .sw.purple { background: #38227a; } .sw.black { background: #14161b; }
-  /* the ball colors (item 55): four plates, two by two, so each name clears the screws */
-  #coloursChoice button { flex: 1 1 40%; white-space: nowrap; }
-  /* the preview of a color set: a strip of the game's own balls (1 to 7, the 8, the cue ball), floating by the row while a plate is hovered */
-  #coloursPreview { position: fixed; z-index: 5; pointer-events: none; padding: 5px; border-radius: 5px; border: 1px solid #6a4f16;
-    background: linear-gradient(180deg, #7a4a22, #5a3416); box-shadow: 0 6px 18px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,235,190,.25); }
-  #coloursPreview img { display: block; height: clamp(56px, 11vh, 96px); width: auto; max-width: calc(100vw - 40px); border-radius: 3px; }
-  /* the practice table's size (item 65): the same, two by two */
-  #tableChoice button { flex: 1 1 40%; white-space: nowrap; }
-  /* the small view and the practice table's size in one row when the panel is wide enough for all four (items 52, 55
-     and 65 made the panel taller, so every row saved counts) */
-  .choice { container-type: inline-size; }
-  @container (min-width: 430px) { #miniChoice button, #tableChoice button { flex-basis: 20%; } }
-  /* the practice table's ball size (item 66: five plates): three and two, like the felt colors; one row when it fits */
-  #ballsChoice button { flex: 1 1 28%; white-space: nowrap; }
-  @container (min-width: 440px) { #ballsChoice button { flex-basis: 15%; } }
-  /* the solids and stripes looks (item 52): a small ball in each plate showing the look (blue, as the 2 and the 10) */
-  #solidsChoice button, #stripesChoice button { flex: 1 1 40%; white-space: nowrap; }
-  .bl { display: inline-block; width: 14px; height: 14px; margin: 0 7px -2px 0; border-radius: 50%; border: 1px solid rgba(40,25,5,.7);
-    box-shadow: inset -1px -2px 3px rgba(0,0,0,.4), 0 1px 1px rgba(255,240,200,.4); --c: #1c3ea6; --iv: #f6f0e0; }
-  .bl.solid { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), var(--c); }
-  .bl.stripe { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), linear-gradient(180deg, var(--iv) 0 24%, var(--c) 24% 76%, var(--iv) 76%); }
-  .bl.spots { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), radial-gradient(circle at 50% 12%, var(--iv) 0 1.4px, transparent 1.9px),
-    radial-gradient(circle at 85% 40%, var(--iv) 0 1.4px, transparent 1.9px), radial-gradient(circle at 72% 82%, var(--iv) 0 1.4px, transparent 1.9px),
-    radial-gradient(circle at 28% 82%, var(--iv) 0 1.4px, transparent 1.9px), radial-gradient(circle at 15% 40%, var(--iv) 0 1.4px, transparent 1.9px), var(--c); }
-  .bl.checker { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), conic-gradient(var(--c) 0 25%, var(--iv) 25% 50%, var(--c) 50% 75%, var(--iv) 75%); }
-  @media (max-width: 460px) { .setGrid { grid-template-columns: 1fr; gap: 4px; } .setName { margin-top: 6px; } }
-  /* the small line at the table while fine aim is kept on */
-  #fineNote { position: absolute; left: 0; right: 0; bottom: 74px; text-align: center; font-size: 13px; letter-spacing: .04em; color: var(--brass-light);
-    text-shadow: 0 1px 2px #000, 0 0 6px #000, 0 0 10px #000; pointer-events: none; }
-  /* in a wide window the table lies on its side from above, with a corner pocket at the bottom right:
-     the cue ball picture sits at the middle of the right edge instead, where no pocket is */
-  @media (min-aspect-ratio: 1/1) { #spinBox { top: 50%; bottom: auto; translate: 0 -50%; } }
-  #stamp { position: fixed; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 13px; letter-spacing: .06em; color: var(--ink-soft);
-    text-shadow: 0 1px 2px #000, 0 0 8px #000; pointer-events: none; }
+  /* the parts at the table (#hud): hud.css (item 69 stage 2) */
 </style>
+<!-- item 69 stage 1: the look of the menu screens (title, join, lobby, Play the computer, settings) -->
+<link rel="stylesheet" href="./menus.css">
+<!-- item 69 stage 2: the look of the parts at the table (buttons, name plates, messages, power gauge, cue ball picture, end of game) -->
+<link rel="stylesheet" href="./hud.css">
 </head>
 <body>
 <canvas id="scene"></canvas>
 <canvas id="game" hidden></canvas>
 <div id="hud" hidden>
+  <!-- item 69 stage 2: the buttons as walnut strips with a gold edge, in two clusters (practice.js lays them out:
+       behind the ball either side of the middle; from above at the window's edges, or as two short columns beside the
+       table). Rack again goes with Title, Nudge with Aim help and Settings (both practice only). The words a button
+       shows are in .lab (practice.js and main.js write the value into .val, or the label). -->
   <div class="hudrow">
-    <button id="exitBtn" type="button">Title</button>
-    <button id="rackBtn" type="button">Rack again</button>
-    <button id="viewBtn" type="button">View</button>
-    <button id="aimHelpBtn" type="button">Aim help</button>
-    <button id="nudgeBtn" type="button" hidden>Nudge: off</button>
-    <button id="hudSettingsBtn" type="button">Settings</button>
-    <button id="fullBtn" type="button">Full screen</button>
+    <nav class="cluster l" aria-label="Game and view">
+      <div class="strip">
+        <button class="hb" id="exitBtn" type="button"><svg class="i"><use href="#i-return"/></svg><span class="lab">Title</span></button>
+        <button class="hb" id="rackBtn" type="button"><svg class="i"><use href="#i-rack"/></svg><span class="lab">Rack again</span></button>
+      </div>
+      <div class="strip">
+        <button class="hb two" id="viewBtn" type="button"><svg class="i"><use href="#i-eye"/></svg><span class="lab"><span class="cap">View<i class="colon">: </i></span><span class="val"><b>behind</b> <kbd>V</kbd></span></span></button>
+        <button class="hb" id="fullBtn" type="button"><svg class="i"><use href="#i-full"/></svg><span class="lab">Full screen</span></button>
+      </div>
+    </nav>
+    <nav class="cluster r" aria-label="Help and settings">
+      <div class="strip">
+        <button class="hb two" id="aimHelpBtn" type="button"><svg class="i"><use href="#i-aim"/></svg><span class="lab"><span class="cap">Aim help<i class="colon">: </i></span><span class="val"><b>short</b></span></span></button>
+        <button class="hb two" id="nudgeBtn" type="button" hidden><svg class="i"><use href="#i-nudge"/></svg><span class="lab"><span class="cap">Nudge<i class="colon">: </i></span><span class="val"><b>off</b></span></span></button>
+        <button class="hb" id="hudSettingsBtn" type="button"><svg class="i"><use href="#i-cog"/></svg><span class="lab">Settings</span></button>
+      </div>
+    </nav>
   </div>
+  <!-- the cue ball picture (items 54 and 59): small and faint at rest, it opens to the leather card while used -->
   <div id="spinBox">
+    <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+    <span class="scap">Where the tip hits</span>
     <div id="spinPad"><div id="spinLimit"></div><div id="spinDot"></div></div>
-    <div id="elevText">Cue raised 4°</div>
-    <input id="elevSlider" type="range" min="4" max="60" step="1" value="4" aria-label="Raise the cue">
-    <button id="spinReset" type="button" title="Hit point back to the centre, cue back down">Reset</button>
+    <div class="sctl">
+      <div id="elevText"><span>Cue raised</span><b>4°</b></div>
+      <input id="elevSlider" type="range" min="4" max="60" step="1" value="4" aria-label="Raise the cue">
+      <button id="spinReset" type="button" title="Hit point back to the centre, cue back down"><svg class="i"><use href="#i-reset"/></svg>Reset</button>
+    </div>
   </div>
   <!-- item 61: two halves, the left one and the right one; practice.js puts the names in them (2 players: one each;
-       3 players: two and one; 4 players: two each). Behind the ball they sit side by side as one row in the middle;
-       from above they sit either side of the top side pocket. -->
+       3 players: two and one; 4 players: two each), side by side as one row. Item 69: each name is a leather plate
+       (the player whose turn it is: smoked ivory, a gold glow and a pointer), with the ball kind and a small ball of it. -->
   <div id="matchBar" hidden>
     <div class="half" id="barL">
-      <div class="who" id="who0"><b><span class="nm">Player 1</span><span class="sunk" id="sunk0"></span></b><span id="grp0"></span></div>
-      <div class="who" id="who2" hidden><b><span class="nm">Player 3</span><span class="sunk" id="sunk2"></span></b><span id="grp2"></span></div>
+      <div class="who" id="who0"><b><span class="nm">Player 1</span><span class="sunk" id="sunk0"></span></b><span class="kd"><i class="chip"></i><span id="grp0"></span></span></div>
+      <div class="who" id="who2" hidden><b><span class="nm">Player 3</span><span class="sunk" id="sunk2"></span></b><span class="kd"><i class="chip"></i><span id="grp2"></span></span></div>
     </div>
     <div class="half" id="barR">
-      <div class="who" id="who1"><b><span class="nm">Player 2</span><span class="sunk" id="sunk1"></span></b><span id="grp1"></span></div>
-      <div class="who" id="who3" hidden><b><span class="nm">Player 4</span><span class="sunk" id="sunk3"></span></b><span id="grp3"></span></div>
+      <div class="who" id="who1"><b><span class="nm">Player 2</span><span class="sunk" id="sunk1"></span></b><span class="kd"><i class="chip"></i><span id="grp1"></span></span></div>
+      <div class="who" id="who3" hidden><b><span class="nm">Player 4</span><span class="sunk" id="sunk3"></span></b><span class="kd"><i class="chip"></i><span id="grp3"></span></span></div>
     </div>
   </div>
-  <div id="matchMsg" hidden></div>
-  <div id="overPanel" class="panel" hidden>
-    <h2 id="overText"></h2>
-    <p class="sub" id="overWhy"></p>
-    <p id="overWait" hidden></p>
-    <div class="buttons">
-      <button id="rematchBtn" type="button">Rematch</button>
-      <button id="overTitleBtn" type="button">Title</button>
-    </div>
-  </div>
+  <!-- the turn and status line (practice.js writes it: a foul gets the red seal, names in gold; the words are unchanged) -->
+  <div id="matchMsg" role="status" hidden></div>
   <div id="miniFrame" aria-hidden="true"></div>
-  <div id="power"><div id="powerFill"></div></div>
+  <div id="power"><div class="gauge"><div class="track"><div id="powerFill"></div></div><div class="ticks"></div></div><span class="plbl">Power</span></div>
   <div id="fineNote" hidden>Fine aim on (F)</div>
   <div id="hint"></div>
+  <!-- the end of a game: a small leather card in a walnut frame (the look of the menus, menus.css .club) -->
+  <div id="overPanel" hidden>
+    <section class="club overcard" aria-label="Game over">
+      <div class="gilt"><div class="leather">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <div class="medal8" aria-hidden="true">
+          <div class="rays"></div>
+          <div class="eight"><span>8</span></div>
+          <svg class="tw t1"><use href="#i-spark"/></svg><svg class="tw t2"><use href="#i-spark"/></svg>
+          <svg class="tw t3"><use href="#i-spark"/></svg><svg class="tw t4"><use href="#i-spark"/></svg>
+        </div>
+        <div class="eyebrow">Game over</div>
+        <h2 id="overText" class="gold-text"></h2>
+        <div class="orule"><i></i></div>
+        <p id="overWhy"></p>
+        <div class="obuttons">
+          <button class="btn-go" id="rematchBtn" type="button"><span>Rematch</span></button>
+          <button class="btn-quiet big" id="overTitleBtn" type="button">Title</button>
+        </div>
+        <p id="overWait" hidden></p>
+      </div></div>
+    </section>
+  </div>
 </div>
+<!-- item 69: the small icons of the menu screens, defined once (menus.css, menuCards.js and the markup below use them) -->
+<svg id="uiIcons" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-host" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21.5h12"/><path d="M5 21.5V3.5h8v18"/><path d="M5 3.5l5.5 2.2v17"/></g><circle cx="8.9" cy="13.2" r=".9" fill="currentColor"/><path d="M19 6v6M16 9h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-join" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="12" r="4.3"/><path d="M11.8 12H22M18.5 12v3.2M21.2 12v2.4"/></g><circle cx="7.5" cy="12" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="13" rx="1.6"/><path d="M9 21h6M12 16.5V21"/></g><circle cx="12" cy="10" r="3" fill="currentColor"/></symbol>
+    <symbol id="i-practice" viewBox="0 0 24 24"><circle cx="16.2" cy="7.8" r="4.2" fill="currentColor"/><path d="M2.5 21.5l9.2-9.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M11.7 12.3l.8-.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" opacity=".55"/></symbol>
+    <symbol id="i-resume" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.6 12.6a7.6 7.6 0 1 1-2.3-6.1"/><path d="M19.8 3.8v4.6h-4.6"/></g><path d="M10 8.6l5.2 3.4-5.2 3.4z" fill="currentColor"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 10 10"><path d="M3 1.5L6.6 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-back" viewBox="0 0 10 10"><path d="M6.6 1.5L3 5l3.6 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10.3 2.5h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9-2.6-.5v-3.4l2.6-.5.8-1.9L3.3 6.8l2.4-2.4 2.2 1.5 1.9-.8z"/><circle cx="12" cy="12" r="3.2"/></g></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4.5v15L7 15H3z" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M15.5 8.8a4.6 4.6 0 0 1 0 6.4"/><path d="M18.2 6.2a8.3 8.3 0 0 1 0 11.6"/></g></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.5" height="9" rx="1.4"/><path d="M3.5 10.5h-.4A1.1 1.1 0 0 1 2 9.4V3.1A1.1 1.1 0 0 1 3.1 2h5.8A1.1 1.1 0 0 1 10 3.1v.4"/></g></symbol>
+    <symbol id="i-x" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.3" fill="currentColor"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><g fill="currentColor"><circle cx="3.7" cy="7.2" r="1.4"/><circle cx="20.3" cy="7.2" r="1.4"/><circle cx="3.7" cy="16.8" r="1.4"/><circle cx="20.3" cy="16.8" r="1.4"/><circle cx="12" cy="6.4" r="1.2"/><circle cx="12" cy="17.6" r="1.2"/></g></symbol>
+    <symbol id="i-balls" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="2.6" cy="16.3" r="1.4"/><circle cx="7.2" cy="15.6" r="2.1"/><circle cx="13" cy="14.8" r="2.9"/><circle cx="19.6" cy="14" r="3.7"/></g><path d="M1 19.6h22" fill="none" stroke="currentColor" stroke-width="1" opacity=".5"/></symbol>
+    <symbol id="i-aim" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="3.1" fill="currentColor"/><path d="M8.2 15.8L15.6 8.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.2 2" stroke-linecap="round"/><circle cx="18.2" cy="5.8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-foul" viewBox="0 0 24 24"><path d="M1.5 7.5h21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.4 2"/><circle cx="12" cy="15.5" r="3.3" fill="currentColor"/><path d="M3.5 15.5h4M20.5 15.5h-4M5.3 13.7L3.5 15.5l1.8 1.8M18.7 13.7l1.8 1.8-1.8 1.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-miss" viewBox="0 0 24 24"><circle cx="4.8" cy="16" r="3.1" fill="currentColor"/><path d="M8.6 16h12.4M18.4 13.4L21 16l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14.5" cy="6.6" r="2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.7 1.5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1.8 12c2.9-4.7 6.3-7 10.2-7s7.3 2.3 10.2 7c-2.9 4.7-6.3 7-10.2 7S4.7 16.7 1.8 12z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3.3" fill="currentColor"/></symbol>
+    <symbol id="i-nudge" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5v6.5M9.6 4.9L12 2.5l2.4 2.4M12 21.5V15M9.6 19.1l2.4 2.4 2.4-2.4M2.5 12H9M4.9 9.6L2.5 12l2.4 2.4M21.5 12H15M19.1 9.6l2.4 2.4-2.4 2.4"/></g></symbol>
+    <symbol id="i-off" viewBox="0 0 24 24"><path d="M1.5 20h12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 20v-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="6" cy="16.6" r="3" fill="currentColor"/><path d="M8.5 13.2C11 6 17.5 4.5 20.6 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.2 1.8" stroke-linecap="round"/><path d="M17.6 10.6l3.1 1.5 1-3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><g fill="currentColor"><rect x="2" y="16" width="3.2" height="5" rx=".6"/><rect x="7.2" y="12.5" width="3.2" height="8.5" rx=".6"/><rect x="12.4" y="8.5" width="3.2" height="12.5" rx=".6"/><rect x="17.6" y="4" width="3.2" height="17" rx=".6" opacity=".45"/></g></symbol>
+    <symbol id="i-turn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8.3" y="7" width="7.4" height="12" rx="3.7"/><path d="M12 7v3.4"/><path d="M5.2 9.5a8 8 0 0 0 0 7M3 12.2l2.2-2.7 2.3 2.4M18.8 9.5a8 8 0 0 1 0 7M21 12.2l-2.2-2.7-2.3 2.4"/></g></symbol>
+    <symbol id="i-fine" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></g><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-picture" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4.5 17.5l5-6 3.6 4 2.4-2.6 4 4.6z" fill="currentColor"/><circle cx="16.5" cy="8.6" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-quality" viewBox="0 0 24 24"><path d="M12 2.5l2.4 6.6 6.9.3-5.4 4.3 1.9 6.7L12 16.5l-5.8 3.9 1.9-6.7-5.4-4.3 6.9-.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 6.8l1.3 3.6 3.8.2-3 2.4 1 3.7L12 14.6l-3.1 2.1 1-3.7-3-2.4 3.8-.2z" fill="currentColor"/></symbol>
+    <symbol id="i-mini" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="12.5" y="11.5" width="7" height="6" rx=".8" fill="currentColor"/></symbol>
+    <symbol id="i-felt" viewBox="0 0 24 24"><path d="M3 7.5c3-2 6 2 9 0s6 2 9 0v11c-3 2-6-2-9 0s-6-2-9 0z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 12.8c3-2 6 2 9 0s6 2 9 0v5.7c-3 2-6-2-9 0s-6-2-9 0z" fill="currentColor"/></symbol>
+    <symbol id="i-balls2" viewBox="0 0 24 24"><circle cx="8.3" cy="13.5" r="5.8" fill="currentColor"/><circle cx="8.3" cy="13.5" r="2.2" fill="#2a120a"/><circle cx="16.8" cy="9.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12.2 7.6h9.2M12.2 11.4h9.2" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-colours" viewBox="0 0 24 24"><circle cx="8" cy="9" r="4.4" fill="currentColor"/><circle cx="16" cy="9" r="4.4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="16" r="4.4" fill="currentColor" opacity=".55"/></symbol>
+    <symbol id="i-solid" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="12" cy="12" r="3.6" fill="#2a120a"/></symbol>
+    <symbol id="i-stripe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.6 8.6h16.8v6.8H3.6z" fill="currentColor"/><circle cx="12" cy="12" r="2.4" fill="#2a120a"/></symbol>
+    <!-- item 69 stage 2: the icons at the table (buttons, help line, cue ball picture, end of game) -->
+    <symbol id="i-return" viewBox="0 0 16 16"><path d="M6.5 3.5L2 8l4.5 4.5M2.5 8H11a3 3 0 0 1 3 3v1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rack" viewBox="0 0 24 24"><path d="M12 3.2L21.5 19.6h-19z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><g fill="currentColor"><circle cx="12" cy="9.6" r="2"/><circle cx="9.6" cy="14.6" r="2"/><circle cx="14.4" cy="14.6" r="2"/></g></symbol>
+    <symbol id="i-full" viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cog" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.05 2.03"/><circle cx="8" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z" fill="currentColor"/></symbol>
+    <symbol id="m-left" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/><path d="M6 1.6A4.4 4.4 0 0 0 1.6 6v1H6z" fill="currentColor"/></symbol>
+    <symbol id="m-right" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/><path d="M6 1.6A4.4 4.4 0 0 1 10.4 6v1H6z" fill="currentColor"/></symbol>
+    <symbol id="m-both" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/><path d="M1.6 7V6A4.4 4.4 0 0 1 10.4 6v1z" fill="currentColor"/></symbol>
+    <symbol id="m-wheel" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="4.6" y="3" width="2.8" height="5" rx="1.4" fill="currentColor"/></symbol>
+    <symbol id="m-move" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/></symbol>
+    <symbol id="i-cueball" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="5.8" cy="10.3" r="1.9" fill="currentColor"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.2" fill="#e8dcc0" stroke="currentColor" stroke-width="1"/><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 .9v2.4M8.6 2.2L10 .9l1.4 1.3M10 19.1v-2.4M8.6 17.8l1.4 1.3 1.4-1.3M.9 10h2.4M2.2 8.6L.9 10l1.3 1.4M19.1 10h-2.4M17.8 8.6l1.3 1.4-1.3 1.4"/></g></symbol>
+    <!-- the little balls on the solids and stripes looks (blue, as the 2 and the 10) -->
+    <symbol id="b-solid" viewBox="0 0 20 20"><circle cx="10" cy="10" r="10" fill="#2347b8"/><circle cx="10" cy="10" r="4.2" fill="#fbf6ea"/><text x="10" y="12.3" font-size="6" font-weight="700" text-anchor="middle" fill="#1a1a1a" font-family="Segoe UI,Arial">2</text><ellipse cx="6.5" cy="5.5" rx="3" ry="1.8" fill="#fff" opacity=".35"/></symbol>
+    <symbol id="b-spots" viewBox="0 0 20 20"><circle cx="10" cy="10" r="10" fill="#2347b8"/><circle cx="10" cy="10" r="3.4" fill="#fbf6ea"/><g fill="#fbf6ea"><circle cx="10" cy="2.6" r="1.6"/><circle cx="10" cy="17.4" r="1.6"/><circle cx="2.6" cy="10" r="1.6"/><circle cx="17.4" cy="10" r="1.6"/><circle cx="4.8" cy="4.8" r="1.2"/><circle cx="15.2" cy="4.8" r="1.2"/><circle cx="4.8" cy="15.2" r="1.2"/><circle cx="15.2" cy="15.2" r="1.2"/></g><ellipse cx="6.5" cy="5.5" rx="3" ry="1.8" fill="#fff" opacity=".3"/></symbol>
+    <symbol id="b-stripe" viewBox="0 0 20 20"><circle cx="10" cy="10" r="10" fill="#fbf6ea"/><path d="M0 5.6h20v8.8H0z" fill="#2347b8"/><circle cx="10" cy="10" r="3.3" fill="#fbf6ea"/><text x="10" y="12.1" font-size="5.4" font-weight="700" text-anchor="middle" fill="#1a1a1a" font-family="Segoe UI,Arial">10</text><ellipse cx="6.5" cy="5.2" rx="3" ry="1.6" fill="#fff" opacity=".35"/></symbol>
+    <symbol id="b-checker" viewBox="0 0 20 20"><clipPath id="cb"><circle cx="10" cy="10" r="10"/></clipPath><g clip-path="url(#cb)"><rect width="20" height="20" fill="#fbf6ea"/><g fill="#2347b8"><rect x="0" y="0" width="5" height="5"/><rect x="10" y="0" width="5" height="5"/><rect x="5" y="5" width="5" height="5"/><rect x="15" y="5" width="5" height="5"/><rect x="0" y="10" width="5" height="5"/><rect x="10" y="10" width="5" height="5"/><rect x="5" y="15" width="5" height="5"/><rect x="15" y="15" width="5" height="5"/></g></g><circle cx="10" cy="10" r="3.3" fill="#fbf6ea"/><text x="10" y="12.1" font-size="5.4" font-weight="700" text-anchor="middle" fill="#1a1a1a" font-family="Segoe UI,Arial">10</text></symbol>
+  </defs>
+</svg>
+<!-- item 69 stage 1: the menu screens (look: menus.css). Every word is here in the markup, or in menuCards.js (the
+     setting cards), online.js (the lobby's seats and lines) and computerPanel.js (its seats and lines). -->
 <div id="title">
-  <div class="panel" id="titlePanel">
-    <h1>Backroom Billiards</h1>
-    <p class="sub">8-ball for two to four</p>
-    <div class="buttons" id="titleButtons">
-      <button id="resumeBtn" type="button" hidden>Resume online game</button>
-      <button id="hostBtn" type="button">Host online game</button>
-      <button id="joinBtn" type="button">Join online game</button>
-      <button id="cpuBtn" type="button">Play the computer</button>
-      <button id="practiceBtn" type="button">Practice alone</button>
-      <div class="pair">
-        <button id="muteBtn" type="button">Sound: on</button>
-        <button id="settingsBtn" type="button">Settings</button>
+  <!-- the title, and the join screen in the same place -->
+  <div class="club narrow" id="titlePanel">
+    <div class="gilt"><div class="leather">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <div id="titleButtons">
+        <header class="crest">
+          <div class="eyebrow welcome">Welcome to the back room</div>
+          <h1 class="th1"><span class="gold-text">Backroom Billiards</span></h1>
+          <p class="sub tagline">8-ball for two to four</p>
+          <div class="crest-rule"><i></i><i></i><i></i></div>
+        </header>
+        <div class="ghead"><i></i>Play with friends</div>
+        <div class="tiles">
+          <!-- only while the host's match is kept (online.js sets the name with the code) -->
+          <button class="tile wide" id="resumeBtn" type="button" hidden>
+            <span class="medal"><svg><use href="#i-resume"/></svg></span>
+            <span class="tname">Resume online game</span>
+            <span class="tdesc">Carry on the kept match.</span>
+            <svg class="chev"><use href="#i-chev"/></svg>
+          </button>
+          <button class="tile" id="hostBtn" type="button">
+            <span class="medal"><svg><use href="#i-host"/></svg></span>
+            <span class="tname">Host online game</span>
+            <span class="tdesc">Get a join code and invite up to three friends.</span>
+            <svg class="chev"><use href="#i-chev"/></svg>
+          </button>
+          <button class="tile" id="joinBtn" type="button">
+            <span class="medal"><svg><use href="#i-join"/></svg></span>
+            <span class="tname">Join online game</span>
+            <span class="tdesc">Type in the code from your friend.</span>
+            <svg class="chev"><use href="#i-chev"/></svg>
+          </button>
+        </div>
+        <div class="ghead"><i></i>Play alone</div>
+        <div class="tiles">
+          <button class="tile" id="cpuBtn" type="button">
+            <span class="medal"><svg><use href="#i-cpu"/></svg></span>
+            <span class="tname">Play the computer</span>
+            <span class="tdesc">A match against the computer, on this PC.</span>
+            <svg class="chev"><use href="#i-chev"/></svg>
+          </button>
+          <button class="tile" id="practiceBtn" type="button">
+            <span class="medal"><svg><use href="#i-practice"/></svg></span>
+            <span class="tname">Practice alone</span>
+            <span class="tdesc">A table to yourself. Try any shot.</span>
+            <svg class="chev"><use href="#i-chev"/></svg>
+          </button>
+        </div>
+        <footer class="tfoot">
+          <button class="btn-quiet" id="settingsBtn" type="button"><svg><use href="#i-gear"/></svg>Settings</button>
+          <!-- main.js writes the word and the second line -->
+          <button class="btn-quiet" id="muteBtn" type="button"><svg><use href="#i-sound"/></svg><span class="mtext">Sound: <b id="muteWord">on</b><span class="mwhy" id="muteWhy" hidden>(muted by the address)</span></span><i class="jewel"></i></button>
+          <div id="stamp"></div>
+        </footer>
       </div>
-    </div>
-    <div id="joinBox" hidden>
-      <div class="label">Type the 4-character code from your friend</div>
-      <input id="codeBox" class="codeInput" type="text" maxlength="4" autocomplete="off" spellcheck="false" aria-label="Join code">
-      <div class="buttons">
-        <button id="joinGoBtn" type="button" disabled>Join</button>
-        <button id="joinBackBtn" type="button">Back</button>
+      <div id="joinBox" hidden>
+        <div class="eyebrow crumb"><svg><use href="#i-join"/></svg>Play with friends</div>
+        <h2 class="mh1"><span class="gold-text">Join online game</span></h2>
+        <div class="rule"></div>
+        <p class="ask">Type the 4-character code from your friend</p>
+        <div class="codebox">
+          <!-- the four tiles show what is typed in the unseen field over them (online.js) -->
+          <div class="tray entry" id="codeTray">
+            <span class="slot empty here"><i class="caret"></i></span><span class="slot empty"><i class="caret"></i></span><span class="slot empty"><i class="caret"></i></span><span class="slot empty"><i class="caret"></i></span>
+            <input id="codeBox" type="text" maxlength="4" autocomplete="off" spellcheck="false" aria-label="Join code">
+          </div>
+        </div>
+        <p class="chint">The host sees the code in their lobby. Small letters are fine.</p>
+        <footer class="jfoot">
+          <button class="btn-quiet big" id="joinBackBtn" type="button"><svg><use href="#i-back"/></svg>Back</button>
+          <button class="btn-go" id="joinGoBtn" type="button" disabled><span>Join</span></button>
+        </footer>
       </div>
-    </div>
-    <p id="note"></p>
+      <p id="note"></p>
+    </div></div>
   </div>
-  <div class="panel" id="lobby" hidden>
-    <h2>Online game</h2>
-    <div class="label">Join code</div>
-    <div id="lobbyCode">····</div>
-    <!-- item 26: each friend's seat has a small plate for the host: "+ Computer" (the first open seat) or "Take out" -->
-    <div class="players" id="playersBox"><div id="lobbyHost"><span>Host</span></div><div id="lobbyFriend"><span>Friend</span><button class="seatBtn" type="button" hidden>+ Computer</button></div><div id="lobbyP3" hidden><span>Player 3</span><button class="seatBtn" type="button" hidden>+ Computer</button></div><div id="lobbyP4" hidden><span>Player 4</span><button class="seatBtn" type="button" hidden>+ Computer</button></div></div>
-    <div class="settings">
-      <!-- two short ones, the two foul rules side by side, then the view from above and the nudge, then balls shot off the
-           table beside the ball size (item 62), so the lobby keeps its four rows -->
-      <button id="setAim" type="button">Aim help</button>
-      <button id="setSize" type="button">Table</button>
-      <button id="setFoul" type="button">After a foul</button>
-      <button id="setNoHit" type="button">Cue ball hits nothing</button>
-      <button id="setTop" type="button">View from above</button>
-      <button id="setNudge" type="button">Nudge (W A S D)</button>
-      <div class="lastRow">
-        <button id="setBack" type="button">Balls shot off the table</button>
-        <button id="setBalls" type="button">Balls</button>
-      </div>
-    </div>
-    <p id="lobbyNote"></p>
-    <p id="lobbyStatus"></p>
-    <div class="buttons">
-      <button id="startBtn" type="button" disabled>Start</button>
-      <button id="leaveBtn" type="button">Leave</button>
-    </div>
+
+  <!-- the online lobby: the host's view, and the friend's (the same cards, read-only) -->
+  <div class="club wide" id="lobby" hidden>
+    <div class="gilt"><div class="leather">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <section class="mleft">
+        <h2 class="mh1"><span class="gold-text">Online game</span></h2>
+        <div class="rule"></div>
+        <div class="eyebrow">Join code</div>
+        <div class="code-row">
+          <div class="tray code" id="lobbyCode" role="img" aria-label="Join code"><span>·</span><span>·</span><span>·</span><span>·</span></div>
+          <button class="btn-copy" id="copyBtn" type="button"><svg><use href="#i-copy"/></svg><span>Copy</span></button>
+        </div>
+        <p class="chint" id="lobbyHint"></p>
+        <div class="seats-head"><span class="eyebrow">Seats</span><span class="count" id="seatCount"></span></div>
+        <!-- online.js fills each seat; item 26: the host's small plate on a seat ("+ Computer" on the first open seat, "Remove") -->
+        <ol class="seats" id="playersBox">
+          <li class="seat" id="lobbyHost"><span class="medal">1</span><div class="seatwho"><div class="sname"></div><div class="ssub"></div></div><span class="state"></span></li>
+          <li class="seat" id="lobbyFriend"><span class="medal">2</span><div class="seatwho"><div class="sname"></div><div class="ssub"></div></div><span class="state"></span><button class="btn-small add" type="button" hidden>+ Computer</button></li>
+          <li class="seat" id="lobbyP3" hidden><span class="medal">3</span><div class="seatwho"><div class="sname"></div><div class="ssub"></div></div><span class="state"></span><button class="btn-small add" type="button" hidden>+ Computer</button></li>
+          <li class="seat" id="lobbyP4" hidden><span class="medal">4</span><div class="seatwho"><div class="sname"></div><div class="ssub"></div></div><span class="state"></span><button class="btn-small add" type="button" hidden>+ Computer</button></li>
+        </ol>
+      </section>
+      <section class="mright">
+        <div class="set-head"><span class="eyebrow">Host settings</span><span class="who-sees" id="lobbyNote"></span></div>
+        <div class="cardwrap" id="lobbyCards"></div>
+      </section>
+      <footer class="bar">
+        <div class="status"><div class="status-line"><i class="lamp"></i><span id="lobbyStatus"></span></div><div class="verline"></div></div>
+        <button class="btn-quiet big" id="leaveBtn" type="button">Leave</button>
+        <button class="btn-go" id="startBtn" type="button" disabled><span>Start game</span></button>
+      </footer>
+    </div></div>
   </div>
-  <!-- item 26: "Play the computer" at this PC: the lobby's match settings without a join code; on the 12-foot table also
-       how many computer players (computerPanel.js) -->
-  <div class="panel" id="cpuPanel" hidden>
-    <h2>Play the computer</h2>
-    <div class="players" id="cpuPlayers"><div id="cpuSeat0" class="on me">You</div><div id="cpuSeat1" class="on">Computer</div><div id="cpuSeat2" class="on" hidden>Computer 2</div><div id="cpuSeat3" class="on" hidden>Computer 3</div></div>
-    <div class="settings">
-      <button id="cpuAim" type="button">Aim help</button>
-      <button id="cpuSize" type="button">Table</button>
-      <button id="cpuFoul" type="button">After a foul</button>
-      <button id="cpuNoHit" type="button">Cue ball hits nothing</button>
-      <button id="cpuTop" type="button">View from above</button>
-      <button id="cpuNudge" type="button">Nudge (W A S D)</button>
-      <div class="lastRow">
-        <button id="cpuBack" type="button">Balls shot off the table</button>
-        <button id="cpuBalls" type="button">Balls</button>
-      </div>
-      <button id="cpuCount" type="button" hidden>Computer players: 1</button>
-    </div>
-    <p id="cpuNote">Click a setting to change it.</p>
-    <div class="buttons">
-      <button id="cpuStartBtn" type="button">Start</button>
-      <button id="cpuBackBtn" type="button">Back</button>
-    </div>
+
+  <!-- item 26: "Play the computer" at this PC: the lobby's match settings without a join code, and how many computer
+       players (2 or 3 only on the 12-foot table) -->
+  <div class="club wide" id="cpuPanel" hidden>
+    <div class="gilt"><div class="leather">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <section class="mleft">
+        <h2 class="mh1"><span class="gold-text">Play the computer</span></h2>
+        <div class="rule"></div>
+        <p class="lead">A match against the computer, here on this PC. No join code needed.</p>
+        <div class="seats-head"><span class="eyebrow">Players</span><span class="count" id="cpuCountText"></span></div>
+        <ol class="seats" id="cpuPlayers">
+          <li class="seat me" id="cpuSeat0"><span class="medal">1</span><div class="seatwho"><div class="sname">You</div><div class="ssub">at this PC</div></div></li>
+          <li class="seat" id="cpuSeat1"><span class="medal">2</span><div class="seatwho"><div class="sname">Computer</div><div class="ssub">plays on this PC</div></div></li>
+          <li class="seat" id="cpuSeat2"><span class="medal">3</span><div class="seatwho"><div class="sname">Computer 2</div><div class="ssub"></div></div></li>
+          <li class="seat" id="cpuSeat3"><span class="medal">4</span><div class="seatwho"><div class="sname">Computer 3</div><div class="ssub"></div></div></li>
+        </ol>
+        <div class="card count-card">
+          <div class="ctop"><span class="cic"><svg><use href="#i-cpu"/></svg></span><span class="cname">Computer players</span></div>
+          <fieldset class="seg" id="cpuCount" aria-label="Computer players"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button></fieldset>
+          <div class="cnote" id="cpuCountNote"><svg><use href="#i-lock"/></svg><span>2 or 3 only on the 12-foot table</span></div>
+        </div>
+      </section>
+      <section class="mright">
+        <div class="set-head"><span class="eyebrow">Match settings</span><span class="who-sees">You choose these. <b>Kept until you close the page.</b></span></div>
+        <div class="cardwrap" id="cpuCards"></div>
+      </section>
+      <footer class="bar">
+        <div class="status"><div class="status-line"><i class="lamp"></i><span id="cpuNote"></span></div><div class="verline"></div></div>
+        <button class="btn-quiet big" id="cpuBackBtn" type="button">Back</button>
+        <button class="btn-go" id="cpuStartBtn" type="button"><span>Start game</span></button>
+      </footer>
+    </div></div>
   </div>
 </div>
-<div id="stamp"></div>
+
+<!-- the settings: over the title or over the table; the sections are tabs down the left -->
 <div id="settingsLayer" hidden>
-  <div class="panel" id="settingsPanel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-    <h2 id="settingsTitle">Settings</h2>
-    <div class="setGrid">
-      <div class="setName">Volume</div>
-      <div class="setCtl"><input id="volSlider" type="range" min="0" max="100" step="1" value="80" aria-label="Volume"><span class="setVal" id="volVal">80%</span></div>
-      <div class="setName">Sound</div>
-      <div class="setCtl"><button id="soundBtn" type="button" aria-pressed="true">On</button></div>
-      <p class="setNote" id="soundNote" hidden>Sound is off for this run: muted by the address.</p>
-      <div class="setName">Aim sensitivity</div>
-      <div class="setCtl"><input id="aimSlider" type="range" min="0" max="100" step="1" value="56" aria-label="Aim sensitivity"><span class="setVal" id="aimVal">1.00x</span></div>
-      <div class="setName">Fine aim</div>
-      <div class="setCtl"><button id="fineBtn" type="button" aria-pressed="false">Off</button><span class="setHelp">slow, careful aiming · F switches it at the table</span></div>
-      <div class="setName">Picture quality</div>
-      <div class="setCtl choice" id="qualityChoice">
-        <button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button>
-      </div>
-      <div class="setName">Small view</div>
-      <div class="setCtl choice" id="miniChoice">
-        <button type="button" data-v="small">Small</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="large">Large</button><button type="button" data-v="off">Off</button>
-      </div>
-      <!-- the look of the table and the balls together: felt, ball colors (item 55), solids and stripes looks (item 52) -->
-      <div class="setName">Felt color</div>
-      <div class="setCtl choice" id="feltChoice">
-        <button type="button" data-v="green"><i class="sw green"></i>Green</button><button type="button" data-v="blue"><i class="sw blue"></i>Blue</button><button type="button" data-v="red"><i class="sw red"></i>Red</button><button type="button" data-v="purple"><i class="sw purple"></i>Purple</button><button type="button" data-v="black"><i class="sw black"></i>Black</button>
-      </div>
-      <div class="setName">Ball colors</div>
-      <div class="setCtl choice" id="coloursChoice">
-        <button type="button" data-v="normal">Normal</button><button type="button" data-v="protan">Red-weak</button><button type="button" data-v="deutan">Green-weak</button><button type="button" data-v="tritan">Blue-weak</button>
-      </div>
-      <div class="setName">Solids look</div>
-      <div class="setCtl choice" id="solidsChoice">
-        <button type="button" data-v="classic"><i class="bl solid"></i>Classic</button><button type="button" data-v="spots"><i class="bl spots"></i>White spots</button>
-      </div>
-      <div class="setName">Stripes look</div>
-      <div class="setCtl choice" id="stripesChoice">
-        <button type="button" data-v="classic"><i class="bl stripe"></i>Classic</button><button type="button" data-v="checker"><i class="bl checker"></i>Checker</button>
-      </div>
-      <p class="setNote">Only you see your felt and ball choices. The looks are for games with solids and stripes.</p>
-      <p class="setNote" id="lookNote" hidden>The address set the picture quality or felt color for this run.</p>
-      <!-- item 62: only while the practice table is open; item 65: its table size too -->
-      <p class="setHead" id="practiceHead" hidden>Practice table</p>
-      <div class="setName" id="tableName" hidden>Table</div>
-      <div class="setCtl choice" id="tableChoice" hidden>
-        <button type="button" data-v="7">7-foot</button><button type="button" data-v="8">8-foot</button><button type="button" data-v="9">9-foot</button><button type="button" data-v="12">12-foot</button>
-      </div>
-      <div class="setName" id="ballsName" hidden>Ball size</div>
-      <div class="setCtl choice" id="ballsChoice" hidden>
-        <button type="button" data-v="normal">Normal</button><button type="button" data-v="small">Small</button><button type="button" data-v="tiny">Tiny</button><button type="button" data-v="big">Big</button><button type="button" data-v="huge">Huge</button>
-      </div>
-    </div>
-    <div class="buttons"><button id="settingsDone" type="button">Done</button></div>
+  <div class="club mid" id="settingsPanel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="gilt"><div class="leather">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <nav class="sleft" aria-label="Settings sections">
+        <h2 class="mh1" id="settingsTitle"><span class="gold-text">Settings</span></h2>
+        <div class="rule"></div>
+        <div class="tabs" role="tablist" id="settingsTabs">
+          <button class="tab" type="button" role="tab" data-tab="sound"><span class="ticon"><svg><use href="#i-sound"/></svg></span><span class="ttext"><span class="tname">Sound</span><span class="tsum"></span></span></button>
+          <button class="tab" type="button" role="tab" data-tab="aiming"><span class="ticon"><svg><use href="#i-aim"/></svg></span><span class="ttext"><span class="tname">Aiming</span><span class="tsum"></span></span></button>
+          <button class="tab" type="button" role="tab" data-tab="picture"><span class="ticon"><svg><use href="#i-picture"/></svg></span><span class="ttext"><span class="tname">Picture</span><span class="tsum"></span></span></button>
+          <button class="tab" type="button" role="tab" data-tab="balls"><span class="ticon"><svg><use href="#i-balls2"/></svg></span><span class="ttext"><span class="tname">Balls</span><span class="tsum"></span></span></button>
+          <button class="tab" type="button" role="tab" data-tab="practice"><span class="ticon"><svg><use href="#i-practice"/></svg></span><span class="ttext"><span class="tname">Practice table</span><span class="tsum"></span></span></button>
+        </div>
+      </nav>
+      <section class="sright">
+        <div class="spane" data-pane="sound" role="tabpanel">
+          <div class="phead"><h3><i></i>Sound</h3><span>How loud the game is</span></div>
+          <div class="cards">
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-volume"/></svg></span><span class="cname">Volume</span></div>
+              <div class="slide"><span class="end">quiet</span><div class="track"><input id="volSlider" type="range" min="0" max="100" step="1" value="80" aria-label="Volume"></div><span class="end">loud</span><span class="val" id="volVal">80%</span></div>
+            </div>
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-sound"/></svg></span><span class="cname">Sound</span><span class="chelp">All game sound on or off</span></div>
+              <fieldset class="seg" id="soundChoice" aria-label="Sound"><button type="button" data-v="on">on</button><button type="button" data-v="off">off</button></fieldset>
+              <p class="snote" id="soundNote" hidden>Sound is off for this run: muted by the address.</p>
+            </div>
+          </div>
+        </div>
+        <div class="spane" data-pane="aiming" role="tabpanel">
+          <div class="phead"><h3><i></i>Aiming</h3><span>How the view turns while you aim</span></div>
+          <div class="cards">
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-turn"/></svg></span><span class="cname">Aim sensitivity</span><span class="chelp">How fast the view turns with the mouse</span></div>
+              <div class="slide ticked"><span class="end">slower</span><div class="track"><input id="aimSlider" type="range" min="0" max="100" step="1" value="56" aria-label="Aim sensitivity"><span class="tick" id="aimTick">1x</span></div><span class="end">faster</span><span class="val" id="aimVal">1.00x</span></div>
+            </div>
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-fine"/></svg></span><span class="cname">Fine aim</span><span class="chelp">Slow, careful aiming. <kbd>F</kbd> switches it at the table</span></div>
+              <fieldset class="seg" id="fineChoice" aria-label="Fine aim"><button type="button" data-v="off">off</button><button type="button" data-v="on">on</button></fieldset>
+            </div>
+          </div>
+        </div>
+        <div class="spane" data-pane="picture" role="tabpanel">
+          <div class="phead"><h3><i></i>Picture</h3><span>How the table looks on this PC</span></div>
+          <div class="cards">
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-quality"/></svg></span><span class="cname">Picture quality</span><span class="chelp">Lower it if the game runs slowly</span></div>
+              <fieldset class="seg" id="qualityChoice" aria-label="Picture quality"><button type="button" data-v="low">low</button><button type="button" data-v="medium">medium</button><button type="button" data-v="high">high</button></fieldset>
+            </div>
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-mini"/></svg></span><span class="cname">Small view</span><span class="chelp">The view from above while the balls roll</span></div>
+              <fieldset class="seg" id="miniChoice" aria-label="Small view"><button type="button" data-v="small">small</button><button type="button" data-v="medium">medium</button><button type="button" data-v="large">large</button><button type="button" data-v="off">off</button></fieldset>
+            </div>
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-felt"/></svg></span><span class="cname">Felt color</span><span class="chelp">The cloth on the table</span></div>
+              <fieldset class="seg" id="feltChoice" aria-label="Felt color"><button type="button" data-v="green"><i class="sw green"></i>green</button><button type="button" data-v="blue"><i class="sw blue"></i>blue</button><button type="button" data-v="red"><i class="sw red"></i>red</button><button type="button" data-v="purple"><i class="sw purple"></i>purple</button><button type="button" data-v="black"><i class="sw black"></i>black</button></fieldset>
+            </div>
+            <p class="snote" id="lookNote" hidden>The address set the picture quality or felt color for this run.</p>
+          </div>
+        </div>
+        <div class="spane" data-pane="balls" role="tabpanel">
+          <div class="phead"><h3><i></i>Balls</h3><span>How the balls look to you</span></div>
+          <div class="cards">
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-colours"/></svg></span><span class="cname">Ball colors</span><span class="chelp">For color-blind players. Point at one to see the balls</span></div>
+              <fieldset class="seg" id="coloursChoice" aria-label="Ball colors"><button type="button" data-v="normal">normal</button><button type="button" data-v="protan">red-weak</button><button type="button" data-v="deutan">green-weak</button><button type="button" data-v="tritan">blue-weak</button></fieldset>
+            </div>
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-solid"/></svg></span><span class="cname">Solids look</span><span class="chelp">For games with solids and stripes</span></div>
+              <fieldset class="seg" id="solidsChoice" aria-label="Solids look"><button type="button" data-v="classic"><span class="ball"><svg><use href="#b-solid"/></svg></span>classic</button><button type="button" data-v="spots"><span class="ball"><svg><use href="#b-spots"/></svg></span>white spots</button></fieldset>
+            </div>
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-stripe"/></svg></span><span class="cname">Stripes look</span><span class="chelp">For games with solids and stripes</span></div>
+              <fieldset class="seg" id="stripesChoice" aria-label="Stripes look"><button type="button" data-v="classic"><span class="ball"><svg><use href="#b-stripe"/></svg></span>classic</button><button type="button" data-v="checker"><span class="ball"><svg><use href="#b-checker"/></svg></span>checker</button></fieldset>
+            </div>
+          </div>
+        </div>
+        <!-- item 62 and 65: only while the practice table is open -->
+        <div class="spane" data-pane="practice" role="tabpanel">
+          <div class="phead"><h3><i></i>Practice table</h3><span>Shows only while you practice</span></div>
+          <div class="cards">
+            <div class="card" id="tableCard" hidden>
+              <div class="ctop"><span class="cic"><svg><use href="#i-table"/></svg></span><span class="cname">Table</span></div>
+              <fieldset class="seg" id="tableChoice" aria-label="Practice table size" hidden><button type="button" data-v="7">7-foot</button><button type="button" data-v="8">8-foot</button><button type="button" data-v="9">9-foot</button><button type="button" data-v="12">12-foot</button></fieldset>
+            </div>
+            <div class="card" id="ballsCard" hidden>
+              <div class="ctop"><span class="cic"><svg><use href="#i-balls"/></svg></span><span class="cname">Ball size</span></div>
+              <fieldset class="seg" id="ballsChoice" aria-label="Practice ball size" hidden><button type="button" data-v="tiny">tiny</button><button type="button" data-v="small">small</button><button type="button" data-v="normal">normal</button><button type="button" data-v="big">big</button><button type="button" data-v="huge">huge</button></fieldset>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer class="bar">
+        <div class="status"><div class="status-line"><i class="lamp"></i><span>Only you see these. Changes work at once and are kept on this PC.</span></div><div class="verline"></div></div>
+        <span class="esc"><kbd>Esc</kbd>also closes</span>
+        <button class="btn-go" id="settingsDone" type="button"><span>Done</span></button>
+      </footer>
+    </div></div>
   </div>
-  <!-- the balls of a color set, shown while the cursor is on its plate (Jon, 2026-11-29) -->
+  <!-- the balls of a color set, shown while the cursor is on its choice (Jon, 2026-11-29) -->
   <div id="coloursPreview" hidden><img id="coloursPreviewImg" alt=""></div>
 </div>
 <script type="module" src="./main.js"></script>

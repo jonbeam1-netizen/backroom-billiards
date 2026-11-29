@@ -39,12 +39,19 @@ const look = () => ({ quality: forced.quality || settings.quality, felt: forced.
 
 initAudio({ volume: settings.volume, muted: settings.muted, forcedMute: query.get('mute') === '1' });
 
-$('stamp').textContent = 'Play-test ' + PLAYTEST + ' · ' + PLAYTEST_DATE;
+// the play-test number and date: on the title (two lines), and in the foot of the lobby, the computer panel and the settings
+$('stamp').textContent = 'Play-test ' + PLAYTEST + '\n' + PLAYTEST_DATE;
+for (const el of document.querySelectorAll('.verline')) el.textContent = 'Play-test ' + PLAYTEST + ' · ' + PLAYTEST_DATE;
 
 const muteBtn = $('muteBtn');
+/** The title's sound plate: "Sound: on" or "Sound: off", and a second small line when the address mutes. */
 function showMute() {
-  muteBtn.textContent = isForcedMute() ? 'Sound: off (muted by the address)' : (isMuted() ? 'Sound: off' : 'Sound: on');
-  muteBtn.disabled = isForcedMute();
+  const forcedOff = isForcedMute(), off = forcedOff || isMuted();
+  $('muteWord').textContent = off ? 'off' : 'on';
+  $('muteWhy').hidden = !forcedOff;
+  muteBtn.classList.toggle('off', off);
+  muteBtn.setAttribute('aria-pressed', String(!off));
+  muteBtn.disabled = forcedOff;
 }
 bindPageButton(muteBtn, () => { changeSetting('muted', !settings.muted); settingsScreen.draw(); });
 showMute();
@@ -110,13 +117,13 @@ showFineNote();
 
 const settingsScreen = createSettingsScreen({
   ui: {
-    layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundBtn: $('soundBtn'), soundNote: $('soundNote'),
-    aimSlider: $('aimSlider'), aimVal: $('aimVal'), fineBtn: $('fineBtn'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
+    layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundChoice: $('soundChoice'), soundNote: $('soundNote'),
+    aimSlider: $('aimSlider'), aimVal: $('aimVal'), aimTick: $('aimTick'), fineChoice: $('fineChoice'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
     miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
     solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
-    practicePart: [$('practiceHead'), $('ballsName'), $('ballsChoice'), $('tableName'), $('tableChoice')], ballsChoice: $('ballsChoice'),
+    practicePart: [$('tableCard'), $('tableChoice'), $('ballsCard'), $('ballsChoice')], ballsChoice: $('ballsChoice'),
     tableChoice: $('tableChoice'),   // item 65
-    grid: document.querySelector('#settingsPanel .setGrid'),   // the rows, which scroll when the window is low
+    tabs: $('settingsTabs'), panes: [...document.querySelectorAll('#settingsPanel .spane')],   // item 69: the sections as tabs
   },
   get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim,
     ...look(), ...ballChoices(), lookFromAddress: !!(forced.quality || forced.felt),
@@ -132,7 +139,9 @@ bindPageButton($('hudSettingsBtn'), () => settingsScreen.open());
 
 // Full screen (item 39): on one screen the cursor cannot slide off the game while setting power.
 const fullBtn = $('fullBtn');
-const showFull = () => { fullBtn.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; };
+// item 69: the words sit in the button's label, beside its icon
+const fullLabel = fullBtn.querySelector('.lab') || fullBtn;
+const showFull = () => { fullLabel.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; };
 if (!document.documentElement.requestFullscreen) fullBtn.hidden = true;
 bindPageButton(fullBtn, () => {
   if (document.fullscreenElement) document.exitFullscreen();
@@ -259,8 +268,8 @@ bindPageButton($('practiceBtn'), () => { openPractice('practice').catch(() => {}
 // Item 26: "Play the computer": its panel (like the lobby, without a join code), then a match at this PC
 const computerPanel = createComputerPanel({
   ui: { panel: $('cpuPanel'), titlePanel: $('titlePanel'), playersBox: $('cpuPlayers'), seats: [$('cpuSeat0'), $('cpuSeat1'), $('cpuSeat2'), $('cpuSeat3')],
-    setAim: $('cpuAim'), setFoul: $('cpuFoul'), setSize: $('cpuSize'), setTop: $('cpuTop'), setNoHit: $('cpuNoHit'), setNudge: $('cpuNudge'), setBack: $('cpuBack'), setBalls: $('cpuBalls'),
-    countBtn: $('cpuCount'), note: $('cpuNote'), startBtn: $('cpuStartBtn'), backBtn: $('cpuBackBtn') },
+    cards: $('cpuCards'),   // item 69: the setting cards are built in here (ids cpuSize, cpuAim, ...)
+    countBox: $('cpuCount'), countNote: $('cpuCountNote'), countText: $('cpuCountText'), note: $('cpuNote'), startBtn: $('cpuStartBtn'), backBtn: $('cpuBackBtn') },
   onStart: choice => { openPractice('match', undefined, choice).catch(() => {}); },
   onBack: () => showTitle(),
 });
@@ -276,9 +285,10 @@ online = createOnline({
   ui: {
     titlePanel: $('titlePanel'), titleButtons: $('titleButtons'), note: $('note'),
     hostBtn: $('hostBtn'), joinBtn: $('joinBtn'), resumeBtn: $('resumeBtn'),
-    joinBox: $('joinBox'), codeBox: $('codeBox'), joinGoBtn: $('joinGoBtn'), joinBackBtn: $('joinBackBtn'),
+    joinBox: $('joinBox'), codeBox: $('codeBox'), codeTray: $('codeTray'), joinGoBtn: $('joinGoBtn'), joinBackBtn: $('joinBackBtn'),
     lobby: $('lobby'), lobbyCode: $('lobbyCode'), lobbyHost: $('lobbyHost'), lobbyFriend: $('lobbyFriend'), lobbyP3: $('lobbyP3'), lobbyP4: $('lobbyP4'), playersBox: $('playersBox'),
-    setAim: $('setAim'), setFoul: $('setFoul'), setSize: $('setSize'), setTop: $('setTop'), setNoHit: $('setNoHit'), setNudge: $('setNudge'), setBack: $('setBack'), setBalls: $('setBalls'),
+    cards: $('lobbyCards'),   // item 69: the setting cards are built in here (ids setSize, setAim, ...)
+    copyBtn: $('copyBtn'), lobbyHint: $('lobbyHint'), seatCount: $('seatCount'),
     lobbyNote: $('lobbyNote'), lobbyStatus: $('lobbyStatus'), startBtn: $('startBtn'), leaveBtn: $('leaveBtn'),
   },
   openTable: link => openPractice('online', link),

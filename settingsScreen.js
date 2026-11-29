@@ -3,6 +3,7 @@
 // All mouse and keyboard handling goes through input/input.js.
 import { bindPageButton, bindSlider, bindPageKey, bindHover } from './input/input.js';
 import { AIM_SPEED_MIN, AIM_SPEED_MAX } from './save.js';
+import { icon } from './menuCards.js';
 
 // The aim sensitivity slider runs 0 to 100 on a curve (each step is the same share faster), so 1x sits near the
 // middle and the slow end is as easy to set as the fast end.
@@ -51,8 +52,44 @@ export function createSettingsScreen(o) {
   const aimS = /** @type {HTMLInputElement} */ (ui.aimSlider);
   bindSlider(vol, v => { o.set('volume', Math.max(0, Math.min(100, v)) / 100); draw(); });
   bindSlider(aimS, t => { o.set('aimSpeed', sliderToAimSpeed(t)); draw(); });
-  bindPageButton(ui.soundBtn, () => { o.set('muted', !o.get().muted); draw(); });
-  bindPageButton(ui.fineBtn, () => { o.set('fineAim', !o.get().fineAim); draw(); });
+  // item 69: Sound and Fine aim are two-choice switches ("on" / "off"); a click on a choice sets it
+  for (const b of ui.soundChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('muted', b.dataset.v === 'off'); draw(); });
+  for (const b of ui.fineChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('fineAim', b.dataset.v === 'on'); draw(); });
+  // the 1x mark under the aim slider, where 1x sits on it (the knob's half width at each end is not part of the track)
+  if (ui.aimTick) ui.aimTick.style.left = 'calc(.8rem + (100% - 1.6rem) * ' + (aimSpeedToSlider(1) / 100) + ')';
+
+  // item 69: the sections are tabs down the left; the practice table's tab works only while the practice table is open
+  /** @type {string} the open section */
+  let tab = 'sound';
+  const tabs = ui.tabs ? [...ui.tabs.querySelectorAll('.tab')] : [];
+  const panes = ui.panes || [];
+  for (const t of tabs) bindPageButton(t, () => { if (!t.classList.contains('away')) { tab = t.dataset.tab; draw(); } });
+  /** The words on a choice now pressed in a group. @param {HTMLElement} box */
+  const word = box => { const b = box && box.querySelector('button[aria-pressed="true"]'); return b ? b.textContent.trim() : ''; };
+  /** The tabs and the open section, and the line under each tab's name saying what is chosen in it. */
+  function drawTabs(s) {
+    if (!tabs.length) return;
+    if (tab === 'practice' && !s.practiceOpen) tab = 'sound';
+    const sums = {
+      sound: Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice),
+      aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice),
+      picture: word(ui.qualityChoice) + ' · ' + word(ui.feltChoice) + ' felt',
+      balls: word(ui.coloursChoice) + ' colors · ' + (s.solids === 'classic' && s.stripes === 'classic' ? 'classic' : word(ui.solidsChoice) + ', ' + word(ui.stripesChoice)),
+      practice: s.practiceOpen ? word(ui.tableChoice) + ' · ' + word(ui.ballsChoice) + ' balls' : '',
+    };
+    for (const t of tabs) {
+      const name = t.dataset.tab, on = name === tab, away = name === 'practice' && !s.practiceOpen;
+      t.setAttribute('aria-selected', String(on));
+      t.classList.toggle('away', away);
+      if (away) t.setAttribute('aria-disabled', 'true'); else t.removeAttribute('aria-disabled');
+      const sum = t.querySelector('.tsum');
+      if (away) { if (!sum.querySelector('svg')) sum.replaceChildren(icon('i-lock'), 'only while you practice'); }
+      else if (sum.textContent !== sums[name]) sum.textContent = sums[name];
+    }
+    for (const p of panes) p.classList.toggle('on', p.dataset.pane === tab);
+  }
+  /** The gold part of a slider's track, up to its knob. @param {HTMLInputElement} r */
+  const fill = r => r.style.setProperty('--p', ((Number(r.value) - Number(r.min)) / (Number(r.max) - Number(r.min)) * 100) + '%');
   for (const b of ui.qualityChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('quality', b.dataset.v); draw(); });
   for (const b of ui.feltChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('felt', b.dataset.v); draw(); });
   for (const b of ui.miniChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('miniSize', b.dataset.v); draw(); });
@@ -62,10 +99,13 @@ export function createSettingsScreen(o) {
   for (const [box, name] of groups) for (const b of box.querySelectorAll('button')) bindPageButton(b, () => { o.set(name, b.dataset.v); draw(); });
   // the balls of a color set, shown by the row while the cursor (or the keyboard focus) is on its plate
   const prev = ui.coloursPreview, prevImg = prev ? /** @type {HTMLImageElement} */ (prev.querySelector('img')) : null;
-  /** Puts the preview strip just above the Ball colors row (below it when there is no room above), centred on the row. */
+  /**
+   * Puts the preview strip just above the Ball colors card (below it when there is no room above), centred on it.
+   * (Item 69: above the whole card, so it does not cover the card's own name.)
+   */
   function placePreview() {
     if (!prev || prev.hidden) return;
-    const r = ui.coloursChoice.getBoundingClientRect(), w = prev.offsetWidth, h = prev.offsetHeight;
+    const r = (ui.coloursChoice.closest('.card') || ui.coloursChoice).getBoundingClientRect(), w = prev.offsetWidth, h = prev.offsetHeight;
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
     const top = r.top - h - 8 >= 8 ? r.top - h - 8 : Math.min(window.innerHeight - h - 8, r.bottom + 8);
     prev.style.left = Math.round(left) + 'px'; prev.style.top = Math.round(top) + 'px';
@@ -89,14 +129,15 @@ export function createSettingsScreen(o) {
     const s = o.get();
     if (document.activeElement !== vol) vol.value = String(Math.round(s.volume * 100));
     ui.volVal.textContent = Math.round(s.volume * 100) + '%';
-    ui.soundBtn.textContent = s.forcedMute ? 'Off' : (s.muted ? 'Off' : 'On');
-    ui.soundBtn.setAttribute('aria-pressed', String(!s.muted && !s.forcedMute));
-    /** @type {HTMLButtonElement} */ (ui.soundBtn).disabled = s.forcedMute;
+    // the sound switch shows off while the address mutes, whatever the player's own switch says, and cannot be used then
+    const soundOn = !s.muted && !s.forcedMute;
+    for (const b of ui.soundChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.v === 'on') === soundOn));
+    /** @type {HTMLFieldSetElement} */ (ui.soundChoice).disabled = s.forcedMute;
     ui.soundNote.hidden = !s.forcedMute;
     if (document.activeElement !== aimS) aimS.value = String(aimSpeedToSlider(s.aimSpeed));
     ui.aimVal.textContent = s.aimSpeed.toFixed(2) + 'x';
-    ui.fineBtn.textContent = s.fineAim ? 'On' : 'Off';
-    ui.fineBtn.setAttribute('aria-pressed', String(s.fineAim));
+    for (const b of ui.fineChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.v === 'on') === !!s.fineAim));
+    fill(vol); fill(aimS);
     for (const b of ui.qualityChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.quality));
     for (const b of ui.feltChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.felt));
     for (const b of ui.miniChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.miniSize));
@@ -105,13 +146,8 @@ export function createSettingsScreen(o) {
     if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceBalls));
     if (ui.tableChoice) for (const b of ui.tableChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceTable));
     for (const [box, name] of groups) for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s[name]));
-    showScroll();
+    drawTabs(s);
   }
-  /** The rows scroll inside the panel when the window is too low for them all: a soft edge under them says so. */
-  function showScroll() {
-    if (ui.grid) ui.grid.classList.toggle('scrolls', ui.grid.scrollHeight > ui.grid.clientHeight + 1 && ui.grid.scrollTop + ui.grid.clientHeight < ui.grid.scrollHeight - 1);
-  }
-  if (ui.grid) { ui.grid.addEventListener('scroll', showScroll); window.addEventListener('resize', showScroll); }
   /** The value pressed in a choice group, for window.GAME.debug. @param {HTMLElement} box */
   const pressed = box => (box ? [...box.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '');
   function show() {
@@ -119,7 +155,6 @@ export function createSettingsScreen(o) {
     open = true;
     draw();
     ui.layer.hidden = false;
-    showScroll();   // (only now does the panel have a height)
     document.body.classList.add('settings-open');
     o.onOpenChange(true);
   }
@@ -138,8 +173,9 @@ export function createSettingsScreen(o) {
     isOpen: () => open,
     /** For window.GAME.debug: what the panel shows now. */
     shown: () => ({
-      open, volume: ui.volVal.textContent, volumeSlider: Number(vol.value), sound: ui.soundBtn.textContent, soundDisabled: /** @type {HTMLButtonElement} */ (ui.soundBtn).disabled,
-      soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), fineAim: ui.fineBtn.textContent,
+      // item 69: sound and fineAim are the words on the chosen choice of each switch ('on' or 'off')
+      open, volume: ui.volVal.textContent, volumeSlider: Number(vol.value), sound: word(ui.soundChoice), soundDisabled: /** @type {HTMLFieldSetElement} */ (ui.soundChoice).disabled,
+      soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), fineAim: word(ui.fineChoice), tab,
       quality: [...ui.qualityChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       felt: [...ui.feltChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       miniSize: [...ui.miniChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),

@@ -457,12 +457,48 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
    */
   function placeTopCamera(c) {
     const t = Math.tan((cam.topFov * Math.PI / 180) / 2), wide = c.aspect >= 1;
-    const along = geom.outerHalfL + cam.topMargin, across = geom.outerHalfW + cam.topMargin;
-    const h = wide ? Math.max(across / t, along / (t * c.aspect)) : Math.max(along / t, across / (t * c.aspect));
     if (c.fov !== cam.topFov) { c.fov = cam.topFov; c.updateProjectionMatrix(); }
-    c.position.set(0, h, 0);
     c.up.set(wide ? -1 : 0, 0, wide ? 0 : -1);   // a wide window lays the table on its side
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+    if (!aboveRoom) {
+      // no room given (before the HUD has laid itself out): the whole table in the middle of the window, as before item 69
+      const along = geom.outerHalfL + cam.topMargin, across = geom.outerHalfW + cam.topMargin;
+      const ht = wide ? Math.max(across / t, along / (t * c.aspect)) : Math.max(along / t, across / (t * c.aspect));
+      c.position.set(0, ht, 0);
+      c.lookAt(0, 0, 0);
+      setOffset(c, w, h, 0, 0);
+      return;
+    }
+    // Item 69 stage 2: the table fitted into the room the HUD leaves (the window less a band at each edge, in pixels).
+    // The camera stays straight over the middle; its height makes the table (to the outer edge of the wood and the pocket
+    // castings, at the height of the rail top, the part nearest the camera) just fill the room, and an off-centre frustum
+    // (a view offset) puts the table's middle at the room's middle. A view change only: the rules never see it.
+    const ext = tableExtent();
+    const r = aboveRoom, rw = Math.max(20, w - r.left - r.right), rh = Math.max(20, h - r.top - r.bottom);
+    const halfAcross = wide ? ext.x : ext.z, halfDown = wide ? ext.z : ext.x;   // screen across and screen down, metres
+    const s = Math.min(rw / (2 * halfDown), rh / (2 * halfAcross));             // pixels per metre at the rail top
+    const ht = ext.y + h / (2 * t * s);
+    c.position.set(0, ht, 0);
     c.lookAt(0, 0, 0);
+    setOffset(c, w, h, w / 2 - (r.left + rw / 2), h / 2 - (r.top + rh / 2));
+  }
+  /** The view offset (in pixels) that moves the picture's middle; 0, 0 clears it. Only touches the matrix on a change. */
+  function setOffset(c, w, h, dx, dy) {
+    const v = c.view;
+    if (!dx && !dy) { if (v && v.enabled) c.clearViewOffset(); return; }
+    if (v && v.enabled && v.fullWidth === w && v.fullHeight === h && Math.abs(v.offsetX - dx) < 1e-6 && Math.abs(v.offsetY - dy) < 1e-6 && v.width === w && v.height === h) return;
+    c.setViewOffset(w, h, dx, dy, w, h);
+  }
+  /** The room the HUD leaves for the table from above ({left, top, right, bottom} in pixels), or null: the whole window. */
+  let aboveRoom = null;
+  /** @type {{x:number, z:number, y:number}|null} the table's half size across (x) and along (z) with the pocket castings, and its top */
+  let extent = null;
+  function tableExtent() {
+    if (extent) return extent;
+    let x = ox, z = oz, y = hT;
+    for (const e of pocketsOnTable()) { x = Math.max(x, -e[0], e[1]); z = Math.max(z, -e[2], e[3]); y = Math.max(y, e[4]); }
+    extent = { x, z, y };
+    return extent;
   }
 
   // ---------------------------------------------------------------- item 61: the pockets on the screen, from above
@@ -616,12 +652,25 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
      * in use now), in pixels from the canvas's top left. pockets: one box per pocket (the hole, the mouth and its metal
      * casting), in the rules' order, with its kind; outer: the table to the outer edge of the wood; felt: the playing
      * surface to the cushion noses.
+     * Item 69: with the room the HUD set (setAboveRoom), as the view from above draws the table now.
      * @returns {{pockets:{kind:string, x0:number, y0:number, x1:number, y1:number}[], outer:Object, felt:Object, wide:boolean}}
      */
+    /**
+     * Item 69 stage 2: the room the HUD leaves for the table in the view from above, in pixels from each edge of the
+     * canvas ({left, top, right, bottom}); the table is drawn as large as fits in what is left. null: the whole window.
+     * Drawing only (and the mouse-to-table mapping follows the same camera).
+     * @param {{left:number, top:number, right:number, bottom:number}|null} room
+     */
+    setAboveRoom(room) {
+      aboveRoom = room ? { left: Math.max(0, room.left || 0), top: Math.max(0, room.top || 0), right: Math.max(0, room.right || 0), bottom: Math.max(0, room.bottom || 0) } : null;
+    },
+    /** Item 69: the room given to the table from above (null: the whole window). */
+    aboveRoom: () => (aboveRoom ? { ...aboveRoom } : null),
     pocketsFromAbove() {
       const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
       topCam.aspect = w / h; topCam.updateProjectionMatrix();
       placeTopCamera(topCam);
+      topCam.updateProjectionMatrix();
       topCam.updateMatrixWorld();
       const pockets = pocketsOnTable().map((e, i) => ({ kind: geom.pockets[i].kind, ...screenBox(e[0], e[1], e[2], e[3], 0, e[4], w, h) }));
       return { pockets, outer: screenBox(-ox, ox, -oz, oz, 0, hT, w, h), felt: screenBox(-hw, hw, -hl, hl, 0, 0, w, h), wide: w >= h };
@@ -730,6 +779,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (f.ghost) { ghost.position.set(f.ghost.x, R, f.ghost.z); ghost.material.color.setHex(f.ghost.ok ? 0xffffff : 0xff6a5a); }
 
       // camera
+      if (mode !== 'top' || debugCam) setOffset(camera, 0, 0, 0, 0);   // the view offset is only for the view from above
       if (debugCam && debugCamera()) {
         // test only
       } else if (mode === 'top') {

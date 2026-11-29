@@ -1,0 +1,380 @@
+/* ==========================================================================================================
+   The parts at the table (HANDOFF item 69, stage 2): look B, "Members' club", the same family as the menus
+   (menus.css: its colours, textures and fonts are reused here through its variables).
+   - the buttons: compact walnut strips with a gold edge and small icons, in two clusters
+   - the name plates: dark leather ("deep leather", --c-seat*), the player whose turn it is on smoked ivory (--c-ivory*)
+     with a gold glow and a pointer
+   - the messages: the turn line on a leather pill (a foul with the red seal), the help line on a dark strip
+   - the power gauge (upright, gold fill), the cue ball picture (small and faint at rest, a leather card while used),
+     the small view from above (no frame, item 70), the end-of-game card (menus.css .club)
+
+   Where each part sits is set by practice.js (layoutHud) from what it measures; the numbers it uses are in
+   data/controls.json hudFit. #hud carries the layout's classes:
+     (none)        the view behind the ball: everything in the dark space above the table, as the mock-up behind.html
+     above cols    from above in a wide window: two short columns of buttons beside the table (mock-up above2.html)
+     above bands   from above in a narrower window: a band above the table (buttons, names) and one below
+     edges         the button clusters go to the window's edges (they would not fit either side of the middle)
+     compact       short of room: the plain button labels go (the icon stays); compact2: the "View", "Aim help" and
+                   "Nudge" words go too (their values stay)
+   Text is never under 12 px.
+   ========================================================================================================== */
+#hud { position: fixed; inset: 0; pointer-events: none; font-family: var(--c-sans); color: var(--c-bone); line-height: normal;
+  -webkit-font-smoothing: antialiased;
+  --h-walnut: linear-gradient(180deg, rgba(255,226,180,.16) 0%, rgba(255,226,180,0) 45%, rgba(0,0,0,.30) 100%), var(--c-walnut) 0 0/640px 320px, #3a1f10;
+  --h-leather: var(--c-grain) 0 0/260px 260px, radial-gradient(ellipse 120% 140% at 50% 0%, #5c1820 0%, #431016 50%, #2a080c 100%);
+  --h-gilt: 0 0 0 1px rgba(226,190,118,.80), 0 0 0 2px rgba(20,8,4,.85), 0 4px 10px rgba(0,0,0,.55);
+  --h-pill: linear-gradient(180deg, rgba(44,10,13,.94), rgba(24,6,8,.94)); }
+#hud *, #hud *::before, #hud *::after { box-sizing: border-box; }
+#hud svg { fill: none; }
+#hud kbd { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 3px; vertical-align: 1px;
+  font: 700 12px/1 var(--c-sans); color: var(--c-bone-2); border: 1px solid rgba(214,176,108,.55); background: rgba(0,0,0,.25);
+  box-shadow: inset 0 -1px 0 rgba(0,0,0,.4); }
+
+/* ---------------------------------------------------------------- the buttons */
+#hud .hudrow { position: absolute; inset: 0; pointer-events: none; }
+#hud .cluster { position: absolute; top: 6px; display: flex; gap: 7px; }
+#hud .cluster.l { right: calc(50% + 36px); }
+#hud .cluster.r { left: calc(50% + 36px); }
+#hud.edges .cluster.l, #hud.bands .cluster.l { left: 6px; right: auto; }
+#hud.edges .cluster.r, #hud.bands .cluster.r { right: 6px; left: auto; }
+#hud.bands .cluster { top: 4px; }
+#hud .strip { display: flex; align-items: center; gap: 1px; padding: 3px; border-radius: 7px; pointer-events: auto;
+  background: var(--h-walnut); box-shadow: var(--h-gilt), inset 0 1px 0 rgba(255,220,170,.18); }
+#hud .strip:not(:has(> .hb:not([hidden]))) { display: none; }
+#hud .hb { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; margin: 0;
+  border: 0; border-radius: 5px; background: transparent; cursor: pointer; white-space: nowrap; text-align: left;
+  font: 600 13px/1 var(--c-sans); color: var(--c-bone); text-shadow: 0 1px 1px rgba(0,0,0,.7); transition: background .15s, color .15s; }
+#hud.bands .hb { height: 24px; }
+#hud .hb .i { width: 15px; height: 15px; flex: none; color: var(--c-gold); }
+#hud .hb .lab { display: inline-flex; align-items: center; gap: 4px; }
+#hud .hb .val { display: inline-flex; align-items: center; gap: 5px; }
+#hud .hb .val b { font-weight: 700; color: var(--c-gold-hi); }
+#hud .hb .colon { font-style: normal; }
+#hud .hb:hover { background: rgba(255,222,170,.12); color: var(--c-gold-hi); }
+#hud .hb:active { transform: translateY(1px); }
+#hud .hb:focus-visible { outline: 2px solid var(--c-gold-hi); outline-offset: -2px; }
+/* a gold hairline between two shown buttons of a strip */
+#hud .strip > .hb:not([hidden]) ~ .hb:not([hidden])::before { content: ""; position: absolute; left: -1px; top: 4px; bottom: 4px; width: 1px;
+  background: linear-gradient(transparent, var(--c-gold-line), transparent); pointer-events: none; }
+/* short of room: first tighter, then icons only for the plain labels, then the values without their words */
+#hud.tight .hb { padding: 0 6px; gap: 5px; }
+#hud.tight .strip { padding: 3px 2px; }
+#hud.compact .hb:not(.two) .lab { display: none; }
+#hud.compact .hb { padding: 0 7px; }
+#hud.compact2 .hb .cap { display: none; }
+
+/* from above, wide window: two short columns beside the table (the words over the values, as above2.html) */
+#hud.cols .cluster { top: 4px; flex-direction: column; align-items: stretch; width: var(--colW, max-content); }
+#hud.cols .cluster.l { left: 6px; right: auto; }
+#hud.cols .cluster.r { right: 6px; left: auto; }
+#hud.cols .strip { flex-direction: column; align-items: stretch; gap: 2px; }
+#hud.cols .strip > .hb:not([hidden]) ~ .hb:not([hidden])::before { left: 6px; right: 6px; top: -2px; bottom: auto; width: auto; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--c-gold-line), transparent); }
+#hud.cols .hb { height: auto; min-height: 26px; padding: 4px 8px; font-size: 13px; }
+#hud.cols .hb.two { padding-top: 5px; padding-bottom: 5px; }
+#hud.cols .hb .lab { flex-direction: column; align-items: flex-start; gap: 2px; }
+#hud.cols .hb .cap { font: 700 12px/1 var(--c-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--c-gold); }
+#hud.cols .hb .colon { display: none; }
+
+/* ---------------------------------------------------------------- the name plates */
+#matchBar { position: absolute; left: 8px; right: 8px; top: 46px; display: flex; justify-content: center; gap: 12px; pointer-events: none; }
+#matchBar .half { display: flex; gap: 8px; flex: none; }
+#matchBar.pair { gap: 76px; }                   /* two players behind the ball: either side of the middle, as behind.html */
+#hud.above #matchBar.pair { gap: 12px; }
+#matchBar .who { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 176px; padding: 5px 11px 6px 12px;
+  border-radius: 6px; color: var(--c-seat-sub); background: var(--c-seat), var(--h-leather); box-shadow: var(--c-seat-edge), var(--h-gilt); }
+#matchBar.many .who { min-width: 0; }
+#matchBar .who > b { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 400; }
+#matchBar .nm { font: 700 15px/1.1 var(--c-serif); color: var(--c-seat-name); text-shadow: 0 1px 1px rgba(0,0,0,.7); white-space: nowrap; }
+/* whose turn: a gold pointer before the name (every plate keeps room for it, so nothing moves when the turn passes) */
+#matchBar .nm::before { content: ""; display: inline-block; margin-right: 6px; vertical-align: 1px; border: 6px solid transparent; border-left: 8px solid transparent; border-right: 0; }
+#matchBar .kd { display: flex; align-items: center; gap: 5px; font: 600 12px/1.2 var(--c-sans); color: var(--c-seat-sub); white-space: nowrap; }
+#matchBar .chip { position: relative; width: 11px; height: 11px; border-radius: 50%; flex: none; background: #7a6a55;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 1px 1px rgba(0,0,0,.55); }
+#matchBar .chip::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, rgba(255,250,235,.55), rgba(255,250,235,0) 40%), radial-gradient(circle at 60% 70%, transparent 50%, rgba(0,0,0,.42)); }
+#matchBar .who.turn, #matchBar .who.win { background: var(--c-ivory); color: var(--c-ink-soft);
+  box-shadow: var(--c-ivory-edge), 0 0 0 1px rgba(226,190,118,.9), 0 0 0 2px rgba(20,8,4,.8), 0 0 16px rgba(255,200,110,.42), 0 4px 10px rgba(0,0,0,.55); }
+#matchBar .who.win { box-shadow: var(--c-ivory-edge), 0 0 0 1px rgba(226,190,118,.9), 0 0 0 2px rgba(20,8,4,.8), 0 0 22px rgba(255,200,110,.55), 0 4px 10px rgba(0,0,0,.55); }
+#matchBar .who.turn .nm, #matchBar .who.win .nm { color: var(--c-ink); text-shadow: none; }
+#matchBar .who.turn .kd, #matchBar .who.win .kd { color: var(--c-ink-on-ivory); }
+#matchBar .who.turn .nm::before { border-left-color: #9a6b22; filter: drop-shadow(0 0 3px rgba(255,190,80,.7)); }
+/* the end of a game: a gold star by the winner's name, the others a little faded */
+#matchBar .who.win .nm::before { width: 13px; height: 13px; border: 0; vertical-align: -1px; background: #9a6b22; filter: drop-shadow(0 0 3px rgba(255,190,80,.7));
+  -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z'/></svg>") center/contain no-repeat;
+          mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z'/></svg>") center/contain no-repeat; }
+#matchBar.over .who:not(.win) { opacity: .8; }
+/* item 44: small pictures of the player's balls already sunk, on the name line (practice.js paints them) */
+#matchBar .sunk { display: inline-flex; gap: 2px; height: 13px; }
+#matchBar .sunk:empty { display: none; }
+#matchBar .sunk i { position: relative; width: 13px; height: 13px; border-radius: 50%; flex: none;
+  box-shadow: inset -1px -2px 3px rgba(0,0,0,.45), 0 0 0 .5px rgba(0,0,0,.6), 0 1px 1px rgba(0,0,0,.6); }
+/* item 69: no number on these small balls (as the mock-ups: a number this small cannot be read, and Jon's rule is no
+   text under 12 px); each player has one kind, and the colour with the look says which ball it is (the number shows
+   on hovering, and stays in data-n) */
+#matchBar .sunk i::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, rgba(255,250,235,.55), rgba(255,250,235,0) 40%); }
+/* 3 or 4 players: the sunk balls side by side */
+#matchBar.many .sunk { gap: 0; }
+/* one line each (from above in a wide window, as above2.html): name, kind, balls */
+#matchBar.line .who { flex-direction: row; align-items: center; gap: 9px; padding: 4px 9px; min-width: 0; }
+#matchBar.line .who > b { display: contents; }
+#matchBar.line .nm { order: 1; }
+#matchBar.line .kd { order: 2; padding: 2px 7px; border-radius: 9px; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px rgba(214,176,108,.28); }
+#matchBar.line .who.turn .kd, #matchBar.line .who.win .kd { background: rgba(120,80,30,.12); box-shadow: inset 0 0 0 1px rgba(150,108,42,.4); }
+#matchBar.line .sunk { order: 3; }
+/* item 61: when the row does not fit, practice.js steps through these one at a time; each keeps the ones before it.
+   fit1: tighter. (fit2: "white spots" says "spots"; fit3: no "N left" once balls are down; fit6: no kind name once
+   balls are down: text, set by practice.js.) fit4: smaller balls, overlapping a little. fit5: the names a size
+   smaller. fit7: the smallest plates (text stays 12 px or more). wrap: a very small window, two rows. */
+#matchBar.fit1, #matchBar.fit1 .half { gap: 6px; }
+#matchBar.pair.fit1 { gap: 24px; }
+#matchBar.fit1 .who { min-width: 0; padding: 4px 8px 5px 8px; }
+#matchBar.fit1 .who > b { gap: 7px; }
+#matchBar.fit1 .nm::before { margin-right: 4px; }
+#matchBar.fit1 .sunk { gap: 0; }
+#matchBar.fit1 .sunk i + i { margin-left: -1px; }
+#matchBar.line.fit1 .who { gap: 6px; padding: 3px 6px; }
+#matchBar.fit4 .sunk { height: 12px; }
+#matchBar.fit4 .sunk i { width: 12px; height: 12px; }
+#matchBar.fit4 .sunk i + i { margin-left: -3px; }
+#matchBar.fit5 .nm { font-size: 13px; }
+#matchBar.fit7 .who { padding: 3px 5px 4px 5px; gap: 1px; }
+#matchBar.fit7 .nm { font-size: 12px; letter-spacing: 0; }
+#matchBar.fit7 .nm::before { margin-right: 3px; border-width: 5px; border-left-width: 6px; }
+#matchBar.fit7 .kd { gap: 3px; }
+#matchBar.fit7 .chip { display: none; }
+#matchBar.wrap { flex-wrap: wrap; row-gap: 6px; }
+
+/* ---------------------------------------------------------------- the turn line */
+/* behind the ball a leather pill under the names; from above in the band under the table. practice.js writes
+   <span class="mt">: names in <b>, a foul as the red seal (the words of the line are unchanged) */
+#matchMsg { position: absolute; left: 50%; top: 102px; translate: -50% 0; width: max-content; max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: 9px; padding: 6px 16px 6px 12px; border-radius: 999px; pointer-events: none;
+  font: 600 14px/1.25 var(--c-sans); color: var(--c-bone); text-shadow: 0 1px 1px rgba(0,0,0,.8);
+  background: var(--h-pill); box-shadow: 0 0 0 1px rgba(214,176,108,.5), 0 4px 10px rgba(0,0,0,.5); }
+#matchMsg:empty { display: none; }
+#matchMsg::before { content: ""; width: 10px; height: 10px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 35% 30%, #fff2c4, #f0b543 45%, #9a5a10); box-shadow: 0 0 10px rgba(255,190,80,.8), 0 0 0 1px rgba(80,40,0,.6); }
+#matchMsg.foul::before { display: none; }
+#matchMsg .mt { min-width: 0; }
+#matchMsg b { font: 700 15px/1 var(--c-serif); color: var(--c-gold-hi); }
+#matchMsg .seal { display: inline-block; margin-right: 8px; padding: 3px 8px 3px 9px; border-radius: 4px; vertical-align: 1px;
+  font: 700 12px/1 var(--c-sans); letter-spacing: .16em; text-transform: uppercase; color: #f3dfa6; text-shadow: 0 1px 1px rgba(0,0,0,.6);
+  background: radial-gradient(circle at 40% 25%, #b3262f, #6e0d16 70%);
+  box-shadow: inset 0 0 0 1px rgba(246,226,162,.65), inset 0 1px 0 rgba(255,200,180,.3), 0 0 10px rgba(200,40,40,.35); }
+#matchMsg .mt > .seal:not(:first-child) { margin-left: 4px; }
+#matchMsg .gone { font-size: 0; letter-spacing: 0; }
+#matchMsg .up { text-transform: uppercase; }
+#matchMsg.long { border-radius: 14px; }
+/* from above: a squarer box in the band under the table */
+#hud.above #matchMsg { top: auto; bottom: 4px; left: auto; right: auto; translate: none; border-radius: 7px; padding: 4px 12px 4px 8px; gap: 8px;
+  font-size: 13px; box-shadow: 0 0 0 1px rgba(226,190,118,.65), 0 0 0 2px rgba(20,8,4,.85), 0 3px 8px rgba(0,0,0,.5); }
+#hud.above #matchMsg b { font-size: 14px; }
+#hud.above #matchMsg::before { width: 9px; height: 9px; }
+
+/* ---------------------------------------------------------------- the help line */
+#hint { position: absolute; left: 50%; bottom: 6px; translate: -50% 0; width: max-content; max-width: calc(100% - 24px); pointer-events: none;
+  padding: 5px 14px; border-radius: 13px; text-align: center; font: 500 12px/1.35 var(--c-sans); color: var(--c-bone-2);
+  background: linear-gradient(180deg, rgba(26,8,9,.9), rgba(14,4,5,.9)); box-shadow: 0 0 0 1px rgba(214,176,108,.35), 0 3px 8px rgba(0,0,0,.5); }
+#hint:empty { display: none; }
+#hint .ic { display: inline-block; width: 12px; height: 15px; margin-right: 4px; vertical-align: -3px; color: var(--c-gold-hi); }
+#hint .ic.wide { width: 16px; height: 16px; vertical-align: -4px; }
+#hint .sep { display: inline-block; width: 3px; height: 3px; margin: 0 8px; overflow: hidden; vertical-align: middle; font-size: 0; color: transparent;
+  border-radius: 50%; background: var(--c-gold); opacity: .85; }
+#hint kbd { min-width: 15px; height: 15px; padding: 0 2px; margin: 0 1px; vertical-align: 0; }
+#hud.above #hint { left: auto; right: auto; bottom: 4px; translate: none; border-radius: 7px; padding: 4px 12px; text-align: left; }
+
+/* "Fine aim on (F)": a small tag by the power gauge */
+#fineNote { position: absolute; left: 10px; top: 0; padding: 3px 9px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+  font: 600 12px/1.25 var(--c-sans); letter-spacing: .03em; color: var(--c-gold-hi); text-shadow: 0 1px 1px rgba(0,0,0,.8);
+  background: var(--h-pill); box-shadow: 0 0 0 1px rgba(214,176,108,.5), 0 3px 8px rgba(0,0,0,.5); }
+
+/* ---------------------------------------------------------------- the power gauge, upright at the left edge */
+#power { position: absolute; left: 14px; top: calc(50% - 150px); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+  --gaugeH: 200px; }
+#power .gauge { position: relative; width: 34px; height: var(--gaugeH); padding: 5px; border-radius: 9px;
+  background: var(--h-walnut); box-shadow: var(--h-gilt), inset 0 1px 0 rgba(255,220,170,.18); }
+#power .track { position: relative; height: 100%; border-radius: 5px; overflow: hidden;
+  background: linear-gradient(90deg, #140405, #2a0a0d 50%, #140405); box-shadow: inset 0 2px 5px rgba(0,0,0,.85), inset 0 0 0 1px rgba(0,0,0,.6); }
+/* the fill follows the pull exactly (practice.js sets its height); the glow sits at its top */
+#powerFill { position: absolute; left: 0; right: 0; bottom: 0; height: 0;
+  background: linear-gradient(90deg, rgba(60,30,0,.35) 0%, rgba(255,236,190,.4) 32%, rgba(255,236,190,0) 55%, rgba(60,30,0,.35) 100%),
+    linear-gradient(0deg, #5a360a 0%, #9e6f22 30%, #d3a446 68%, #ebc464 90%, #f6dc8e 100%); }
+#powerFill.lit { box-shadow: 0 -1px 0 #f6e2a2, 0 -4px 12px rgba(255,214,120,.95), 0 -10px 22px rgba(255,190,80,.55); }
+/* tick marks: every tenth, longer at the quarters */
+#power .ticks { position: absolute; inset: 5px; pointer-events: none; border-radius: 5px; mix-blend-mode: screen;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 calc(10% - 1px), rgba(246,226,162,.55) calc(10% - 1px) 10%) right/6px 100% no-repeat,
+    repeating-linear-gradient(0deg, transparent 0 calc(10% - 1px), rgba(246,226,162,.55) calc(10% - 1px) 10%) left/6px 100% no-repeat,
+    repeating-linear-gradient(0deg, transparent 0 calc(25% - 1px), rgba(246,226,162,.8) calc(25% - 1px) 25%) right/11px 100% no-repeat,
+    repeating-linear-gradient(0deg, transparent 0 calc(25% - 1px), rgba(246,226,162,.8) calc(25% - 1px) 25%) left/11px 100% no-repeat; }
+/* the top end: a little gold crown */
+#power .gauge::before { content: ""; position: absolute; left: 50%; top: -6px; width: 9px; height: 9px; translate: -50% 0; rotate: 45deg;
+  background: linear-gradient(135deg, #f7e3a3, #a77a2e); box-shadow: 0 0 0 1px rgba(20,8,4,.85), 0 0 8px rgba(255,200,100,.5); }
+#power .plbl { font: 700 12px/1 var(--c-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--c-gold-hi); text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+#hud.above #power { gap: 7px; }
+#hud.above #power .gauge { width: 30px; padding: 4px; border-radius: 8px; }
+#hud.above #power .ticks { inset: 4px; }
+#hud.above #power .plbl { writing-mode: vertical-rl; rotate: 180deg; }
+#power.bare .plbl { display: none; }
+
+/* ---------------------------------------------------------------- the cue ball picture (items 54 and 59) */
+/* At rest it is small (scale --spin-small) and see-through: only the ball and its red dot show, faint. With the class
+   "open" (practice.js) it is full size: the leather card with "Where the tip hits", the dashed limit ring, the hit
+   point, "Cue raised" and its slider, and Reset. It grows from the right-hand edge of the ball (--spinOX, --spinOY,
+   set by practice.js), so the small ball lies inside the big one and the cursor stays on it. Numbers: controls.json
+   spinPicture. From above in a narrow window it is the flat card (class "flat"): the ball on the right, the rest beside it. */
+#spinBox { --spinW: 96px; position: absolute; right: 14px; top: 50%; translate: 0 -50%; width: calc(var(--spinW) + 50px);
+  display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 9px 10px 10px; border-radius: 9px; isolation: isolate;
+  transform-origin: var(--spinOX, 50%) var(--spinOY, 50%); scale: var(--spin-small, .34); pointer-events: none;
+  transition: scale var(--spin-grow, .15s) ease-out; }
+#spinBox.open { scale: 1; pointer-events: auto; z-index: 3; }
+#spinBox::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 9px; background: var(--h-leather);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.5), var(--h-gilt); }
+#spinBox::after { content: ""; position: absolute; inset: 4px; z-index: -1; border-radius: 6px; border: 1px dashed rgba(222,186,128,.38); pointer-events: none; }
+#spinBox::before, #spinBox::after, #spinBox .corner, #spinBox .scap { opacity: 0; transition: opacity var(--spin-grow, .15s) ease-out; }
+#spinBox.open::before, #spinBox.open::after, #spinBox.open .corner, #spinBox.open .scap { opacity: 1; }
+#spinBox .corner { position: absolute; z-index: -1; width: 13px; height: 13px; pointer-events: none;
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'><g fill='none' stroke='%23d8b465' stroke-width='1.4'><path d='M1.5 42.5V1.5h41'/><path d='M7 28V7H28' opacity='.8'/></g><rect x='11' y='11' width='6' height='6' transform='rotate(45 14 14)' fill='%23ecd089'/></svg>") center/contain no-repeat; }
+#spinBox .corner.tl { top: 7px; left: 7px; } #spinBox .corner.tr { top: 7px; right: 7px; transform: scaleX(-1); }
+#spinBox .corner.bl { bottom: 7px; left: 7px; transform: scaleY(-1); } #spinBox .corner.br { bottom: 7px; right: 7px; transform: scale(-1, -1); }
+#spinBox .scap { font: 600 12px/1.15 var(--c-sans); letter-spacing: .02em; color: var(--c-gold-hi); text-shadow: 0 1px 1px rgba(0,0,0,.8); text-align: center; }
+#spinPad { position: relative; flex: none; width: var(--spinW); aspect-ratio: 1; border-radius: 50%; cursor: crosshair; pointer-events: auto; }
+/* the ball: faint while small, solid while open, with its gold rings */
+#spinPad::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #f4ecd8 0%, #ebe1c8 32%, #d3c4a2 68%, #a99877 100%);
+  box-shadow: 0 0 0 2px #d2ab5c, 0 0 0 4px #2a0a0d, 0 0 0 5px rgba(214,176,108,.6), 0 6px 12px rgba(0,0,0,.6), inset -4px -6px 10px rgba(90,70,40,.35);
+  opacity: var(--spin-faint, .4); transition: opacity var(--spin-grow, .15s) ease-out; }
+#spinBox.open #spinPad::before { opacity: 1; }
+/* at rest: a thick gold ring, so the small faint ball still reads (about 1.5 px when small) */
+#spinPad::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 5px rgba(210,171,92,.9), 0 0 0 9px rgba(42,10,13,.75); opacity: 1; transition: opacity var(--spin-grow, .15s) ease-out; }
+#spinBox.open #spinPad::after { opacity: 0; }
+/* the fine cross, and how far the tip may go before a miscue (the rules' limit) */
+#spinLimit { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; border-radius: 50%; border: 1px dashed rgba(140,96,40,.6);
+  opacity: 0; transition: opacity var(--spin-grow, .15s) ease-out; }
+#spinLimit::before, #spinLimit::after { content: ""; position: absolute; background: rgba(110,80,40,.3); }
+#spinLimit::before { left: 50%; top: -50%; bottom: -50%; width: 1px; }
+#spinLimit::after { top: 50%; left: -50%; right: -50%; height: 1px; }
+#spinBox.open #spinLimit { opacity: 1; }
+/* the hit point (its place is set with `translate` by practice.js); larger while small, so it still reads */
+#spinDot { position: absolute; left: 50%; top: 50%; z-index: 1; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, #e0505c, #8e1420 60%, #4a060c);
+  box-shadow: 0 0 0 1.5px #e9cd86, 0 0 0 2.5px rgba(40,10,4,.7), 0 0 10px 2px rgba(255,190,90,.6);
+  scale: var(--spin-dot, 1.8); opacity: var(--spin-dot-alpha, .95); transition: scale var(--spin-grow, .15s) ease-out, opacity var(--spin-grow, .15s) ease-out; }
+#spinBox.open #spinDot { scale: 1; opacity: 1; }
+#spinBox .sctl { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+/* "Cue raised", its slider and the reset plate: only while open */
+#elevText, #elevSlider, #spinReset { opacity: 0; visibility: hidden; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s linear var(--spin-grow, .15s); }
+#spinBox.open #elevText, #spinBox.open #elevSlider, #spinBox.open #spinReset { opacity: 1; visibility: inherit; transition: opacity var(--spin-grow, .15s) ease-out, visibility 0s; }
+#elevText { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font: 600 12px/1 var(--c-sans); color: var(--c-bone); white-space: nowrap; }
+#elevText b { font: 700 14px/1 var(--c-serif); color: var(--c-gold-hi); }
+#elevSlider { -webkit-appearance: none; appearance: none; width: 100%; height: 14px; margin: -2px 0 0; background: transparent; cursor: pointer; pointer-events: auto; }
+#elevSlider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+  background: linear-gradient(90deg, #8c6424, #e7c779) 0 0/var(--fill, 0%) 100% no-repeat, #150405;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.9), 0 0 0 1px rgba(214,176,108,.35); }
+#elevSlider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; margin-top: -3.5px; border: 0; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f6e2a2, #d2ab5c 55%, #8c6424); box-shadow: 0 0 0 1px rgba(20,8,4,.8), 0 1px 3px rgba(0,0,0,.7); }
+#elevSlider::-moz-range-track { height: 6px; border-radius: 3px; background: #150405; box-shadow: inset 0 1px 2px rgba(0,0,0,.9), 0 0 0 1px rgba(214,176,108,.35); }
+#elevSlider::-moz-range-progress { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #8c6424, #e7c779); }
+#elevSlider::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f6e2a2, #d2ab5c 55%, #8c6424); }
+#elevSlider:focus-visible { outline: 2px solid var(--c-gold-hi); outline-offset: 2px; }
+#spinReset { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 6px 11px; border-radius: 5px; cursor: pointer; pointer-events: auto;
+  font: 600 12px/1 var(--c-sans); color: var(--c-bone); background: linear-gradient(180deg, rgba(255,220,170,.08), rgba(0,0,0,.15));
+  border: 1px solid var(--c-gold-line); box-shadow: 0 2px 4px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,230,190,.1); }
+#spinReset .i { width: 12px; height: 12px; color: var(--c-gold); }
+#spinReset:hover { border-color: var(--c-gold); color: var(--c-gold-hi); background: rgba(255,220,170,.12); }
+/* the flat card (from above, a narrow window): it opens into the band above the table */
+#spinBox.flat { display: grid; grid-template-columns: auto auto; grid-template-areas: "cap ball" "ctl ball"; align-items: center; column-gap: 12px; row-gap: 5px;
+  width: auto; padding: 7px 10px 7px 12px; }
+#spinBox.flat .scap { grid-area: cap; justify-self: start; align-self: end; text-align: left; }
+/* from above beside the table (a wide window): as much ball as the dark there allows, the frame a little slimmer */
+#hud.cols #spinBox { width: calc(var(--spinW) + 30px); padding: 8px 7px 9px; gap: 6px; }
+#spinBox.flat #spinPad { grid-area: ball; }
+#spinBox.flat .sctl { grid-area: ctl; width: 150px; align-self: start; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "elev elev" "slide reset";
+  column-gap: 8px; row-gap: 5px; align-items: center; }
+#spinBox.flat #elevText { grid-area: elev; }
+#spinBox.flat #elevSlider { grid-area: slide; margin: 0; }
+#spinBox.flat #spinReset { grid-area: reset; padding: 4px 8px; }
+
+/* the frame round the small view from above (item 32): none (Jon, item 70); its place and size come from
+   view/gameView.js (data/controls.json camera.mini). The picture itself is drawn into the canvas under it. */
+#miniFrame { position: absolute; left: 12px; bottom: 52px; width: 0; height: 0; pointer-events: none; visibility: hidden; opacity: 0;
+  border: 0 solid transparent; border-radius: 3px; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
+
+/* ---------------------------------------------------------------- the end of a game */
+#overPanel { position: absolute; left: 0; right: 0; top: var(--overTop, 100px); bottom: 10px; display: grid; place-items: center; pointer-events: none; }
+/* the table dims under the card (the plates and the buttons stay bright above it) */
+#overPanel::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 70% 60% at 50% 58%, rgba(0,0,0,.42), rgba(0,0,0,.78)); }
+#overPanel .overcard { width: min(410px, calc(100vw - 24px)); padding: 8px; border-radius: 14px; pointer-events: auto; text-align: center; }
+#overPanel .leather { padding: 22px 26px 18px; }
+#overPanel .corner { width: 20px; height: 20px; }
+#overPanel .corner.tl { top: 11px; left: 11px; } #overPanel .corner.tr { top: 11px; right: 11px; }
+#overPanel .corner.bl { bottom: 11px; left: 11px; } #overPanel .corner.br { bottom: 11px; right: 11px; }
+/* the gold moment: slow rays behind an 8-ball medallion, a few twinkles */
+#overPanel .medal8 { position: relative; width: 76px; height: 76px; margin: 0 auto 6px; }
+#overPanel .rays { position: absolute; left: 50%; top: 50%; width: 250px; height: 250px; translate: -50% -50%; border-radius: 50%; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(246,214,140,.24) 0 5deg, transparent 5deg 15deg);
+  -webkit-mask: radial-gradient(circle, #000 0 18%, rgba(0,0,0,.55) 34%, transparent 68%);
+          mask: radial-gradient(circle, #000 0 18%, rgba(0,0,0,.55) 34%, transparent 68%);
+  animation: h-turn 60s linear infinite; }
+@keyframes h-turn { to { rotate: 360deg; } }
+#overPanel .eight { position: absolute; inset: 8px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 34% 28%, #6a6a6a 0%, #1b1b1b 38%, #050505 75%);
+  box-shadow: 0 0 0 2px #e6c271, 0 0 0 4px #3a0d12, 0 0 0 5px #b88c3e, 0 0 26px rgba(255,200,100,.5), 0 6px 12px rgba(0,0,0,.6); }
+#overPanel .eight span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 17px/1 var(--c-serif); color: var(--c-ink); background: radial-gradient(circle at 40% 30%, #efe6d0, #d9cdb1); box-shadow: inset 0 -1px 2px rgba(0,0,0,.3); }
+#overPanel .eight::after { content: ""; position: absolute; left: 18%; top: 12%; width: 34%; height: 22%; border-radius: 50%;
+  background: radial-gradient(rgba(255,250,235,.5), transparent 70%); }
+#overPanel .tw { position: absolute; width: 18px; height: 18px; color: #f3d98e; filter: drop-shadow(0 0 4px rgba(255,210,120,.8)); animation: h-tw 2.8s ease-in-out infinite; }
+#overPanel .tw.t1 { left: -38px; top: 4px; animation-delay: .2s; }
+#overPanel .tw.t2 { right: -40px; top: -6px; width: 14px; height: 14px; animation-delay: 1.1s; }
+#overPanel .tw.t3 { right: -28px; bottom: -6px; width: 11px; height: 11px; animation-delay: 1.9s; }
+#overPanel .tw.t4 { left: -24px; bottom: -2px; width: 10px; height: 10px; animation-delay: .7s; }
+@keyframes h-tw { 0%, 100% { opacity: .5; transform: scale(.7) rotate(0deg); } 50% { opacity: 1; transform: scale(1.05) rotate(45deg); } }
+@media (prefers-reduced-motion: reduce) { #overPanel .rays, #overPanel .tw, #overPanel #overWait::before { animation: none; } }
+#overPanel .eyebrow { position: relative; font: 600 12px/1 var(--c-sans); letter-spacing: .24em; }
+#overText { position: relative; margin: 6px 0 0; font: 700 40px/1.12 var(--c-serif); letter-spacing: .01em; padding-bottom: 2px; }
+#overPanel .orule { position: relative; display: flex; align-items: center; gap: 8px; width: 70%; margin: 9px auto 8px; }
+#overPanel .orule::before, #overPanel .orule::after { content: ""; flex: 1; height: 1px; }
+#overPanel .orule::before { background: linear-gradient(90deg, transparent, var(--c-gold-line)); }
+#overPanel .orule::after { background: linear-gradient(90deg, var(--c-gold-line), transparent); }
+#overPanel .orule i { width: 7px; height: 7px; rotate: 45deg; background: var(--c-gold); box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+#overWhy { position: relative; margin: 0; font: 500 16px/1.3 var(--c-sans); color: var(--c-bone); }
+#overWhy b { font-family: var(--c-serif); color: var(--c-gold-hi); }
+#overPanel .obuttons { position: relative; display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; margin-top: 18px; }
+#overPanel .obuttons .btn-go { font-size: 19px; padding: 13px 34px; }
+#overPanel .obuttons .btn-quiet { font-size: 15px; padding: 12px 24px; }
+#overWait { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 15px 0 0; font: 500 13px/1.2 var(--c-sans); color: var(--c-muted); }
+#overWait::before { content: ""; width: 9px; height: 9px; border-radius: 50%; flex: none; animation: h-blink 1.6s ease-in-out infinite;
+  background: radial-gradient(circle at 35% 30%, #fff2c4, #f0b543 45%, #9a5a10); box-shadow: 0 0 10px rgba(255,190,80,.75), 0 0 0 1px rgba(80,40,0,.6); }
+@keyframes h-blink { 50% { opacity: .45; } }
+@media (max-width: 1000px), (max-height: 560px) {
+  #overPanel .leather { padding: 16px 22px 14px; }
+  #overText { font-size: 34px; }
+  #overPanel .medal8 { width: 66px; height: 66px; }
+  #overPanel .obuttons { margin-top: 14px; }
+  #overWait { margin-top: 12px; }
+}
+@media (max-height: 420px) {
+  #overPanel .medal8 { display: none; }
+  #overPanel .leather { padding: 10px 16px 10px; }
+  #overText { font-size: 26px; margin-top: 2px; }
+  #overPanel .obuttons { margin-top: 8px; }
+  #overPanel .obuttons .btn-go { padding: 9px 24px; font-size: 17px; }
+  #overPanel .obuttons .btn-quiet { padding: 8px 16px; }
+  #overWait { margin-top: 6px; }
+}
+
+/* ---------------------------------------------------------------- smaller windows (behind the ball) */
+@media (max-width: 1000px), (max-height: 560px) {
+  #hud:not(.above) #matchBar:not(.many) .who { min-width: 160px; }
+  #hud:not(.above) #matchBar.pair { gap: 60px; }
+  #hud:not(.above) #power { --gaugeH: 150px; }
+  #hud:not(.above) #spinBox { --spinW: 84px; }
+}
+@media (max-height: 420px) {
+  #hud:not(.above) #spinBox { --spinW: 60px; gap: 5px; padding: 6px 8px 7px; }
+}

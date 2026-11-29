@@ -258,9 +258,17 @@ export function startPractice(o) {
     rack();
     showButtons();
   }
+  /** Item 69: a strip button's value (the gold word after "View:", "Aim help:", "Nudge:"). */
+  function setBtnValue(btn, value) {
+    const b = btn && (btn.querySelector('.val b') || btn.querySelector('.val'));
+    if (b && b.textContent !== value) b.textContent = value;
+  }
   function showButtons() {
-    hud.aimHelpBtn.textContent = 'Aim help: ' + AIM_HELP[aimHelp];
-    hud.viewBtn.textContent = view.getMode() === 'top' ? 'View: above (V)' : 'View: behind (V)';
+    setBtnValue(hud.aimHelpBtn, AIM_HELP[aimHelp]);
+    const top = view.getMode() === 'top';
+    setBtnValue(hud.viewBtn, top ? 'above' : 'behind');
+    const use = hud.viewBtn.querySelector('use');
+    if (use && use.getAttribute('href') !== (top ? '#i-table' : '#i-eye')) use.setAttribute('href', top ? '#i-table' : '#i-eye');
     showNudgeBtn();
   }
   // ---- the nudge (item 41, W A S D while the balls roll): on in this game when the state has its nudge record
@@ -268,8 +276,7 @@ export function startPractice(o) {
   const nudgeOn = () => !!(state && state.nudge);
   function showNudgeBtn() {
     if (!hud.nudgeBtn) return;
-    const text = 'Nudge: ' + (nudgeOn() ? 'on' : 'off');
-    if (hud.nudgeBtn.textContent !== text) hud.nudgeBtn.textContent = text;
+    setBtnValue(hud.nudgeBtn, nudgeOn() ? 'on' : 'off');
   }
   const nudgeStats = { pressed: 0, asked: 0, rollbacks: 0, waited: 0, heals: 0 };
   /** Every nudge the rules took on this PC, once each: "game:action:tick:player" -> its direction. */
@@ -321,12 +328,17 @@ export function startPractice(o) {
     return { sin: Math.sin(r), cos: Math.cos(r) };
   }
   function elev() { return elevOf(elevDeg); }
+  let fillShown = '';          // the power gauge's fill as last set
+  const elevNum = hud.elevText.querySelector('b') || hud.elevText;   // item 69: "Cue raised" and the angle in gold beside it
   function showSpin() {
     const half = hud.spinPad.clientWidth / 2;
     // `translate`, not `transform`: the dot's own `scale` (bigger while the picture is small, item 54) must not move it
     hud.spinDot.style.translate = (spinX * half).toFixed(1) + 'px ' + (-spinY * half).toFixed(1) + 'px';
-    hud.elevText.textContent = 'Cue raised ' + Math.round(elevDeg) + '°';
+    const deg = Math.round(elevDeg) + '°';
+    if (elevNum.textContent !== deg) elevNum.textContent = deg;
     if (document.activeElement !== hud.elevSlider) hud.elevSlider.value = String(elevDeg);
+    const fill = ((Number(hud.elevSlider.value) - minElev) / Math.max(1, maxElev - minElev) * 100).toFixed(1) + '%';
+    if (hud.elevSlider.style.getPropertyValue('--fill') !== fill) hud.elevSlider.style.setProperty('--fill', fill);
   }
   hud.elevSlider.min = String(Math.round(minElev)); hud.elevSlider.max = String(maxElev);
   // item 54: the cue ball picture is small and see-through at rest, and opens while used (sizes and times: controls.json spinPicture)
@@ -574,7 +586,9 @@ export function startPractice(o) {
     hud.spinBox.style.visibility = mine ? 'visible' : 'hidden';
     showSpinOpen(mine, inp, dt);
     showSpin();
-    hud.powerFill.style.width = (pull * 100).toFixed(1) + '%';
+    // item 69: the upright gauge; its fill follows the pull exactly, as the old bar did
+    const fillPct = (pull * 100).toFixed(1) + '%';
+    if (fillShown !== fillPct) { fillShown = fillPct; hud.powerFill.style.height = fillPct; hud.powerFill.classList.toggle('lit', pull > 0); }
     const peekHint = fromAbove || canSkip ? '' : ' · Space (hold): peek';   // while shots wait, Space skips (no hint, item 49)
     const waiting = !free ? watchHint() : '';
     showNudgeBtn();
@@ -593,7 +607,7 @@ export function startPractice(o) {
           : '';
     // the nudge is only for while the balls roll, so its line shows only then
     const fullHint = nudgeHint ? (hintText ? hintText + ' · ' + nudgeHint : nudgeHint) : hintText;
-    if (hud.hint.textContent !== fullHint) hud.hint.textContent = fullHint;
+    showHint(fullHint);
     layoutHud();   // item 67: only does anything when the window, the view, the table or what is shown changes
 
     view.render({ state, prev, alpha: acc / TICK, dt, dirX, dirZ, elevSin: e.sin, elevCos: e.cos, offX, offY,
@@ -605,28 +619,32 @@ export function startPractice(o) {
   /** The match part of the screen: whose turn, which balls, the small text line, the end. */
   function showMatch() {
     const content = [];
+    const over = state.phase === 'over';
     for (let p = 0; p < state.groups.length && p < hud.who.length; p++) {
       const g = state.groups[p], left = rules.ballsLeft ? rules.ballsLeft(state, p) : 7;
-      hud.who[p].classList.toggle('turn', state.phase !== 'over' && state.turn === p);
+      hud.who[p].classList.toggle('turn', !over && state.turn === p);
+      hud.who[p].classList.toggle('win', over && state.winner === p);   // item 69: the winner's plate, with a gold star
       const down = showSunk(p, g);
+      showChip(p, g, left);
       barText[p] = { g, left, down };
       content.push(g + ':' + left + ':' + sunkShown[p]);
     }
+    hud.matchBar.classList.toggle('over', over);
     showBarTexts(bar.level);
-    const over = state.phase === 'over';
     const netLine = online ? online.statusText() : '';
     // the 7, 8 and 9-foot tables have a line only while the table is frozen; on the 12-foot table play can go on while
     // someone is away, so the line about them comes first and whose turn it is after it
     let msgText = netLine ? (online.up() && !over && message ? netLine + ' · ' + message : netLine) : (over ? '' : message);
     if (testLine !== null) msgText = testLine;   // test only
-    if (hud.matchMsg.textContent !== msgText) hud.matchMsg.textContent = msgText;
+    showMsg(msgText);
     barContent = content.join('/');   // item 67: laid out with everything else in layoutHud
     if (hud.overPanel.hidden === over) {
       hud.overPanel.hidden = !over;
       if (over) {
         hud.overText.textContent = says(state.winner, 'wins', 'win');
         const why = state.overReason;
-        hud.overWhy.textContent = why === 'eight' ? NAMES[state.winner] + ' ' + ENDS.eight : NAMES[1 - state.winner] + ' ' + (ENDS[why] || why);
+        // item 69: the same words, the name in gold
+        hud.overWhy.innerHTML = withNames(esc(why === 'eight' ? NAMES[state.winner] + ' ' + ENDS.eight : NAMES[1 - state.winner] + ' ' + (ENDS[why] || why)));
         input.release();
       }
     }
@@ -669,52 +687,119 @@ export function startPractice(o) {
     // items 52 and 55: drawn with this player's look (the solids and stripes looks only with two kinds of ball)
     const look = lookForGame(ballLook, ballCount);
     for (const id of ids) {
-      const paint = ballPaint(id, look), c = paint.col, col = 'rgb(' + c.join(',') + ')';
       const i = document.createElement('i');
       i.dataset.n = String(id);
       if (id >= 10) i.className = 'two';
-      const ivory = '#f6f0e0';
-      // item 42 stage 2: white spots and checker drawn as the ball looks (the solids and stripes exactly as before).
-      // On the big table's bar (3 or 4 players) the small balls carry no number (index.html): there a number would be
-      // too small to read, and the colour with the look says which ball it is (the number shows on hovering).
-      // White spots: a spot in the middle and five round it. Checker: four quarters, colour and ivory in turn.
-      const dot = (deg, r) => 'radial-gradient(circle at ' + (50 + r * Math.cos(deg * Math.PI / 180)).toFixed(1) + '% ' + (50 + r * Math.sin(deg * Math.PI / 180)).toFixed(1) + '%, ' + ivory + ' 0 1.35px, transparent 1.85px)';
-      i.style.background = paint.painter === 'checker' ? 'conic-gradient(' + col + ' 0 25%, ' + ivory + ' 25% 50%, ' + col + ' 50% 75%, ' + ivory + ' 75%)'
-        : paint.painter === 'spots' ? 'radial-gradient(circle at 50% 50%, ' + ivory + ' 0 2.5px, transparent 3px), ' + [-90, -18, 54, 126, 198].map(d => dot(d, 34)).join(', ') + ', ' + col
-        : paint.painter === 'stripe' ? 'linear-gradient(180deg, #f6f0e0 0 24%, ' + col + ' 24% 76%, #f6f0e0 76%)' : 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), ' + col;
+      i.style.background = ballBg(id, look);
       i.title = String(id);
       el.appendChild(i);
     }
     return ids.length;
   }
+  /**
+   * A small ball's picture as a CSS background, in this player's look and colours (items 42, 44, 52 and 55).
+   * White spots: a spot in the middle and five round it. Checker: four quarters, colour and ivory in turn.
+   * @param {number} id @param {Object} look  lookForGame's answer
+   */
+  function ballBg(id, look) {
+    const paint = ballPaint(id, look), c = paint.col, col = 'rgb(' + c.join(',') + ')';
+    const ivory = '#f6f0e0';
+    const dot = (deg, r) => 'radial-gradient(circle at ' + (50 + r * Math.cos(deg * Math.PI / 180)).toFixed(1) + '% ' + (50 + r * Math.sin(deg * Math.PI / 180)).toFixed(1) + '%, ' + ivory + ' 0 1.35px, transparent 1.85px)';
+    return paint.painter === 'checker' ? 'conic-gradient(' + col + ' 0 25%, ' + ivory + ' 25% 50%, ' + col + ' 50% 75%, ' + ivory + ' 75%)'
+      : paint.painter === 'spots' ? 'radial-gradient(circle at 50% 50%, ' + ivory + ' 0 2.5px, transparent 3px), ' + [-90, -18, 54, 126, 198].map(d => dot(d, 34)).join(', ') + ', ' + col
+      : paint.painter === 'stripe' ? 'linear-gradient(180deg, #f6f0e0 0 24%, ' + col + ' 24% 76%, #f6f0e0 76%)' : 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), ' + col;
+  }
+  /** Item 69: the small ball by a player's kind ("solids · 4 left"): a ball of that kind; half and half on the open table; the 8 when only the 8 is left. */
+  const KIND_BALL = { solid: 3, stripe: 11, spots: 18, checker: 25 };
+  const chipShown = ['', '', '', ''];
+  function showChip(p, g, left) {
+    const chip = hud.who[p] && hud.who[p].querySelector('.chip');
+    if (!chip) return;
+    const look = lookForGame(ballLook, ballCount);
+    const key = g + ':' + (left <= 0) + ':' + JSON.stringify(look);
+    if (chipShown[p] === key) return;
+    chipShown[p] = key;
+    const id = g === 'open' ? 3 : left <= 0 ? 8 : KIND_BALL[g] || 3;
+    if (g === 'open') {
+      const c = ballPaint(3, look).col;
+      chip.style.background = 'linear-gradient(90deg, rgb(' + c.join(',') + ') 0 50%, #e8dcc0 50%)';
+    } else chip.style.background = ballBg(id, look);
+  }
 
-  // ---- item 61: the names in one row; from above split round the top side pocket; the message line low from above
+  // ---- item 69: the lines written with a little markup (the words are exactly the game's, so every check reads them)
+  /** @param {string} s */
+  const esc = s => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  /** Escaped text with the players' names in <b> (the longest first, whole words only). */
+  function withNames(html) {
+    const list = [...new Set(NAMES.concat(BAR))].filter(Boolean).sort((a, b) => b.length - a.length).map(n => esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!list.length) return html;
+    return html.replace(new RegExp('(^|[^\\w])(' + list.join('|') + ')(?![\\w])', 'g'), '$1<b>$2</b>');
+  }
+  /** The turn and status line: a foul ("Foul: ...") gets the red seal, the names are in gold. */
+  function showMsg(text) {
+    const m = hud.matchMsg;
+    if (m.textContent === text && (text === '' || m.firstElementChild)) return;
+    if (!text) { m.textContent = ''; m.classList.remove('foul'); return; }
+    const parts = text.split('Foul: ');
+    let html = withNames(esc(parts[0]));
+    for (let i = 1; i < parts.length; i++) {
+      const rest = parts[i], first = rest.charAt(0);
+      html += '<span class="seal">Foul<span class="gone">: </span></span>' +
+        (/[a-z]/.test(first) ? '<span class="up">' + first + '</span>' + withNames(esc(rest.slice(1))) : withNames(esc(rest)));
+    }
+    m.innerHTML = '<span class="mt">' + html + '</span>';
+    m.classList.toggle('foul', parts.length > 1);
+  }
+  /** Item 69: the help line, with small mouse and key pictures; the words are the game's own. */
+  const HINT_ICONS = [[/^Left or right click/, 'm-both'], [/^Left click/, 'm-left'], [/^Right click/, 'm-right'], [/^Wheel/, 'm-wheel'],
+    [/^Cue ball picture/, 'i-cueball'], [/^Cue ball in hand/, 'i-hand', 'wide'], [/^Mouse/, 'm-move']];
+  function hintHtml(text) {
+    return text.split(' · ').map(seg => {
+      let h = esc(seg)
+        .replace(/W A S D/g, '<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>')
+        .replace(/\bEsc\b/g, '<kbd>Esc</kbd>').replace(/\bSpace\b/g, '<kbd>Space</kbd>').replace(/^V:/, '<kbd>V</kbd>:');
+      const ic = HINT_ICONS.find(q => q[0].test(seg));
+      if (ic) h = '<svg class="ic' + (ic[2] ? ' ' + ic[2] : '') + '"><use href="#' + ic[1] + '"/></svg>' + h;
+      return h;
+    }).join('<span class="sep"> · </span>');
+  }
+  function showHint(text) {
+    const el = hud.hint;
+    if (el.textContent === text && (text === '' || el.firstElementChild)) return;
+    if (!text) { el.textContent = ''; return; }
+    el.innerHTML = '<span class="hl">' + hintHtml(text) + '</span>';
+  }
+
+  // ---- item 61: the names in one row. Item 69 stage 2: from above nothing covers the table: the table is drawn into
+  // the room a band above it and one below leave (in a wide window also a short column of buttons on each side); see layoutHud
   const barHalves = [hud.matchBar.querySelector('#barL'), hud.matchBar.querySelector('#barR')];
   const homeHalf = hud.who.map(w => w.parentElement);   // where each name sits in index.html (put back on stop)
-  /** What the bar shows now: the fit step, whether it is split round the pocket, the gap, the room each half has. */
-  const bar = { key: '', level: 0, split: false, gap: /** @type {number[]|null} */ (null), room: /** @type {number[]|null} */ (null),
-    msgPlace: 'top', msgRoom: /** @type {number[]|null} */ (null), lastFit: true, outer: false };
-  const FIT_STEPS = 7, BAR_MARGIN = 6;    // the last fit step (index.html); pixels kept clear round a pocket
+  /**
+   * What the HUD shows now: the names' fit step and whether they fit their room (x0, x1), where the message line went,
+   * the layout ('behind', or from above 'cols' or 'bands') and the table's box on the screen from above.
+   */
+  const bar = { key: '', level: 0, lastFit: true, room: /** @type {number[]|null} */ (null), msgPlace: 'top', mode: 'behind',
+    table: /** @type {{x0:number,y0:number,x1:number,y1:number}|null} */ (null), namesPlace: '' };
+  const FIT_STEPS = 7;    // the last fit step (hud.css)
   /** @type {{g:string, left:number, down:number}[]} */
   const barText = [];
   let testLine = /** @type {string|null} */ (null);
   /** The kind names when room is short (fit step 2 and on). */
   const SHORT_KIND = { spots: 'spots' };
   /**
-   * The kind and "N left" text by each name, for a fit step. With 2 players the text is always the full one.
+   * The kind and "N left" text by each name, for a fit step (step 0: always the full text).
    * @param {number} lv
    */
   function showBarTexts(lv) {
-    const many = BAR.length > 2 || (lv > 0 && hud.matchBar.classList.contains('many'));   // item 67: a 2 player bar in one line each too
     for (let p = 0; p < barText.length && p < hud.grp.length; p++) {
       const { g, left, down } = barText[p];
       let text;
-      if (g === 'open') text = many && lv >= 2 ? 'open' : 'open table';
+      if (g === 'open') text = lv >= 2 ? 'open' : 'open table';
       else if (left <= 0) text = 'on the 8';
       else {
         const parts = [];
-        if (!(many && lv >= 6 && down > 0)) parts.push(many && lv >= 2 ? (SHORT_KIND[g] || KIND_NAMES[g] || g) : (KIND_NAMES[g] || g));
-        if (!(many && lv >= 3 && down > 0)) parts.push(left + ' left');
+        if (!(lv >= 6 && down > 0)) parts.push(lv >= 2 ? (SHORT_KIND[g] || KIND_NAMES[g] || g) : (KIND_NAMES[g] || g));
+        if (!(lv >= 3 && down > 0)) parts.push(left + ' left');
         text = parts.join(' · ');
       }
       if (hud.grp[p].textContent !== text) hud.grp[p].textContent = text;
@@ -729,31 +814,49 @@ export function startPractice(o) {
   /** Does a box overlap another (with a margin)? */
   const overlaps = (a, b, m = 0) => a.x0 < b.x1 + m && a.x1 > b.x0 - m && a.y0 < b.y1 + m && a.y1 > b.y0 - m;
   const boxOf = r => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+
+  // ---- item 69 stage 2: where everything sits
+  const doc = hud.matchBar.ownerDocument;
+  const hudEl = /** @type {HTMLElement} */ (doc.getElementById('hud'));
+  const hudRow = /** @type {HTMLElement} */ (doc.querySelector('.hudrow'));
+  const clusters = /** @type {HTMLElement[]} */ ([...hudRow.querySelectorAll('.cluster')]);
+  const rowButtons = /** @type {HTMLElement[]} */ ([...hudRow.querySelectorAll('button')]);
+  const fineNote = doc.getElementById('fineNote');
   /**
-   * The room the row has from above: with a side pocket at the top, each half has the room between that pocket and
-   * the corner pocket on its side; without one (a tall window: an end rail at the top), the whole row has the room
-   * between the two corner pockets, or (bar.outer) each half the room outside them. Only pockets that reach the
-   * bar's height count; else the room goes up to the window's edge.
+   * The layout's numbers (data/controls.json hudFit): gap between the table and the HUD, the HUD's distance from the
+   * window's edges, the thin side gutters of the narrow layout, the widest a column of buttons may be, the gap between
+   * the button row and the names, the message lines always kept free under the table, the cue ball picture's ball
+   * (largest, smallest, the flat card's), the power gauge (tallest, shortest), and behind the ball how far above the
+   * middle the gauge starts.
    */
-  function barFits(W, pk) {
-    const L = barHalves[0].getBoundingClientRect(), R = barHalves[1].getBoundingClientRect();
-    if (!pk) { bar.room = [8, W - 8]; return L.left >= 8 - 0.5 && R.right <= W - 8 + 0.5; }
-    const y0 = Math.min(L.top, R.top), y1 = Math.max(L.bottom, R.bottom);
-    let a = 8, b = W - 8;
-    for (const p of pk.pockets) {
-      if (p.kind !== 'corner' || p.y0 >= y1 || p.y1 <= y0 || (bar.split && bar.outer)) continue;
-      if ((p.x0 + p.x1) / 2 < W / 2) a = Math.max(a, p.x1 + BAR_MARGIN); else b = Math.min(b, p.x0 - BAR_MARGIN);
-    }
-    if (!bar.split) { bar.room = [a, b]; return L.left >= a - 0.5 && R.right <= b + 0.5; }
-    bar.room = [a, bar.gap[0], bar.gap[1], b];
-    return L.left >= a - 0.5 && R.right <= b + 0.5 && L.right <= bar.gap[0] + 0.5 && R.left >= bar.gap[1] - 0.5;
-  }
+  const FIT = Object.assign({ gap: 6, edge: 6, gutter: 40, colMax: 160, bandGap: 5, msgLines: 2, spinMax: 96, spinMin: 56, flatBall: 64,
+    powerMax: 130, powerMin: 56, behindPowerMin: 40, behindPowerUp: 150 }, controls.hudFit || {});
+  /** Behind the ball: the highest a pocket reaches at the window's right edge, as a share of its height (measured 0.31). */
+  const BEHIND_POCKET_TOP = 0.28;
+  /** Pixels kept clear round a pocket, and between two things. */
+  const PLACE_MARGIN = 4, THING_GAP = 4;
+  let barContent = '';
+  let hudView = null;
+  /** Where each thing went (for the checks): the name of the place it took. */
+  const places = { buttons: '', names: '', hint: '', power: '', fine: '', spin: '' };
+  const LAYOUT_CLASSES = ['above', 'cols', 'bands', 'edges', 'tight', 'compact', 'compact2'];
+  /** The text lines of an element as boxes. */
+  const textLines = el => { const r = doc.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter(q => q.width > 0.5).map(boxOf); };
+
   /**
-   * Item 67: lays out everything on the screen over the table (the buttons, the names, the help text, the power bar,
-   * the "Fine aim on (F)" line, the cue ball picture, the message line) when the window, the view, the table or what
-   * they show changes; never every frame. Behind the ball everything sits where index.html puts it (the names and the
-   * message line as item 61 has them). From above nothing may sit on a pocket: each thing gets the first place on its
-   * list that clears every pocket (with PLACE_MARGIN round it) and every thing placed before it; see each place*().
+   * Lays out everything on the screen (the buttons, the names, the message line, the help line, the power gauge, the
+   * "Fine aim on (F)" line, the cue ball picture) when the window, the view, the table or what they show changes; never
+   * every frame.
+   * Behind the ball (behind.html): the buttons either side of the middle at the top, the names under them, the message
+   * pill under the names, the power gauge at the left edge, the cue ball picture at the right edge, the help line along
+   * the bottom.
+   * From above (above2.html) nothing may cover the table: two layouts are measured and the one that leaves the larger
+   * table wins. "cols": the names in one line each in a slim band above the table, the buttons as two short columns in
+   * the dark beside it with the power gauge (left) and the cue ball picture (right) under them. "bands": the buttons
+   * along the top edge and the names under them in a band above the table, thin gutters left and right (the power
+   * gauge in the left one), the cue ball picture as a flat card at the top right that opens over that band. Both: the
+   * message line and the help line in a band under the table. The view then draws the table into what is left
+   * (view.setAboveRoom).
    */
   function layoutHud() {
     const W = window.innerWidth, H = window.innerHeight, top = view.getMode() === 'top';
@@ -762,415 +865,385 @@ export function startPractice(o) {
       rowButtons.map(b => (b.hidden ? '-' : b.textContent)).join(','), fineNote ? fineNote.hidden : '', hintLong].join('|');
     if (key === bar.key && hudView === view) return;
     bar.key = key; hudView = view;
-    const pk = top ? view.pocketsFromAbove() : null;
     clearPlaces();
-    /** @type {{name:string, box:Object}[]} the things placed so far */
-    const placed = [];
-    if (pk) placeButtons(W, H, pk, placed);
-    if (isMatch) {
-      layoutNames(W, H, pk);
-      if (pk) for (const w of hud.who) if (!w.hidden) placed.push({ name: 'name', box: boxOf(w.getBoundingClientRect()) });
+    if (top) layoutAbove(W, H); else layoutBehind(W, H);
+  }
+  /** Everything back where index.html and hud.css put it (before each layout, and when the table closes). */
+  function clearPlaces(keepAbove) {
+    for (const c of LAYOUT_CLASSES) if (!(keepAbove && c === 'above')) hudEl.classList.remove(c);
+    hudEl.style.removeProperty('--colW');
+    const mb = hud.matchBar.style; mb.top = mb.left = mb.right = '';
+    hud.matchBar.classList.remove('line', 'wrap');
+    for (const p of ['left', 'right', 'top', 'bottom', 'maxWidth', 'translate']) { hud.matchMsg.style[p] = ''; hud.hint.style[p] = ''; }
+    hud.matchMsg.classList.remove('long');
+    hud.power.style.left = hud.power.style.top = '';
+    hud.power.classList.remove('bare');
+    hud.power.style.removeProperty('--gaugeH');
+    if (fineNote) for (const p of ['left', 'right', 'top', 'bottom']) fineNote.style[p] = '';
+    for (const p of ['left', 'right', 'top', 'bottom', 'translate']) hud.spinBox.style[p] = '';
+    hud.spinBox.classList.remove('flat');
+    for (const v of ['--spinW', '--spinOX', '--spinOY']) hud.spinBox.style.removeProperty(v);
+    hud.overPanel.style.removeProperty('--overTop');
+    for (const k of Object.keys(places)) places[k] = '';
+  }
+  /** The two clusters of buttons as boxes now. */
+  const clusterBoxes = () => clusters.map(c => boxOf(c.getBoundingClientRect()));
+  /** The lowest edge of the shown buttons. */
+  const buttonsBottom = () => Math.max(0, ...clusterBoxes().filter(b => b.y1 > b.y0).map(b => b.y1));
+  /** The shown name plates as boxes. */
+  const nameBoxes = () => hud.who.filter(w => !w.hidden).map(w => boxOf(w.getBoundingClientRect()));
+  const namesBottom = () => Math.max(0, ...nameBoxes().map(b => b.y1));
+  /**
+   * The buttons a step tighter at a time until the two clusters fit side by side inside the window.
+   * @param {string[]} steps  classes for each step ('edges': at the window's edges; 'compact', 'compact2': fewer words)
+   */
+  function fitButtons(W, steps) {
+    let used = '';
+    for (const s of steps) {
+      hudEl.classList.remove('edges', 'tight', 'compact', 'compact2');
+      for (const c of s.split(' ').filter(Boolean)) hudEl.classList.add(c);
+      used = s;
+      const [L, R] = clusterBoxes();
+      if (L.x0 >= FIT.edge - 0.5 && R.x1 <= W - FIT.edge + 0.5 && L.x1 + 8 <= R.x0) return s || 'either side of the middle';
     }
-    places.names = isMatch ? bar.namesPlace : 'none';
-    if (pk) { placeHint(W, H, pk, placed); placePower(W, H, pk, placed); placeFine(W, H, pk, placed); placeSpin(W, H, pk, placed); }
-    else spinBehind(W, H);
-    if (isMatch) placeMsg(W, H, pk, placed);
+    return used + ' (tight)';
+  }
+  /**
+   * The names in one row in the room x0..x1 (item 61's fit steps, one at a time until it fits; `wrapOk`: a very small
+   * window may then take two rows). `line`: one line each (from above in a wide window).
+   */
+  function layoutNames(W, room, line, wrapOk) {
+    const m = hud.matchBar, s = m.style;
+    m.classList.toggle('many', BAR.length > 2);
+    m.classList.toggle('pair', BAR.length <= 2);
+    m.classList.toggle('line', !!line);
+    m.classList.remove('wrap');
+    s.left = Math.round(room[0]) + 'px'; s.right = Math.round(W - room[1]) + 'px';
+    bar.room = room;
+    let lv = 0;
+    for (;;) {
+      setFitStep(lv);
+      bar.lastFit = barFits(room);
+      if (bar.lastFit || lv >= FIT_STEPS) break;
+      lv++;
+    }
+    if (!bar.lastFit && wrapOk) { m.classList.add('wrap'); bar.lastFit = barFits(room); }
+  }
+  function barFits(room) {
+    const bs = nameBoxes();
+    return !bs.length || (Math.min(...bs.map(b => b.x0)) >= room[0] - 0.5 && Math.max(...bs.map(b => b.x1)) <= room[1] + 0.5);
+  }
+  /** The help line with its longest text (the one while the cue is drawn), measured by fn; then put back. */
+  function measureHint(fn) {
+    const el = hud.hint, html = el.innerHTML;
+    el.innerHTML = '<span class="hl">' + hintHtml(hintLongest()) + '</span>';
+    const r = fn(el);
+    el.innerHTML = html;
+    return r;
+  }
+  /** The longest help line: the one while the cue is drawn (or the one shown now, if that is longer). */
+  const hintLongest = () => (hud.hint.textContent.length > POWER_HINT.length ? hud.hint.textContent : POWER_HINT);
+  /** The cue ball picture grows from the right-hand edge of its ball: the small ball lies inside the big one (item 54). */
+  function setSpinOrigin() {
+    const pad = hud.spinPad, s = hud.spinBox.style;
+    s.setProperty('--spinOX', (pad.offsetLeft + pad.offsetWidth) + 'px');
+    s.setProperty('--spinOY', (pad.offsetTop + pad.offsetWidth / 2) + 'px');
+  }
+  /** The cue ball picture's box, open and small (with the ring round the small ball), if its top left were at L, T. */
+  function spinBoxes(L, T) {
+    const el = hud.spinBox, pad = hud.spinPad, k = spinPic.smallScale, ring = 6 * k;
+    const pw = pad.offsetWidth, ox = L + pad.offsetLeft + pw, oy = T + pad.offsetTop + pw / 2;
+    return { open: { x0: L, y0: T, x1: L + el.offsetWidth, y1: T + el.offsetHeight },
+      small: { x0: ox - pw * k - ring, y0: oy - pw * k / 2 - ring, x1: ox + ring, y1: oy + pw * k / 2 + ring } };
+  }
+  function putSpin(L, T) { const s = hud.spinBox.style; s.left = L + 'px'; s.top = T + 'px'; s.right = 'auto'; s.bottom = 'auto'; s.translate = '0 0'; }
+  /** The small view from above (behind the ball while the balls roll) as a box, or null while it has no size. */
+  function miniBox(H) {
+    const m = view.info().mini;
+    if (!m || !m.rect || !m.rect[2]) return null;
+    return { x0: m.rect[0], y0: H - m.rect[1] - m.rect[3], x1: m.rect[0] + m.rect[2], y1: H - m.rect[1] };
+  }
+  /**
+   * "Fine aim on (F)": the first place on the list that is inside the window, clear of the table (from above) and of
+   * the things listed; else the first.
+   * @param {{name:string, at:(w:number, h:number) => {x:number, y:number}}[]} cands
+   */
+  function placeFine(cands, avoid, table, W, H) {
+    if (!fineNote || fineNote.hidden) { places.fine = 'hidden'; return null; }
+    const s = fineNote.style;
+    s.left = '0px'; s.top = '0px'; s.right = 'auto'; s.bottom = 'auto';
+    const fw = fineNote.offsetWidth, fh = fineNote.offsetHeight;
+    let pick = null;
+    for (const c of cands) {
+      const p = c.at(fw, fh);
+      if (!p) continue;
+      const b = { x0: p.x, y0: p.y, x1: p.x + fw, y1: p.y + fh };
+      if (b.x0 < 0 || b.y0 < 0 || b.x1 > W || b.y1 > H) continue;
+      if (table && overlaps(b, table, FIT.gap - 1)) continue;
+      if (avoid.some(a => overlaps(b, a, THING_GAP))) continue;
+      pick = { c, p }; break;
+    }
+    if (!pick) { const c = cands.find(q => q.at(fw, fh)); pick = c ? { c: { name: c.name + ' (not quite clear)' }, p: c.at(fw, fh) } : null; }
+    if (!pick) { places.fine = 'no place'; return null; }
+    s.left = Math.round(pick.p.x) + 'px'; s.top = Math.round(pick.p.y) + 'px';
+    places.fine = pick.c.name;
+    return { x0: pick.p.x, y0: pick.p.y, x1: pick.p.x + fw, y1: pick.p.y + fh };
+  }
+
+  // ---- behind the ball
+  function layoutBehind(W, H) {
+    bar.mode = 'behind'; bar.table = null;
+    places.buttons = fitButtons(W, ['', 'edges', 'edges tight', 'edges tight compact', 'edges tight compact compact2']);
+    const placed = clusterBoxes().filter(b => b.y1 > b.y0);
+    let y = buttonsBottom(), overTop = y;
+    if (isMatch) {
+      hud.matchBar.style.top = Math.round(y + 7) + 'px';
+      // the names keep clear of the left edge's top, where the power gauge goes (and the same at the right, so the row
+      // stays in the middle)
+      // (when they do not fit that way, they take the whole width and the gauge goes under them)
+      const col = Math.ceil(hud.power.getBoundingClientRect().right + 8);
+      layoutNames(W, [col, W - col], false, false);
+      if (!bar.lastFit) layoutNames(W, [8, W - 8], false, true);
+      places.names = bar.namesPlace = 'in the middle, under the buttons';
+      y = Math.max(y, namesBottom()); overTop = y;
+      placed.push(...nameBoxes());
+      // the message pill under the names (as behind.html)
+      const m = hud.matchMsg;
+      m.style.top = Math.round(y + 11) + 'px';
+      bar.msgPlace = 'under the names';
+      const mh = m.textContent ? m.getBoundingClientRect().height : 0;
+      m.classList.toggle('long', mh > 40);
+      if (mh) { placed.push(boxOf(m.getBoundingClientRect())); overTop = y + 11 + mh; }
+      y += 11 + Math.max(mh, 31);
+    } else places.names = 'none';
+    hud.overPanel.style.setProperty('--overTop', Math.round(overTop + 8) + 'px');
+    places.hint = 'along the bottom';
+    const hintTop = H - 6 - measureHint(el => el.getBoundingClientRect().height);
+    // the power gauge at the left edge. Behind the ball the pockets turn with the aim and reach up to about 31% of the
+    // window's height at its edges (measured, see spinBehind), so the gauge sits in the top part of the left edge, above
+    // BEHIND_POCKET_TOP of the height and under anything above it there; only when that leaves too little room (a very
+    // low window) it goes from 150 px above the middle, as behind.html, between the things above and the help line.
+    const el = hud.power, s = el.style;
+    const ghMax = parseFloat(getComputedStyle(el).getPropertyValue('--gaugeH')) || 200;
+    const extra = el.offsetHeight - ghMax + 6;   // its label, and the crown over its top
+    const gx1 = el.getBoundingClientRect().right;
+    let under = 8;
+    for (const b of placed) if (b.x0 < gx1 + THING_GAP + 4) under = Math.max(under, b.y1 + 6);
+    const z0 = under, z1 = H * BEHIND_POCKET_TOP - PLACE_MARGIN;
+    let gh, top;
+    if (z1 - z0 - extra >= FIT.behindPowerMin) {
+      gh = Math.min(ghMax, Math.floor(z1 - z0 - extra)); top = z0;
+      places.power = 'the top of the left edge, above the pockets';
+    } else {
+      // a very low window: down the left edge under what is above it there, as far as the help line
+      const y1 = hintTop - 10;
+      gh = Math.max(24, Math.min(ghMax, Math.floor(y1 - z0 - extra)));
+      top = Math.max(z0, Math.min(H / 2 - FIT.behindPowerUp, y1 - gh - extra));
+      places.power = 'the left edge (a low window)';
+    }
+    if (gh !== ghMax) s.setProperty('--gaugeH', gh + 'px');
+    s.top = Math.round(top + 6) + 'px';
+    const pw = boxOf(el.getBoundingClientRect());
+    // "Fine aim on (F)": beside the gauge (in the same pocket-free part of the edge), else over or under it; clear of
+    // the small view from above (it shows while the balls roll)
+    const mini = miniBox(H);
+    placeFine([
+      { name: 'beside the power gauge', at: (fw, fh) => ({ x: pw.x1 + 10, y: pw.y0 + Math.min(gh, 60) / 2 - fh / 2 }) },
+      { name: 'over the power gauge', at: (fw, fh) => ({ x: Math.max(FIT.edge, (pw.x0 + pw.x1) / 2 - fw / 2), y: pw.y0 - 6 - 8 - fh }) },
+      { name: 'under the power gauge', at: (fw, fh) => ({ x: Math.max(FIT.edge, (pw.x0 + pw.x1) / 2 - fw / 2), y: pw.y1 + 8 }) },
+    ], placed.concat(mini ? [mini] : []), null, W, H);
+    spinBehind(W, H, placed);
   }
   /**
    * Behind the ball the pockets move with every turn of the aim, and the far ones land near the middle of the screen's
    * height. Measured over 15 places of the cue ball and 12 aims each (1280 x 720 and 800 x 600), no pocket ever reached
    * higher than 31% of the window's height at its right edge. So in a wide window the small cue ball picture is lifted
-   * up the right edge until it ends above BEHIND_POCKET_TOP of the height (but never onto the buttons or the names).
-   * Everything else behind the ball stays as it was.
+   * up the right edge until it ends above BEHIND_POCKET_TOP of the height (but never onto anything above it).
    */
-  function spinBehind(W, H) {
-    if (W < H) return;
-    const el = hud.spinBox, bw = el.offsetWidth, bh = el.offsetHeight, pw = hud.spinPad.offsetWidth, k = spinPic.smallScale;
-    const L = W - 12 - bw, homeT = H / 2 - bh / 2;
-    let T = H * BEHIND_POCKET_TOP - PLACE_MARGIN - 15 - pw / 2 * (1 + k) - 6 * k;
+  function spinBehind(W, H, placed) {
+    setSpinOrigin();
+    places.spin = 'the middle of the right edge, as in behind.html';
+    const el = hud.spinBox, pad = hud.spinPad, k = spinPic.smallScale, ring = 6 * k, pw = pad.offsetWidth;
+    const bw = el.offsetWidth, bh = el.offsetHeight, L = W - 14 - bw, homeT = H / 2 - bh / 2;
+    // a tall window: the bottom right, where it was before item 69 (the pockets cross the middle of the right edge there)
+    if (W < H) { putSpin(L, H - 50 - bh); places.spin = 'the bottom of the right edge (a tall window)'; return; }
+    const ballMid = pad.offsetTop + pw / 2;   // the small ball's middle, from the box's top
+    let T = H * BEHIND_POCKET_TOP - PLACE_MARGIN - ring - pw * k / 2 - ballMid;
     if (T >= homeT) return;
-    // not onto the buttons or the names above it: the small ball itself must stay under them
-    let under = 0;
-    const ballX0 = L + bw - 15 - pw * k - 6 * k;
-    for (const e of rowButtons.concat(hud.who)) {
-      if (e.hidden || (e.closest('[hidden]'))) continue;
-      const r = e.getBoundingClientRect();
-      if (r.right > ballX0 - THING_GAP && r.left < W) under = Math.max(under, r.bottom + THING_GAP);
-    }
-    const ballTopOff = 15 + pw / 2 * (1 - k) - 6 * k;
-    T = Math.max(T, under - ballTopOff);
+    const ballX0 = L + pad.offsetLeft + pw - pw * k - ring;
+    let under = 6;
+    for (const b of placed) if (b.x1 > ballX0 - THING_GAP) under = Math.max(under, b.y1 + THING_GAP);
+    T = Math.max(T, under + ring + pw * k / 2 - ballMid, 6);
     if (T >= homeT) return;
-    const s = el.style;
-    s.left = L + 'px'; s.right = 'auto'; s.top = T + 'px'; s.bottom = 'auto'; s.translate = '0 0';
+    putSpin(L, T);
     places.spin = 'behind the ball: higher on the right edge';
   }
-  /** The names: from above split round the top side pocket (item 61), or kept between or outside the top corner pockets. */
-  function layoutNames(W, H, pk) {
-    // the gap: the side pocket at the top of the screen (in a wide window the table lies on its side; in a tall one an
-    // end rail is at the top, with no pocket in the middle, and the row stays whole between the corner pockets)
-    const gp = pk ? pk.pockets.find(p => p.kind === 'side' && (p.y0 + p.y1) / 2 < H / 2 && Math.abs((p.x0 + p.x1) / 2 - W / 2) < W / 4) : null;
-    const setSplit = gap => {
-      bar.split = !!gap; bar.gap = gap;
-      hud.matchBar.classList.toggle('split', bar.split);
-      if (gap) { hud.matchBar.style.setProperty('--gapL', gap[0] + 'px'); hud.matchBar.style.setProperty('--gapR', gap[1] + 'px'); }
-    };
-    bar.outer = false;
-    setSplit(gp ? [gp.x0 - BAR_MARGIN, gp.x1 + BAR_MARGIN] : null);
-    // with 2 players each name has two lines; from above, where the table fills the window's height (the 12-foot table
-    // at 1280 x 720, or any table in a smaller wide window), those would reach the felt: then one line each, as with 3 or 4
-    hud.matchBar.classList.toggle('many', BAR.length > 2);
-    setFitStep(0);
-    if (pk && BAR.length <= 2) {
-      const L = barHalves[0].getBoundingClientRect(), R = barHalves[1].getBoundingClientRect();
-      const hit = [L, R].some(r => pk.pockets.some(p => overlaps(boxOf(r), p, BAR_MARGIN)));
-      if (Math.max(L.bottom, R.bottom) > pk.felt.y0 + 0.5 || hit) hud.matchBar.classList.add('many');
-    }
-    // the smallest fit step at which the row fits (the 2 player bar has no steps)
-    // (item 67: a 2 player bar in one line each, from above, also has the steps)
-    const fit = () => {
-      let lv = 0;
-      for (;;) {
-        setFitStep(lv);
-        bar.lastFit = barFits(W, pk);
-        if (bar.lastFit || !hud.matchBar.classList.contains('many') || lv >= FIT_STEPS) break;
-        lv++;
-      }
-    };
-    fit();
-    bar.namesPlace = pk ? (gp ? 'split round the top side pocket' : 'between the top corner pockets') : 'in the middle';
-    // item 67, a tall window (an end rail at the top): when the row does not fit between the two top corner pockets,
-    // the halves go outside them; when it does not fit there either, the whole row goes just under those pockets, over
-    // the end of the felt (it touches the felt, never a pocket)
-    if (pk && !gp && !bar.lastFit) {
-      const y0 = barHalves[0].getBoundingClientRect().top, y1 = barHalves[0].getBoundingClientRect().bottom;
-      const cs = pk.pockets.filter(p => p.kind === 'corner' && p.y0 < y1 && p.y1 > y0);
-      const l = cs.filter(p => (p.x0 + p.x1) / 2 < W / 2), r = cs.filter(p => (p.x0 + p.x1) / 2 >= W / 2);
-      if (l.length && r.length) {
-        bar.outer = true;
-        setSplit([Math.min(...l.map(p => p.x0)) - BAR_MARGIN, Math.max(...r.map(p => p.x1)) + BAR_MARGIN]);
-        fit();
-        bar.namesPlace = 'outside the top corner pockets';
-        if (!bar.lastFit) {
-          bar.outer = false;
-          setSplit(null);
-          hud.matchBar.style.top = Math.ceil(Math.max(...cs.map(p => p.y1)) + BAR_MARGIN) + 'px';
-          fit();
-          bar.namesPlace = 'under the top corner pockets';
-        }
-      }
-    }
-  }
-  /** The area two boxes share. */
-  const shared = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
 
-  // ---- item 67: the places of the other things from above
-  const doc = hud.matchBar.ownerDocument;
-  const hudRow = /** @type {HTMLElement} */ (doc.querySelector('.hudrow'));
-  const rowButtons = /** @type {HTMLElement[]} */ ([...hudRow.querySelectorAll('button')]);
-  const fineNote = doc.getElementById('fineNote');
-  /** Pixels kept clear round a pocket, and between two things. */
-  const PLACE_MARGIN = 4, THING_GAP = 4;
-  /** The shortest the power bar may get (its dark slot, without the brass frame), in pixels. */
-  const POWER_MIN = 120;
-  /** The smallest the cue ball picture may get (its width while open, without the frame), in pixels. */
-  const SPIN_MIN = 84;
-  /** Behind the ball: the highest a pocket reaches at the window's right edge, as a share of its height (measured 0.31). */
-  const BEHIND_POCKET_TOP = 0.28;
-  let barContent = '';
-  let hudView = null;
-  /** Where each thing went (for the checks): the name of the place it took. */
-  const places = { buttons: '', names: '', hint: '', power: '', fine: '', spin: '' };
-  const hitsPocket = (b, pk) => pk.pockets.some(p => overlaps(b, p, PLACE_MARGIN));
-  const hitsPlaced = (b, placed) => placed.some(q => overlaps(b, q.box, THING_GAP));
-  const inWindow = (b, W, H) => b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= W + 0.5 && b.y1 <= H + 0.5;
-  /** The text lines of an element as boxes. */
-  const textLines = el => { const r = doc.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter(q => q.width > 0.5).map(boxOf); };
-  /** Everything back where index.html puts it (behind the ball, and before each layout from above). */
-  function clearPlaces() {
-    hudRow.classList.remove('placed', 'tight', 'small');
-    for (const b of rowButtons) { b.style.left = ''; b.style.top = ''; }
-    for (const p of ['left', 'width', 'right', 'bottom', 'fontSize']) hud.hint.style[p] = '';
-    for (const p of ['left', 'top', 'bottom', 'width', 'transform']) hud.power.style[p] = '';
-    if (fineNote) for (const p of ['left', 'right', 'top', 'bottom', 'width']) fineNote.style[p] = '';
-    for (const p of ['left', 'right', 'top', 'bottom', 'translate']) hud.spinBox.style[p] = '';
-    hud.spinBox.style.removeProperty('--spinW');
-    hud.matchBar.style.top = '';
-    for (const k of Object.keys(places)) places[k] = 'as in index.html';
+  // ---- from above
+  function layoutAbove(W, H) {
+    hudEl.classList.add('above');
+    const a = tryAbove('cols', W, H), b = tryAbove('bands', W, H);
+    const best = a.ok && (!b.ok || a.size > b.size + 0.5) ? tryAbove('cols', W, H) : b;
+    finishAbove(best, W, H);
   }
   /**
-   * The clear stretches of a band across the screen (y0 to y1): the pieces between the pockets (and the given boxes)
-   * that reach into it, each with PLACE_MARGIN kept, inside 8 px of the window's edges.
-   * @returns {number[][]} [x0, x1] pairs, left to right
+   * One layout from above, measured: its bands and columns give the room for the table, the view fits the table into
+   * it, and the table's box on the screen comes back with the layout. ok: everything has its place.
+   * @param {'cols'|'bands'} mode
    */
-  function stretches(W, y0, y1, pk, boxes) {
-    const stops = pk.pockets.concat(boxes || []).filter(p => p.y0 < y1 + PLACE_MARGIN && p.y1 > y0 - PLACE_MARGIN).sort((a, b) => a.x0 - b.x0);
-    const out = [];
-    let x = 8;
-    for (const p of stops) {
-      if (p.x0 - PLACE_MARGIN > x) out.push([x, p.x0 - PLACE_MARGIN]);
-      x = Math.max(x, p.x1 + PLACE_MARGIN);
-    }
-    if (W - 8 > x) out.push([x, W - 8]);
-    return out;
-  }
-  /**
-   * The row of buttons from above. Each button keeps the row's order and height; where the next button would reach a
-   * pocket (a top corner pocket or the top side pocket) it starts again just past it, so the row has a gap there.
-   * Fallback order: 1 the buttons at their size; 2 tighter (less padding and spacing); 3 smaller text (11 px); 4 what
-   * is left over goes on a second row the same way, over the top rail (the names then sit under it).
-   */
-  function placeButtons(W, H, pk, placed) {
-    const vis = rowButtons.filter(b => !b.hidden);
-    if (!vis.length) return;
-    let pos = null;
-    for (let step = 0; step <= 3 && !pos; step++) {
-      hudRow.classList.toggle('tight', step >= 1); hudRow.classList.toggle('small', step >= 2);
-      const row = hudRow.getBoundingClientRect(), first = vis[0].getBoundingClientRect();
-      const gap = parseFloat(getComputedStyle(hudRow).columnGap) || 8, h = first.height;
-      const ws = vis.map(b => b.getBoundingClientRect().width);
-      /** The row laid from the left at this height; null if it does not fit. pushed: how far pockets pushed it along. */
-      const flow = top0 => {
-        const list = [];
-        let x = row.left, y = top0, pushed = 0;
-        for (let i = 0; i < vis.length; i++) {
-          let ok = false;
-          for (let guard = 0; guard < 12; guard++) {
-            const b = { x0: x, y0: y, x1: x + ws[i], y1: y + h };
-            const p = pk.pockets.find(q => overlaps(b, q, PLACE_MARGIN));
-            if (p) { pushed += p.x1 + PLACE_MARGIN - x; x = p.x1 + PLACE_MARGIN; continue; }
-            if (b.x1 > W - 10 + 0.5) {
-              if (step < 3 || y > top0) break;
-              x = row.left; y += h + 6; continue;   // step 4: a second row
-            }
-            ok = true; break;
-          }
-          if (!ok) return null;
-          list.push({ x, y, w: ws[i] }); x += ws[i] + gap;
-        }
-        return { list, pushed };
-      };
-      // at its height (10 px from the top), or a little higher (4 px) when that keeps more of the row in its place:
-      // a top corner pocket can reach just into the row's height
-      const a = flow(first.top), b = flow(Math.min(first.top, 4));
-      const got = a && b ? (b.pushed < a.pushed - 0.5 ? b : a) : a || b;
-      if (got) {
-        const list = got.list;
-        pos = list;
-        places.buttons = ['at their size', 'tighter', 'smaller text', 'two rows'][step] + (list[0].y < first.top - 0.5 ? ', higher' : '') +
-          (list.some((q, i) => i && Math.abs(q.x - list[i - 1].x - list[i - 1].w - gap) > 0.5 && q.y === list[i - 1].y) ? ', with gaps at pockets' : '');
+  function tryAbove(mode, W, H) {
+    clearPlaces(true);
+    hudEl.classList.add(mode);
+    const g = FIT.gap, e = FIT.edge;
+    const t = { mode, ok: true, room: null, rect: null, size: 0, colBottom: [0, 0], spin: null, top: 0 };
+    let side, top;
+    if (mode === 'cols') {
+      // the columns as wide as their widest button, both the same
+      const cw = Math.ceil(Math.max(...clusters.map(c => c.getBoundingClientRect().width)));
+      hudEl.style.setProperty('--colW', cw + 'px');
+      if (cw > FIT.colMax) t.ok = false;
+      side = e + cw + g;
+      t.colBottom = clusterBoxes().map(b => b.y1);
+      places.buttons = 'two columns beside the table';
+      if (isMatch) {
+        hud.matchBar.style.top = '4px';
+        layoutNames(W, [side, W - side], true, false);
+        if (!bar.lastFit) t.ok = false;
+        top = namesBottom() + g;
+        places.names = bar.namesPlace = 'one line each, in the band above the table';
+      } else top = g;
+    } else {
+      places.buttons = 'along the top edge: ' + fitButtons(W, ['', 'tight', 'tight compact', 'tight compact compact2']);
+      const bb = buttonsBottom();
+      side = FIT.gutter;
+      t.spin = spinFlat(W, bb);
+      let y = bb;
+      if (isMatch) {
+        hud.matchBar.style.top = Math.round(bb + FIT.bandGap) + 'px';
+        // clear of the small cue ball at the right, the row still in the middle
+        const off = Math.max(8, W - t.spin.small.x0 + THING_GAP + 2);
+        layoutNames(W, [off, W - off], false, true);
+        y = Math.max(y, namesBottom());
+        places.names = bar.namesPlace = 'under the buttons, in the band above the table';
       }
+      top = Math.max(y, t.spin.open.y1, t.spin.small.y1) + g;
     }
-    if (!pos) return;
-    hudRow.classList.add('placed');
-    const row = hudRow.getBoundingClientRect();
-    vis.forEach((b, i) => { b.style.left = (pos[i].x - row.left) + 'px'; b.style.top = (pos[i].y - row.top) + 'px'; });
-    let low = 0;
-    for (const q of pos) { placed.push({ name: 'button', box: { x0: q.x, y0: q.y, x1: q.x + q.w, y1: q.y + vis[0].getBoundingClientRect().height } }); low = Math.max(low, q.y + vis[0].getBoundingClientRect().height); }
-    // a second row of buttons: the names go under it
-    if (low > 40) hud.matchBar.style.top = Math.ceil(low + 8) + 'px';
-  }
-  /**
-   * Picks the first place that is clear (no pocket, no thing placed before, inside the window). If none is: the one
-   * covering the least felt and other things that is still clear of every pocket; if every place touches a pocket, the
-   * last one. Each place is tried by applying it and measuring what is drawn.
-   * @param {{name:string, apply:() => void}[]} list
-   * @param {() => Object[]} measure  the boxes drawn now
-   * @returns {{name:string, boxes:Object[]}}
-   */
-  function pickPlace(list, measure, pk, placed, W, H) {
-    let best = null, bestCover = Infinity;
-    for (const c of list) {
-      c.apply();
-      const bs = measure();
-      if (!bs.length) continue;
-      const pocket = bs.some(b => hitsPocket(b, pk)), out = bs.some(b => !inWindow(b, W, H));
-      if (pocket || out) continue;
-      if (!bs.some(b => hitsPlaced(b, placed))) return { name: c.name, boxes: bs };
-      let cover = 0;
-      for (const b of bs) { cover += shared(b, pk.felt); for (const q of placed) cover += 4 * shared(b, q.box); }
-      if (cover < bestCover) { best = c; bestCover = cover; }
+    t.top = top;
+    const bottom = bottomBand(mode, W) + g;
+    t.room = { left: side, top, right: side, bottom };
+    view.setAboveRoom(t.room);
+    t.rect = tableRect();
+    t.size = t.rect.x1 - t.rect.x0;
+    if (mode === 'cols') {
+      // each column must hold the power gauge (left) and the cue ball picture (right) under its buttons
+      const bandTop = H - bottom + g;
+      if (bandTop - t.colBottom[0] - 14 < FIT.powerMin + 70) t.ok = false;
+      if (bandTop - t.colBottom[1] - 8 < FIT.spinMin + 110) t.ok = false;
     }
-    const pick = best || list[list.length - 1];
-    pick.apply();
-    return { name: pick.name + (best ? ' (not quite clear)' : ' (no clear place)'), boxes: measure() };
+    if (t.size < 40) t.ok = false;
+    return t;
+  }
+  /** The table's box on the screen from above: the wood's outer edge with the pocket castings. */
+  function tableRect() {
+    const a = view.pocketsFromAbove(), r = { ...a.outer };
+    for (const p of a.pockets) { r.x0 = Math.min(r.x0, p.x0); r.y0 = Math.min(r.y0, p.y0); r.x1 = Math.max(r.x1, p.x1); r.y1 = Math.max(r.y1, p.y1); }
+    return r;
   }
   /**
-   * The help text from above, measured with its longest line (the line shown while the cue is drawn), so it does not
-   * move while playing. Fallback order: 1 where it is (across the bottom); 2 lower, at the window's bottom edge, under
-   * the pockets; 3 the same in smaller text, 13, 12 and then 11 px; 4 in the widest clear stretch at the bottom between
-   * the pockets, wrapped onto more lines (text 13 to 11 px); 5 the place covering least felt.
+   * The band under the table: the message line and the help line side by side (in practice the help line alone, in the
+   * middle), each as tall as it gets: the help with its longest text, the message with at least FIT.msgLines lines kept
+   * free, so the table does not move as the lines change. Returns its height.
    */
-  function placeHint(W, H, pk, placed) {
-    const el = hud.hint, was = el.textContent, s = el.style;
-    el.textContent = hintLongest();
-    const list = [];
-    const at = (name, bottom, fs, left, width) => list.push({ name, apply: () => {
-      s.bottom = bottom + 'px'; s.fontSize = fs ? fs + 'px' : '';
-      s.left = left === undefined ? '' : left + 'px'; s.width = width === undefined ? '' : width + 'px'; s.right = left === undefined ? '' : 'auto';
-    } });
-    at('across the bottom', 12, 0);
-    at('lower, under the pockets', 3, 0);
-    for (const fs of [13, 12, 11]) at('lower, ' + fs + ' px', 3, fs);
-    const band = stretches(W, pk.felt.y1, H, pk, []).sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]));
-    for (const fs of [13, 12, 11]) for (const sp of band.slice(0, 2)) at('between the bottom pockets, ' + fs + ' px', 3, fs, sp[0], sp[1] - sp[0]);
-    const got = pickPlace(list, () => textLines(el), pk, placed, W, H);
-    places.hint = got.name;
-    for (const b of got.boxes) placed.push({ name: 'hint', box: b });
-    el.textContent = was;
+  function bottomBand(mode, W) {
+    const e = FIT.edge, m = hud.matchMsg.style, h = hud.hint.style;
+    if (isMatch) {
+      // the message takes msgShare of the width (from the left edge, or up to the middle), the help line the rest
+      const split = Math.round(mode === 'cols' ? W / 2 : e + (W - 2 * e) * (FIT.msgShare || 0.42));
+      if (mode === 'cols') { m.left = 'auto'; m.right = (W - split + 4) + 'px'; m.maxWidth = (split - 4 - e) + 'px'; }
+      else { m.left = e + 'px'; m.right = 'auto'; m.maxWidth = (split - 4 - e) + 'px'; }
+      h.left = (split + 4) + 'px'; h.right = 'auto'; h.maxWidth = (W - e - split - 4) + 'px';
+      if (mode !== 'cols') { h.left = 'auto'; h.right = e + 'px'; }
+    } else { h.left = '50%'; h.right = 'auto'; h.translate = '-50% 0'; h.maxWidth = (W - 2 * e) + 'px'; }
+    const hintH = measureHint(el => el.getBoundingClientRect().height);
+    let msgH = 0;
+    if (isMatch) {
+      const cs = getComputedStyle(hud.matchMsg);
+      msgH = FIT.msgLines * (parseFloat(cs.lineHeight) || 16) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      if (hud.matchMsg.textContent) msgH = Math.max(msgH, hud.matchMsg.getBoundingClientRect().height);
+    }
+    return 4 + Math.ceil(Math.max(hintH, msgH));
   }
-  /** The longest help line: the one while the cue is drawn (or the one shown now, if that is longer). */
-  const hintLongest = () => (hud.hint.textContent.length > POWER_HINT.length ? hud.hint.textContent : POWER_HINT);
   /**
-   * The power bar from above. Fallback order: 1 where it is (in the middle at the bottom); 2 in the middle just above
-   * the help text; 3 on the bottom rail, in a stretch between two of its pockets (in a wide window: right of the
-   * bottom side pocket first, then left of it; in a tall window between the bottom corner pockets), centred on the
-   * rail and as long as that stretch allows, down to POWER_MIN; 4 beside the table at the rail's height, in the dark;
-   * 5 just above the rail, on the edge of the felt; never on a pocket.
+   * The flat cue ball card (the narrow layout from above): at the top right, its small ball just under the buttons; it
+   * opens over that band, never over the table (the band is made as tall as the open card).
    */
-  function placePower(W, H, pk, placed) {
+  function spinFlat(W, bb) {
+    const el = hud.spinBox, pad = hud.spinPad, k = spinPic.smallScale, ring = 6 * k;
+    el.classList.add('flat');
+    el.style.setProperty('--spinW', FIT.flatBall + 'px');
+    setSpinOrigin();
+    const pw = pad.offsetWidth, L = W - FIT.edge - el.offsetWidth;
+    const T = Math.max(FIT.edge, bb + THING_GAP + ring + pw * k / 2 - (pad.offsetTop + pw / 2));
+    putSpin(L, T);
+    places.spin = 'a flat card at the top right (it opens over the band above the table)';
+    return spinBoxes(L, T);
+  }
+  /** The layout from above, chosen: the lines under the table, the power gauge, the fine aim line, the cue ball picture. */
+  function finishAbove(t, W, H) {
+    const r = t.rect, e = FIT.edge, g = FIT.gap;
+    bar.mode = t.mode; bar.table = r;
+    const bandTop = H - t.room.bottom + g;   // where the band under the table starts
+    if (isMatch) {
+      bar.msgPlace = t.mode === 'cols' ? 'under the table, left of the middle' : 'under the table, on the left';
+      hud.matchMsg.classList.toggle('long', !!hud.matchMsg.textContent && hud.matchMsg.getBoundingClientRect().height > 40);
+      places.hint = t.mode === 'cols' ? 'under the table, right of the middle' : 'under the table, on the right';
+    } else places.hint = 'under the table, in the middle';
+    hud.overPanel.style.setProperty('--overTop', Math.round(t.top) + 'px');
+    const placed = clusterBoxes().filter(b => b.y1 > b.y0).concat(isMatch ? nameBoxes() : []);
+    // the power gauge in the dark left of the table, as tall as there is room for (powerMax at most)
     const el = hud.power, s = el.style;
-    const home = boxOf(el.getBoundingClientRect()), frameW = 6, homeLen = home.x1 - home.x0 - frameW, bh = home.y1 - home.y0;
-    const hintTop = Math.min(H, ...placed.filter(q => q.name === 'hint').map(q => q.box.y0));
-    const list = [{ name: 'in the middle at the bottom', apply: () => { s.left = s.top = s.bottom = s.width = s.transform = ''; } }];
-    const put = (name, x, y, len) => list.push({ name, apply: () => { s.left = x + 'px'; s.top = y + 'px'; s.bottom = 'auto'; s.width = len + 'px'; s.transform = 'none'; } });
-    put('in the middle above the help text', W / 2 - (homeLen + frameW) / 2, hintTop - THING_GAP - 2 - bh, homeLen);
-    const F = pk.felt, O = pk.outer;
-    const mid = sp => (sp[0] + sp[1]) / 2;
-    /** The clear stretches at the bar's height when its top is at y: round the middle first (a tall window), then right of the middle, then left. */
-    // (only along the table itself: a bar out in the dark beside the table would not sit on its rail)
-    const spans = y => stretches(W, y, y + bh, pk, placed.map(q => q.box)).map(sp => [Math.max(sp[0], O.x0), Math.min(sp[1], O.x1)])
-      .filter(sp => sp[1] - sp[0] - frameW >= POWER_MIN).sort((a, b) => {
-      const ca = a[0] <= W / 2 && a[1] >= W / 2, cb = b[0] <= W / 2 && b[1] >= W / 2;
-      if (ca !== cb) return ca ? -1 : 1;
-      const ra = mid(a) > W / 2, rb = mid(b) > W / 2;
-      if (ra !== rb) return ra ? -1 : 1;
-      return Math.abs(mid(a) - W / 2) - Math.abs(mid(b) - W / 2);
-    });
-    const railY = (F.y1 + O.y1) / 2 - bh / 2, feltY = F.y1 - THING_GAP - bh;
-    for (const sp of spans(railY)) {
-      const len = Math.min(homeLen, sp[1] - sp[0] - frameW - 2);   // a pixel spare each end (layout rounding)
-      put('on the bottom rail' + (sp[0] > W / 2 ? ', right of the middle' : sp[1] < W / 2 ? ', left of the middle' : ''), mid(sp) - (len + frameW) / 2, railY, len);
+    s.setProperty('--gaugeH', FIT.powerMax + 'px');
+    let extra = el.offsetHeight - FIT.powerMax + 6;   // its upright label, and the crown over its top
+    const fine = fineNote && !fineNote.hidden ? fineNote.offsetHeight + 8 : 0;
+    const y0 = t.mode === 'cols' ? t.colBottom[0] + 14 : r.y0 + 6, y1 = t.mode === 'cols' ? bandTop - 4 - fine : r.y1 - 2;
+    // a very small window: no room for the word under the gauge
+    if (y1 - y0 - extra < 40) { el.classList.add('bare'); extra = el.offsetHeight - FIT.powerMax + 6; }
+    const gh = Math.max(24, Math.min(FIT.powerMax, Math.floor(y1 - y0 - extra)));
+    s.setProperty('--gaugeH', gh + 'px');
+    const total = gh + extra, mid = (r.y0 + r.y1) / 2;
+    const top = Math.max(y0, Math.min(mid - total / 2, y1 - total));
+    const pwW = el.offsetWidth;
+    s.left = Math.round(Math.max(3, r.x0 / 2 - pwW / 2)) + 'px';
+    s.top = Math.round(top + 6) + 'px';
+    places.power = t.mode === 'cols' ? 'left of the table, under the buttons' : 'in the gutter left of the table';
+    const pw = boxOf(el.getBoundingClientRect());
+    placed.push(pw);
+    // "Fine aim on (F)"
+    const cl = clusterBoxes();
+    const fineBox = placeFine(t.mode === 'cols' ? [
+      { name: 'under the power gauge', at: (fw, fh) => ({ x: Math.max(e, Math.min(r.x0 - g - fw, (pw.x0 + pw.x1) / 2 - fw / 2)), y: pw.y1 + 8 }) },
+      { name: 'over the power gauge', at: (fw, fh) => ({ x: Math.max(e, Math.min(r.x0 - g - fw, (pw.x0 + pw.x1) / 2 - fw / 2)), y: pw.y0 - 6 - 8 - fh }) },
+    ] : [
+      { name: 'between the buttons', at: (fw, fh) => ({ x: (cl[0].x1 + cl[1].x0) / 2 - fw / 2, y: (cl[0].y0 + cl[0].y1) / 2 - fh / 2 }) },
+      { name: 'under the buttons, left', at: (fw, fh) => ({ x: e, y: Math.max(cl[0].y1, cl[1].y1) + FIT.bandGap }) },
+      { name: 'under the buttons, right', at: (fw, fh) => ({ x: (t.spin ? t.spin.small.x0 : W - e) - THING_GAP - 2 - fw, y: Math.max(cl[0].y1, cl[1].y1) + FIT.bandGap }) },
+    ], placed, r, W, H);
+    if (fineBox) placed.push(fineBox);
+    // the cue ball picture
+    if (t.mode === 'cols') {
+      // right of the table, under the buttons: the open card as wide as the dark there allows (a smaller ball if need be)
+      const sideR = W - r.x1, room = sideR - g - e, sp = hud.spinBox;
+      const y0s = t.colBottom[1] + 8, y1s = bandTop - 4;
+      let ball = Math.max(32, Math.min(FIT.spinMax, Math.floor(room - 30)));   // the card is the ball and 30 px (hud.css)
+      sp.style.setProperty('--spinW', ball + 'px');
+      while (ball > 32 && sp.offsetHeight > y1s - y0s) { ball -= 4; sp.style.setProperty('--spinW', ball + 'px'); }
+      setSpinOrigin();
+      const bw = sp.offsetWidth, bh = sp.offsetHeight;
+      const L = r.x1 + g + Math.max(0, (room - bw) / 2);
+      const T = Math.max(y0s, Math.min(mid - bh / 2, y1s - bh));
+      putSpin(Math.round(L), Math.round(T));
+      places.spin = 'right of the table, under the buttons' + (ball < FIT.spinMax ? ', smaller (' + ball + ' px ball)' : '');
     }
-    // then beside the table at the rail's height, out in the dark (clear of everything); last, the edge of the felt
-    for (const sp of stretches(W, railY, railY + bh, pk, placed.map(q => q.box)).filter(q => (q[1] <= O.x0 || q[0] >= O.x1) && q[1] - q[0] - frameW >= POWER_MIN)) {
-      const len = Math.min(homeLen, sp[1] - sp[0] - frameW - 2);   // a pixel spare each end (layout rounding)
-      put('beside the table', mid(sp) - (len + frameW) / 2, railY, len);
-    }
-    for (const sp of spans(feltY)) {
-      const len = Math.min(homeLen, sp[1] - sp[0] - frameW - 2);   // a pixel spare each end (layout rounding)
-      put('on the edge of the felt', mid(sp) - (len + frameW) / 2, feltY, len);
-    }
-    const got = pickPlace(list, () => [boxOf(el.getBoundingClientRect())], pk, placed, W, H);
-    places.power = got.name;
-    placed.push({ name: 'power', box: got.boxes[0] });
-  }
-  /**
-   * "Fine aim on (F)" goes with the power bar. Fallback order: 1 just above it (as in index.html); 2 just right of it;
-   * 3 just left of it; 4 just under it; if none is clear, the one covering the least felt and other things.
-   */
-  function placeFine(W, H, pk, placed) {
-    if (!fineNote || fineNote.hidden) { places.fine = 'hidden'; return; }
-    const s = fineNote.style, pw = placed.find(q => q.name === 'power').box;
-    s.left = '0px'; s.right = 'auto'; s.width = 'max-content'; s.top = '0px'; s.bottom = 'auto';
-    const t = fineNote.getBoundingClientRect(), tw = t.width, th = t.height;
-    const put = (name, x, y) => ({ name, apply: () => { s.left = x + 'px'; s.top = y + 'px'; } });
-    const cy = (pw.y0 + pw.y1) / 2 - th / 2;
-    const got = pickPlace([
-      put('above the power bar', (pw.x0 + pw.x1) / 2 - tw / 2, pw.y0 - 6 - th),
-      put('right of the power bar', pw.x1 + 10, cy),
-      put('left of the power bar', pw.x0 - 10 - tw, cy),
-      put('under the power bar', (pw.x0 + pw.x1) / 2 - tw / 2, pw.y1 + 4),
-    ], () => textLines(fineNote), pk, placed, W, H);
-    places.fine = got.name;
-    for (const b of got.boxes) placed.push({ name: 'fine', box: b });
-  }
-  /**
-   * The cue ball picture from above: both its small state and its open one must clear every pocket. Fallback order:
-   * 1 where index.html puts it (a wide window: the middle of the right edge; a tall one: the bottom right); 2 on the
-   * right edge, in the clear stretches between the pockets there (middle, top or bottom of each); 3 the same on the
-   * left edge; 4 all of that again with the picture smaller (SPIN_MIN wide); open it may lie over other things only
-   * when nothing else is left, never over a pocket.
-   */
-  function placeSpin(W, H, pk, placed) {
-    const el = hud.spinBox, s = el.style, pad = hud.spinPad;
-    const small = spinPic.smallScale;
-    const tryAll = (allowOver) => {
-      const bw = el.offsetWidth, bh = el.offsetHeight, pw = pad.offsetWidth;
-      const boxesAt = (L, T) => {
-        const ox = L + bw - 15, oy = T + 15 + pw / 2, k = small, o = 6 * k;
-        const x0 = ox + (L + 15 - ox) * k, y0 = oy + (T + 15 - oy) * k;
-        return { open: { x0: L, y0: T, x1: L + bw, y1: T + bh }, small: { x0: x0 - o, y0: y0 - o, x1: x0 + pw * k + o, y1: y0 + pw * k + o } };
-      };
-      const cands = [];
-      const wide = W >= H;
-      cands.push({ name: 'as in index.html', L: W - 12 - bw, T: wide ? H / 2 - bh / 2 : H - 50 - bh });
-      for (const [side, L] of [['right', W - 12 - bw], ['left', 12]]) {
-        // the clear stretches down that edge: the pockets reaching into the picture's width
-        const stops = pk.pockets.concat(placed.map(q => q.box)).filter(p => p.x0 < L + bw + PLACE_MARGIN && p.x1 > L - PLACE_MARGIN).sort((a, b) => a.y0 - b.y0);
-        let y = 8;
-        const spans = [];
-        for (const p of stops) { if (p.y0 - PLACE_MARGIN > y) spans.push([y, p.y0 - PLACE_MARGIN]); y = Math.max(y, p.y1 + PLACE_MARGIN); }
-        if (H - 8 > y) spans.push([y, H - 8]);
-        for (const sp of spans.filter(q => q[1] - q[0] >= bh).sort((a, b) => Math.abs((a[0] + a[1]) / 2 - H / 2) - Math.abs((b[0] + b[1]) / 2 - H / 2))) {
-          cands.push({ name: 'on the ' + side + ' edge', L, T: (sp[0] + sp[1]) / 2 - bh / 2 });
-          cands.push({ name: 'on the ' + side + ' edge', L, T: sp[0] });
-          cands.push({ name: 'on the ' + side + ' edge', L, T: sp[1] - bh });
-        }
-      }
-      for (const c of cands) {
-        const b = boxesAt(c.L, c.T);
-        if (hitsPocket(b.open, pk) || hitsPocket(b.small, pk) || !inWindow(b.open, W, H)) continue;
-        if (hitsPlaced(b.small, placed) || (!allowOver && hitsPlaced(b.open, placed))) continue;
-        return { c, b };
-      }
-      return null;
-    };
-    let got = tryAll(false), smaller = false;
-    if (!got) { s.setProperty('--spinW', SPIN_MIN + 'px'); smaller = true; got = tryAll(false) || tryAll(true); }
-    if (!got) { s.removeProperty('--spinW'); smaller = false; got = tryAll(true); }
-    if (!got) { places.spin = 'no clear place'; return; }
-    s.left = got.c.L + 'px'; s.right = 'auto'; s.top = got.c.T + 'px'; s.bottom = 'auto'; s.translate = '0 0';
-    places.spin = got.c.name + (smaller ? ', smaller' : '');
-    placed.push({ name: 'spin', box: got.b.small }, { name: 'spin open', box: got.b.open });
-  }
-  /**
-   * The message line. Behind the ball: under the names, as before. From above it moves low, and never onto a pocket
-   * or another thing. Tried in turn, the first clear one wins: 1 across the bottom just above the help text (whose place
-   * is kept for its longest line, so the line does not jump while the cue is drawn); 2 across the bottom just above
-   * the power bar; 3 on the bottom rail, in the widest stretch between its pockets and the things on it. If none is
-   * quite clear: the one covering least of the felt and the other things, never a pocket. A line that would wrap gets
-   * the smaller size (13 px).
-   */
-  function placeMsg(W, H, pk, placed) {
-    const m = hud.matchMsg, s = m.style;
-    m.classList.toggle('low', !!pk);
-    m.classList.remove('small');
-    s.left = s.right = s.bottom = s.width = '';
-    bar.msgRoom = null;
-    if (!pk) { bar.msgPlace = 'under the names'; return; }
-    const lines = () => textLines(m);
-    const power = placed.find(q => q.name === 'power').box;
-    const O = pk.outer, F = pk.felt;
-    const hintTop = Math.min(H, ...placed.filter(q => q.name === 'hint').map(q => q.box.y0));
-    // the bottom rail's widest clear stretch (the left one when two are as wide)
-    const railSpan = () => {
-      let span = [8, 8];
-      for (const sp of stretches(W, F.y1, O.y1, pk, placed.map(q => q.box))) if (sp[1] - sp[0] > span[1] - span[0] + 1) span = sp;
-      return span;
-    };
-    const rail = (name, span) => ({ name, span, left: span[0] + 'px', width: Math.max(0, span[1] - span[0]) + 'px', right: 'auto', bottom: H - O.y1 + 3 });
-    const list = [
-      { name: 'bottom', left: '', width: '', right: '', bottom: H - hintTop + 2 },
-      { name: 'above the power gauge', left: '', width: '', right: '', bottom: H - power.y0 + 2 },
-      rail('rail', railSpan()),
-    ];
-    const got = pickPlace(list.map(c => ({ name: c.name, c, apply: () => {
-      m.classList.remove('small');
-      s.left = c.left; s.width = c.width; s.right = c.right; s.bottom = c.bottom + 'px';
-      if (lines().length > 1) m.classList.add('small');
-    } })), lines, pk, placed, W, H);
-    const c = list.find(q => got.name.startsWith(q.name));
-    bar.msgPlace = got.name; bar.msgRoom = (c && c.span) || null;
   }
   /** The bottom line for the player who waits. */
   function watchHint() {
@@ -1208,14 +1281,14 @@ export function startPractice(o) {
     hud.aimHelpBtn.hidden = false; hud.viewBtn.hidden = false; hud.overWait.hidden = true; hud.rematchBtn.disabled = false;
     if (hud.nudgeBtn) hud.nudgeBtn.hidden = true;
     labels.forEach((b, i) => { if (b) b.textContent = oldLabels[i]; });
-    hud.who.forEach((w, i) => { w.hidden = i >= 2; w.classList.remove('turn'); w.classList.remove('me'); });
-    hud.matchBar.classList.remove('many');
+    hud.who.forEach((w, i) => { w.hidden = i >= 2; w.classList.remove('turn', 'win', 'me'); });
+    hud.matchBar.classList.remove('many', 'pair', 'line', 'wrap', 'over');
     // item 61: the names back in their places in index.html, the bar and the line as they were
     hud.who.forEach((w, i) => { if (homeHalf[i]) homeHalf[i].appendChild(w); });
     for (let k = 1; k <= FIT_STEPS; k++) hud.matchBar.classList.remove('fit' + k);
-    hud.matchBar.classList.remove('split'); hud.matchMsg.classList.remove('low', 'small');
-    hud.matchMsg.style.left = hud.matchMsg.style.right = hud.matchMsg.style.bottom = hud.matchMsg.style.width = '';
-    clearPlaces();   // item 67: the buttons, the help text, the power bar, the fine aim line and the cue ball picture as in index.html
+    hud.matchMsg.textContent = ''; hud.matchMsg.classList.remove('foul', 'long'); hud.hint.textContent = '';
+    clearPlaces();   // item 69: everything as index.html and hud.css put it (the view behind the ball)
+    hud.powerFill.style.height = '0%'; hud.powerFill.classList.remove('lit');
     if (hud.sunk) hud.sunk.forEach(el => { if (el) el.textContent = ''; });
     running = false;
     input.setMode('off'); input.setTable(false); input.release();
@@ -1840,6 +1913,10 @@ export function startPractice(o) {
     skipInfo: () => ({ available: !!online && catchUp, waitingTheirs: skipNeeded(), waiting: sync.queue.length, ...skipStats, soundCalls, drops: view.info().drops, nudges: view.info().nudges }),
     /** Test only: the felt spot under a point of the canvas (pixels from its top left), or null. */
     screenToTable: (x, y) => view.screenToTable(x, y),
+    /** Test only (item 69): where a felt spot (at ball height) is on the canvas, in pixels from its top left. */
+    tableToScreen: (x, z) => view.tableToScreen(x, z),
+    /** Test only (item 69): the cue ball in hand now ({x, z, ok}), or null. */
+    ghost: () => (ghost ? { ...ghost } : null),
     /** Item 54: the cue ball picture now: open or small, shown or hidden, the ball's place and size on screen, and how long it stays open. */
     spinPicture: () => {
       const r = hud.spinPad.getBoundingClientRect();
@@ -1861,13 +1938,16 @@ export function startPractice(o) {
     barInfo: () => {
       const box = el => { const r = el.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; };
       const rg = document.createRange(); rg.selectNodeContents(hud.matchMsg);
+      // item 69: the smallest text on a name plate (the name, or the kind line)
+      const fontOf = w => Math.min(...[...w.querySelectorAll('.nm, .kd')].map(e => parseFloat(getComputedStyle(e).fontSize)));
       return { view: view.getMode(), W: window.innerWidth, H: window.innerHeight, players: BAR.length, level: bar.level, fits: bar.lastFit,
-        split: bar.split, gap: bar.gap, room: bar.room, msgPlace: bar.msgPlace, msgRoom: bar.msgRoom, msgSmall: hud.matchMsg.classList.contains('small'),
+        mode: bar.mode, room: bar.room, msgPlace: bar.msgPlace, line: hud.matchBar.classList.contains('line'), wrap: hud.matchBar.classList.contains('wrap'),
         boxes: hud.who.filter(w => !w.hidden).map(w => ({ id: w.id, half: w.parentElement.id, text: w.textContent, ...box(w),
-          font: parseFloat(getComputedStyle(w).fontSize), icons: w.querySelectorAll('.sunk i').length })),
-        halves: barHalves.map(box), msg: hud.matchMsg.textContent, msgLines: [...rg.getClientRects()].map(r => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })),
-        msgFont: parseFloat(getComputedStyle(hud.matchMsg).fontSize), hint: box(hud.hint), power: box(hud.power), buttons: box(hud.matchBar.ownerDocument.querySelector('.hudrow')),
-        above: view.pocketsFromAbove(), places: { ...places } };
+          font: fontOf(w), icons: w.querySelectorAll('.sunk i').length })),
+        halves: barHalves.map(box), msg: hud.matchMsg.textContent, msgLines: [...rg.getClientRects()].filter(r => r.width > 0.5).map(r => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })),
+        msgBox: box(hud.matchMsg), msgFont: Math.min(...[hud.matchMsg, ...hud.matchMsg.querySelectorAll('*')].filter(e => e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) > 0).map(e => parseFloat(getComputedStyle(e).fontSize))),
+        hint: box(hud.hint), power: box(hud.power), buttons: box(hud.matchBar.ownerDocument.querySelector('.hudrow')),
+        above: view.pocketsFromAbove(), table: view.getMode() === 'top' ? tableRect() : null, aboveRoom: view.aboveRoom(), places: { ...places } };
     },
     /** Item 67, test only: the pockets as the camera in use shows them now (behind the ball too). */
     pocketsOnScreen: () => view.pocketsOnScreen(),
