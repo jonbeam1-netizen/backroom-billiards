@@ -1,11 +1,12 @@
 // Start-up: settings, sound switch, title screen, and the ways to the table (practice, the local match, online).
 import { GAME_NAME, PLAYTEST, PLAYTEST_DATE } from './version.js';
-import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES } from './save.js';
+import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES } from './save.js';
 import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds } from './audio/audio.js';
 import { startTitleScene } from './view/titleScene.js';
 import { createInput, bindPageButton } from './input/input.js';
 import { createOnline } from './online.js';
 import { createSettingsScreen } from './settingsScreen.js';
+import { createComputerPanel } from './computerPanel.js';
 
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -15,9 +16,26 @@ const settings = loadSettings();
 const forced = {
   quality: QUALITY_CHOICES.includes(query.get('quality')) ? query.get('quality') : null,
   felt: FELT_CHOICES.includes(query.get('felt')) ? query.get('felt') : null,
+  // items 52 and 55, test switches the same way: ?solids=classic|spots ?stripes=classic|checker ?ballcolours=normal|protan|deutan|tritan
+  solids: SOLIDS_CHOICES.includes(query.get('solids')) ? query.get('solids') : null,
+  stripes: STRIPES_CHOICES.includes(query.get('stripes')) ? query.get('stripes') : null,
+  ballColours: BALL_COLOUR_CHOICES.includes(query.get('ballcolours')) ? query.get('ballcolours') : null,
 };
+/** The ball look choices in use now (items 52 and 55), by name. */
+const ballChoices = () => ({ solids: forced.solids || settings.solids, stripes: forced.stripes || settings.stripes, ballColours: forced.ballColours || settings.ballColours });
+/**
+ * Items 52 and 55: this player's look for the balls, as the view takes it: the two looks, and the seven colours of
+ * the chosen colour set from data/ball-colours.json (null: the normal colours, also while that file is not loaded).
+ * @returns {import('./view/textures.js').BallLook}
+ */
+function ballLook() {
+  const c = ballChoices(), set = c.ballColours !== 'normal' && ballSets && ballSets[c.ballColours];
+  return { solids: c.solids, stripes: c.stripes, colours: Array.isArray(set) && set.length === 7 ? set : null };
+}
+/** data/ball-colours.json, once loaded (item 55). */
+let ballSets = null;
 /** The picture settings in use now. */
-const look = () => ({ quality: forced.quality || settings.quality, felt: forced.felt || settings.felt, miniSize: settings.miniSize });
+const look = () => ({ quality: forced.quality || settings.quality, felt: forced.felt || settings.felt, miniSize: settings.miniSize, balls: ballLook() });
 
 initAudio({ volume: settings.volume, muted: settings.muted, forcedMute: query.get('mute') === '1' });
 
@@ -43,6 +61,9 @@ let liveTable = null;
  */
 const BALL_CHOICES = ['normal', 'small', 'tiny'];
 let practiceBalls = 'normal';
+/** Item 65: the practice table's size, chosen the same way (kept while this page is open, not saved). '' : the default. */
+const TABLE_CHOICES = ['7', '8', '9', '12'];
+let practiceTable = '';
 
 /**
  * A choice changed (on the settings screen, the title's sound button or the F key): apply it at once and save it.
@@ -67,9 +88,18 @@ function changeSetting(name, value) {
   } else if (name === 'miniSize' && MINI_CHOICES.includes(value)) {
     settings.miniSize = value;
     if (liveTable) liveTable.setMiniSize(value);
+  } else if ((name === 'solids' && SOLIDS_CHOICES.includes(value)) || (name === 'stripes' && STRIPES_CHOICES.includes(value))
+    || (name === 'ballColours' && BALL_COLOUR_CHOICES.includes(value))) {
+    // items 52 and 55: this player's own look for the balls, at once (never sent)
+    settings[name] = value; forced[name] = null;
+    if (liveTable) liveTable.setBallLook(ballLook());
   } else if (name === 'practiceBalls' && BALL_CHOICES.includes(value)) {
     // item 62: the practice table only, racked again at once at the new size; not a saved setting
     if (liveTable && liveTable.isPractice() && liveTable.running()) { practiceBalls = value; liveTable.setBallSize(value); }
+    return;
+  } else if (name === 'practiceTable' && TABLE_CHOICES.includes(value)) {
+    // item 65: the same for the practice table's size
+    if (liveTable && liveTable.isPractice() && liveTable.running() && liveTable.setTableSize(value)) practiceTable = value;
     return;
   } else return;
   saveChoices(settings);
@@ -83,12 +113,16 @@ const settingsScreen = createSettingsScreen({
     layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundBtn: $('soundBtn'), soundNote: $('soundNote'),
     aimSlider: $('aimSlider'), aimVal: $('aimVal'), fineBtn: $('fineBtn'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
     miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
-    practicePart: [$('practiceHead'), $('ballsName'), $('ballsChoice')], ballsChoice: $('ballsChoice'),
+    solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
+    practicePart: [$('practiceHead'), $('ballsName'), $('ballsChoice'), $('tableName'), $('tableChoice')], ballsChoice: $('ballsChoice'),
+    tableChoice: $('tableChoice'),   // item 65
+    grid: document.querySelector('#settingsPanel .setGrid'),   // the rows, which scroll when the window is low
   },
   get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim,
-    ...look(), lookFromAddress: !!(forced.quality || forced.felt),
+    ...look(), ...ballChoices(), lookFromAddress: !!(forced.quality || forced.felt),
     // item 62: the "Practice table" part shows only while the practice table is open
-    practiceOpen: !!(liveTable && liveTable.isPractice() && liveTable.running()), practiceBalls: liveTable && liveTable.isPractice() ? liveTable.ballSize() : practiceBalls }),
+    practiceOpen: !!(liveTable && liveTable.isPractice() && liveTable.running()), practiceBalls: liveTable && liveTable.isPractice() ? liveTable.ballSize() : practiceBalls,
+    practiceTable: liveTable && liveTable.isPractice() ? liveTable.tableSize() : practiceTable }),
   set: changeSetting,
   // while the panel is open over the table, the table takes no clicks or keys (an online match goes on regardless)
   onOpenChange: open => { if (input) input.setPaused(open); },
@@ -133,6 +167,7 @@ function showTitle() {
   if (settingsScreen.isOpen()) settingsScreen.draw();   // the practice table's part goes away
   $('title').hidden = false; $('stamp').hidden = false; $('hud').hidden = true;
   $('game').hidden = true; $('scene').hidden = false;
+  computerPanel.hide();   // item 26: the "Play the computer" panel closes too
   if (online) online.showTitlePanel();
   if (titleScene) return;
   try { titleScene = startTitleScene(/** @type {HTMLCanvasElement} */ ($('scene')), look()); }
@@ -144,8 +179,10 @@ let dataPromise = null;
 function loadData() {
   if (!dataPromise) {
     const get = name => fetch(new URL('./data/' + name + '.json', import.meta.url)).then(r => { if (!r.ok) throw new Error(name + '.json: ' + r.status); return r.json(); });
-    dataPromise = Promise.all([get('table'), get('physics'), get('controls'), get('audio'), get('net'), get('tracks')])
-      .then(([table, physics, controls, audio, net, tracks]) => ({ table, physics, controls, audio, net, tracks }));
+    // data/ball-colours.json (item 55): the colour-blind ball colours; without it the balls keep their normal colours
+    const sets = get('ball-colours').catch(e => { console.error(e); return null; });
+    dataPromise = Promise.all([get('table'), get('physics'), get('controls'), get('audio'), get('net'), get('tracks'), get('bot'), sets])
+      .then(([table, physics, controls, audio, net, tracks, bot, colourSets]) => { ballSets = colourSets; return { table, physics, controls, audio, net, tracks, bot }; });
   }
   return dataPromise;
 }
@@ -154,16 +191,17 @@ const gameCanvas = /** @type {HTMLCanvasElement} */ ($('game'));
 let input = null;
 
 /**
- * Opens the table: the practice table, an 8-ball match for two players at this PC, or an online match.
+ * Opens the table: the practice table, an 8-ball match at this PC, or an online match.
  * @param {'practice'|'match'|'online'} [mode]
  * @param {Object} [link]   online only: what online.js gives the table
+ * @param {{settings:Object, computers:number}} [vsCpu]   item 26, "Play the computer": the panel's choices (mode 'match')
  * @returns {Promise<Object>} the table
  */
-async function openPractice(mode, link) {
+async function openPractice(mode, link, vsCpu) {
   mode = mode === 'match' || mode === 'online' ? mode : 'practice';
   $('note').textContent = '';
   try {
-    const [{ table, physics, controls, audio, tracks }, practice] = await Promise.all([loadData(), import('./practice.js')]);
+    const [{ table, physics, controls, audio, tracks, bot }, practice] = await Promise.all([loadData(), import('./practice.js')]);
     loadSounds(audio);   // starts loading the recordings; a muted test run skips this
     if (titleScene) { titleScene.stop(); titleScene = null; }
     $('title').hidden = true; $('stamp').hidden = true; $('scene').hidden = true;
@@ -189,10 +227,13 @@ async function openPractice(mode, link) {
     const opened = practice.startPractice({
       canvas: gameCanvas, data: { table, physics }, controls, tracks, input, look: look(),
       ballSize: mode === 'practice' ? practiceBalls : 'normal',   // item 62: the practice table's ball size (online: the lobby setting; ?balls= for tests)
-      mode, online: link, foulRule: query.get('foul') === 'line' ? 'behindLine' : 'anywhere',   // the local match: ?foul=line (online: the lobby setting)
-      noHitFoul: query.get('nohit') === 'foul',   // the local match: ?nohit=foul makes the cue ball hitting nothing a foul (online: the lobby setting)
-      nudge: query.get('nudge') === '1',          // the local match: ?nudge=1 turns the nudge on (online: the lobby setting; practice: its button)
-      ballsBack: query.get('offtable') !== 'stay',   // the local match: ?offtable=stay keeps balls shot off the table off (item 46)
+      tableSize: mode === 'practice' ? practiceTable : '',        // item 65: the practice table's size ('' : the default; ?size= for tests)
+      mode, online: link, bot, vsCpu: mode === 'match' && vsCpu ? vsCpu : undefined,
+      // the local match: ?foul=line, ?nohit=foul, ?nudge=1, ?offtable=stay (online: the lobby settings; "Play the computer": its panel)
+      foulRule: vsCpu ? vsCpu.settings.foulRule : query.get('foul') === 'line' ? 'behindLine' : 'anywhere',
+      noHitFoul: vsCpu ? vsCpu.settings.noHitFoul === true : query.get('nohit') === 'foul',   // the cue ball hitting nothing is a foul
+      nudge: vsCpu ? vsCpu.settings.nudge === true : query.get('nudge') === '1',           // the nudge (practice: its button)
+      ballsBack: vsCpu ? vsCpu.settings.ballsBack !== false : query.get('offtable') !== 'stay',   // balls shot off the table go back on (item 46)
       // item 42 stage 1, a hidden test mode: ?match=1&players=2|3|4&size=12 is the big table for 2 to 4 players at this PC
       // (3 or 4 players always use the 12-foot table); ?practice=1&players=3|4&size=12 racks the bigger kite to practise on
       players: ['3', '4'].includes(query.get('players')) ? Number(query.get('players')) : 2,
@@ -215,7 +256,18 @@ async function openPractice(mode, link) {
   }
 }
 bindPageButton($('practiceBtn'), () => { openPractice('practice').catch(() => {}); });
-bindPageButton($('matchBtn'), () => { openPractice('match').catch(() => {}); });
+// Item 26: "Play the computer": its panel (like the lobby, without a join code), then a match at this PC
+const computerPanel = createComputerPanel({
+  ui: { panel: $('cpuPanel'), titlePanel: $('titlePanel'), playersBox: $('cpuPlayers'), seats: [$('cpuSeat0'), $('cpuSeat1'), $('cpuSeat2'), $('cpuSeat3')],
+    setAim: $('cpuAim'), setFoul: $('cpuFoul'), setSize: $('cpuSize'), setTop: $('cpuTop'), setNoHit: $('cpuNoHit'), setNudge: $('cpuNudge'), setBack: $('cpuBack'), setBalls: $('cpuBalls'),
+    countBtn: $('cpuCount'), note: $('cpuNote'), startBtn: $('cpuStartBtn'), backBtn: $('cpuBackBtn') },
+  onStart: choice => { openPractice('match', undefined, choice).catch(() => {}); },
+  onBack: () => showTitle(),
+});
+bindPageButton($('cpuBtn'), () => { $('note').textContent = ''; computerPanel.show(); });
+window.GAME.debug.computer = computerPanel.debug;
+// The title button "Play 8-ball: two players, this PC" was taken out on Jon's word (2026-11-29). The mode itself
+// stays for the checks and for test runs: ?match=1 (and ?match=1&players=4 on the 12-foot table).
 
 // Online play. ?fakeVersion= is test-only: it pretends this copy is another play-test version. ?tab= is test-only too.
 online = createOnline({

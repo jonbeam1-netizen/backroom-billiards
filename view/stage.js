@@ -1,7 +1,8 @@
 // The lit table in its dark space: the lamps, what the shiny things reflect, the table, the balls and the cue.
 // Shared by the game view and the title screen. Picture quality and felt colour are switched here.
 import * as THREE from '../lib/three.module.min.js';
-import { buildTableModel, buildBallModel, buildCueModel, FELT_COLOURS, QUALITY } from './models.js';
+import { buildTableModel, buildBallModel, buildCueModel, ballMap, freeUnusedBallMaps, FELT_COLOURS, QUALITY } from './models.js';
+import { lookForGame } from './textures.js';
 import { createOcclusion } from './occlusion.js';
 
 /** The lamp: a long shade over the table with three bulbs, this high above the cloth (the 7, 8 and 9-foot tables). */
@@ -68,6 +69,8 @@ export function createStage(renderer, geom, table, opts) {
   occ.uniforms.occLampR.value = lamp.lightRadius;
   let q = QUALITY[opts.quality] || QUALITY.high;
   let feltName = FELT_COLOURS[opts.felt] !== undefined ? opts.felt : 'green';
+  // items 52 and 55: this player's look for the balls, fitted to this game (the solids and stripes looks only with two kinds)
+  let look = lookForGame(opts.look, ballCount);
 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -114,7 +117,7 @@ export function createStage(renderer, geom, table, opts) {
     scene.add(tableModel.group);
     balls = [];
     for (let id = 0; id < ballCount; id++) {
-      const m = buildBallModel(id, R, { quality: q, occlusion: occ });
+      const m = buildBallModel(id, R, { quality: q, occlusion: occ, look });
       m.userData.base = base[id];
       if (old.balls[id]) { m.position.copy(old.balls[id].position); m.quaternion.copy(old.balls[id].quaternion); m.visible = old.balls[id].visible; }
       balls.push(m); scene.add(m);
@@ -126,6 +129,7 @@ export function createStage(renderer, geom, table, opts) {
     ghost.material.transparent = true; ghost.material.opacity = 0.55; ghost.material.depthWrite = false;
     ghost.visible = false;
     scene.add(ghost);
+    freeUnusedBallMaps(new Set(balls.map(b => b.userData.mapKey)));
   }
   setEnvironment();
   build();
@@ -149,6 +153,21 @@ export function createStage(renderer, geom, table, opts) {
       feltName = name;
       tableModel.setFelt(FELT_COLOURS[name]);
       setEnvironment();
+    },
+    /** Items 52 and 55: the balls' look, at once (each ball gets its new picture; nothing else is built again). */
+    get look() { return look; },
+    /** @param {import('./textures.js').BallLook|null} next  this player's look, before it is fitted to the game */
+    setBallLook(next) {
+      const nl = lookForGame(next, ballCount);
+      if (JSON.stringify(nl) === JSON.stringify(look)) return;
+      look = nl;
+      for (let id = 0; id < balls.length; id++) {
+        const { map, key } = ballMap(id, q, look);
+        const mat = /** @type {THREE.MeshStandardMaterial} */ (balls[id].material);
+        mat.map = map;   // a picture for a picture: the same shader, nothing to build again
+        balls[id].userData.mapKey = key;
+      }
+      freeUnusedBallMaps(new Set(balls.map(b => b.userData.mapKey)));
     },
     dispose() {
       if (tableModel) tableModel.dispose();

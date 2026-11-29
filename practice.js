@@ -29,7 +29,7 @@ import { shortLines } from './rules/preview.js';
 import { createGameView } from './view/gameView.js';
 import { playEvents } from './audio/audio.js';
 import { make } from './net/protocol.js';
-import { ballColour } from './view/textures.js';
+import { ballPaint, lookForGame } from './view/textures.js';
 
 const TICK = 1 / 60;
 const AIM_HELP = ['short', 'full', 'none'];
@@ -57,6 +57,7 @@ const POWER_HINT = 'Power: move the mouse back to draw the cue · Left click: sh
  * @property {() => string} statusText  a plain line about the connection when it is not up, else ''
  * @property {() => void} leave         the player left on purpose (Title)
  * @property {(snap:Object|null) => void} save   host: keep this snapshot to resume after a crash (null clears it)
+ * @property {(p:number) => boolean} isCpu      item 26: player p is a computer player (the host's PC plays for it)
  */
 
 /**
@@ -75,27 +76,50 @@ const POWER_HINT = 'Power: move the mouse back to draw the cue · Left click: sh
  * @param {OnlineLink} [o.online]                   online only
  * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', miniSize?:string}} [o.look]   this player's picture settings (never sent)
  * @param {Object} [o.tracks]                       data/tracks.json: the tracks hard shots leave on the felt (drawing only)
+ * @param {Object} [o.bot]                          data/bot.json: the computer player's numbers (item 26)
+ * @param {{settings:import('./net/protocol.js').MatchSettings, computers:number}} [o.vsCpu]   item 26, "Play the computer" at
+ *        this PC: the panel's match settings, and how many computer players (1, or 1 to 3 on the 12-foot table). You are
+ *        player 1; the computer players are players 2 to 4.
+ * @param {string} [o.size]                         the local match: the table size (?size= for a test run wins)
  */
 export function startPractice(o) {
   const { data, controls, input, hud } = o;
   const online = o.mode === 'online' && o.online ? o.online : null;
   const isMatch = o.mode === 'match' || !!online;
-  let me = online ? online.side : -1;    // online: this PC's player (0 the host, 1 to 3 a friend); it can change at a rematch
+  // item 26: "Play the computer" at this PC: a local match with the panel's settings, computer players in seats 2 to 4
+  const vsCpu = !online && o.mode === 'match' && o.vsCpu ? o.vsCpu : null;
+  const cpuSettings = vsCpu ? vsCpu.settings : null;
+  let me = online ? online.side : vsCpu ? 0 : -1;    // online: this PC's player (0 the host, 1 to 3 a friend); it can change at a rematch
   // item 42 stage 1: 3 or 4 players at this PC (a hidden test mode), always on the 12-foot table; stage 3: online, up to 4
   // players on the 12-foot table (the number of players comes with the game's options)
   const onlinePlayers = opts => (opts && (opts.players === 3 || opts.players === 4) ? opts.players : 2);
-  const players = online ? onlinePlayers(online.opts) : (o.players === 3 || o.players === 4) ? o.players : 2;
+  const cpuCount = vsCpu ? (String(cpuSettings.size) === rules.BIG_SIZE ? Math.max(1, Math.min(3, vsCpu.computers | 0)) : 1) : 0;
+  const players = online ? onlinePlayers(online.opts) : vsCpu ? 1 + cpuCount : (o.players === 3 || o.players === 4) ? o.players : 2;
   const bigOnline = !!online && String(online.opts.size) === rules.BIG_SIZE;
+  /** Item 26: player p is a computer player. Online the host's roster says so; at this PC, every player but you. */
+  const isCpu = p => (online ? !!(online.isCpu && online.isCpu(p)) : !!vsCpu && p > 0 && p < players);
+  /** "Computer", or "Computer 1" to "Computer 3" when the game has more than one. */
+  function cpuName(p, n) {
+    const list = [];
+    for (let q = 0; q < n; q++) if (isCpu(q)) list.push(q);
+    return list.length > 1 ? 'Computer ' + (list.indexOf(p) + 1) : 'Computer';
+  }
   /** The players' names in the lines ("You", "Player 3"), and on the match bar ("Player 3 (you)" online on the 12-foot table). */
   let NAMES = [], BAR = [];
   /** @param {number} n  players in the game now */
   function setNames(n) {
-    if (online && !bigOnline) { NAMES = me === 0 ? ['You', 'Your friend'] : ['Your friend', 'You']; BAR = NAMES.slice(); return; }
+    if (online && !bigOnline) {
+      NAMES = me === 0 ? ['You', isCpu(1) ? cpuName(1, 2) : 'Your friend'] : ['Your friend', 'You']; BAR = NAMES.slice(); return;
+    }
     if (bigOnline) {
       NAMES = []; BAR = [];
-      for (let p = 0; p < n; p++) { NAMES.push(p === me ? 'You' : 'Player ' + (p + 1)); BAR.push('Player ' + (p + 1) + (p === me ? ' (you)' : '')); }
+      for (let p = 0; p < n; p++) {
+        const c = isCpu(p) ? cpuName(p, n) : '';
+        NAMES.push(p === me ? 'You' : c || 'Player ' + (p + 1)); BAR.push(c || 'Player ' + (p + 1) + (p === me ? ' (you)' : ''));
+      }
       return;
     }
+    if (vsCpu) { NAMES = []; for (let p = 0; p < n; p++) NAMES.push(p === 0 ? 'You' : cpuName(p, n)); BAR = NAMES.slice(); return; }
     NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4'].slice(0, isMatch ? n : 2); BAR = NAMES.slice();
   }
   setNames(players);
@@ -116,8 +140,12 @@ export function startPractice(o) {
   // (picture quality and felt colour come from the settings in o.look; main.js lets ?quality= and ?felt= win for a test run)
   // test only: ?size=7|8|9 (practice and the local match), ?speed=N (online: the clock runs N times faster)
   const testQ = new URLSearchParams(location.search);
-  const testSize = ['7', '8', '9', '12'].includes(testQ.get('size')) ? testQ.get('size') : '';
-  const size = online ? String(online.opts.size) : players > 2 ? rules.BIG_SIZE : (testSize || data.table.defaultSize);
+  const TABLE_SIZES = ['7', '8', '9', '12'];
+  const testSize = TABLE_SIZES.includes(testQ.get('size')) ? testQ.get('size') : '';
+  // item 65: the practice table's size can also come from the settings screen (o.tableSize), and change while it is open
+  // (setTableSize); ?size= still wins at the start, for test runs
+  const practiceSize = !isMatch && TABLE_SIZES.includes(o.tableSize) ? o.tableSize : '';
+  let size = online ? String(online.opts.size) : vsCpu ? String(cpuSettings.size) : players > 2 ? rules.BIG_SIZE : (testSize || practiceSize || o.size || data.table.defaultSize);
   const ballCount = players === 4 ? 30 : players === 3 ? 23 : 16;   // the cue ball included
   const testSpeed = Math.max(1, Math.min(20, Number(testQ.get('speed')) || 1));
   // item 62: the ball size. Online: the host's lobby setting (in the game's options; a match kept from before has none:
@@ -125,21 +153,26 @@ export function startPractice(o) {
   // open (setBallSize). ?balls=normal|small|tiny (practice and the local match) is a test switch that wins at the start.
   const BALL_SIZES = ['normal', 'small', 'tiny'];
   const testBalls = BALL_SIZES.includes(testQ.get('balls')) ? testQ.get('balls') : '';
-  let ballSize = online ? (BALL_SIZES.includes(online.opts.ballSize) ? online.opts.ballSize : 'normal') : (testBalls || (BALL_SIZES.includes(o.ballSize) ? o.ballSize : 'normal'));
+  let ballSize = online ? (BALL_SIZES.includes(online.opts.ballSize) ? online.opts.ballSize : 'normal')
+    : vsCpu ? (BALL_SIZES.includes(cpuSettings.ballSize) ? cpuSettings.ballSize : 'normal')
+    : (testBalls || (BALL_SIZES.includes(o.ballSize) ? o.ballSize : 'normal'));
   let geom = buildTable(data, size, ballSize);
   const picture = o.look || {};
-  const makeView = () => createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize, ballCount });
+  // items 52 and 55: this player's look for the balls (never sent); it can change while the table is open (setBallLook)
+  let ballLook = picture.balls || null;
+  const makeView = () => createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize, ballCount, ballLook });
   let view = makeView();
   input.setTable(true);
   const prev = new Float32Array(ballCount * 3);
   const phys = data.physics;
-  const allowTop = online ? online.settings.allowTop !== false : true;
+  const allowTop = online ? online.settings.allowTop !== false : vsCpu ? cpuSettings.allowTop !== false : true;
 
   /** @type {import('./rules/types.js').GameState} */
   let state;
   let record = { opts: null, shots: [] };
+  let gameNo = 0;              // games started on this table (the computer player's turn is known by it)
   let yaw = 0;                 // 0 aims down the table toward the rack; positive turns right
-  let aimHelp = online ? Math.max(0, AIM_HELP.indexOf(online.settings.aimHelp)) : 0;
+  let aimHelp = online ? Math.max(0, AIM_HELP.indexOf(online.settings.aimHelp)) : vsCpu ? Math.max(0, AIM_HELP.indexOf(cpuSettings.aimHelp)) : 0;
   let acc = 0, last = 0, running = true;
   /** @type {import('./rules/types.js').Action[]} */
   let pending = [];
@@ -163,6 +196,7 @@ export function startPractice(o) {
   }
   /** Starts a game from createGame options. */
   function newGame(opts) {
+    gameNo++;
     state = createGame(data, opts);
     record = { opts, shots: [] };
     yaw = 0; pending = []; ghost = null; acc = 0;
@@ -194,6 +228,24 @@ export function startPractice(o) {
   function setBallSize(name) {
     if (!running || isMatch || !BALL_SIZES.includes(name) || name === ballSize) return false;
     ballSize = name;
+    rebuildPractice();
+    return true;
+  }
+  /**
+   * Item 65, the practice table only: the table at another size ('7', '8', '9' or '12'), drawn again and racked at once
+   * the same way as a new ball size. The 12-foot table gets the normal 15-ball rack. (The bigger racks of the hidden
+   * 3 and 4 player test mode stay on the 12-foot table: there the size does not change.)
+   * @param {string} name
+   * @returns {boolean}
+   */
+  function setTableSize(name) {
+    if (!running || isMatch || players > 2 || !TABLE_SIZES.includes(name) || name === size) return false;
+    size = name;
+    rebuildPractice();
+    return true;
+  }
+  /** The practice table drawn again for its ball and table size, and racked. */
+  function rebuildPractice() {
     const mode = viewBeforePlace || view.getMode();
     viewBeforePlace = null;
     view.dispose();
@@ -204,7 +256,6 @@ export function startPractice(o) {
     pvLast = null; pvState = null;
     rack();
     showButtons();
-    return true;
   }
   function showButtons() {
     hud.aimHelpBtn.textContent = 'Aim help: ' + AIM_HELP[aimHelp];
@@ -232,7 +283,8 @@ export function startPractice(o) {
    */
   function pressNudge(way) {
     if (!nudgeOn() || state.phase !== 'rolling') return false;
-    const by = online ? me : isMatch ? state.turn : 0;   // the local match has one keyboard: it nudges for the shooter
+    // the local match has one keyboard: it nudges for the shooter; against the computer it is always you (item 26)
+    const by = online ? me : vsCpu ? 0 : isMatch ? state.turn : 0;
     if (!rules.canNudge(state, by)) return false;
     const d = view.screenWayToTable(way);
     nudgeStats.pressed++;
@@ -425,7 +477,9 @@ export function startPractice(o) {
     const simDt = dt * testSpeed;
 
     const fromAbove = view.getMode() === 'top';
-    const free = !online || myTurnFree();       // this player may act now
+    // this player may act now (item 26: never on a computer player's turn at this PC)
+    const cpuLocal = !online && isMatch && isCpu(state.turn) && state.phase !== 'over';
+    const free = online ? myTurnFree() : !cpuLocal;
     input.setMode(!free ? 'watch' : state.phase === 'aim' ? (fromAbove ? 'point' : 'aim') : state.phase === 'place' ? 'place' : 'off');
     // while the balls roll, behind the ball, the mouse looks around (both players online); it never touches the aim
     input.setLook(state.phase === 'rolling' && !fromAbove && !testQ.get('cam'));
@@ -436,7 +490,7 @@ export function startPractice(o) {
       if (name === 'skip') { if (canSkip) skipWaiting(); continue; }
       if (name === 'rematch' && isMatch && state.phase === 'over') { if (online) pressRematch(); else rack(state.winner); continue; }
       if (name === 'switchView' && !ghost && allowTop && !(online && state.phase === 'place')) { view.setMode(view.getMode() === 'top' ? 'aim' : 'top'); showButtons(); }
-      else if (name === 'aimHelp' && !online) { aimHelp = (aimHelp + 1) % AIM_HELP.length; showButtons(); }
+      else if (name === 'aimHelp' && !online && !vsCpu) { aimHelp = (aimHelp + 1) % AIM_HELP.length; showButtons(); }
       else if (name === 'rack' && !isMatch) rack();
       else if (name.startsWith('nudge:')) pressNudge(/** @type {any} */ (name.slice(6)));
       else if (name === 'nudgeSetting' && !isMatch) { practiceNudge = !practiceNudge; pending.push({ type: 'nudgeSetting', on: practiceNudge }); }
@@ -475,9 +529,11 @@ export function startPractice(o) {
       }
     }
 
+    // item 26: a computer player's turn: the host's PC (or this PC, playing the computer) thinks and shoots for it
+    if (isMatch && (!online || me === 0)) cpuTurn(dt);
     if (online) { onlineTicks(simDt); if (me === 0 && bigOnline) awayCheck(); }
     else {
-      acc += dt;
+      acc += vsCpu ? simDt : dt;   // ?speed=N (test only) also runs a game against the computer N times faster
       while (acc >= TICK) {
         acc -= TICK;
         const acts = pending; pending = [];
@@ -488,7 +544,8 @@ export function startPractice(o) {
     // what the cue looks like: this player's own, or online while the other player shoots, theirs (smoothed)
     let dirX = Math.sin(yaw), dirZ = -Math.cos(yaw), e = elev(), offX = spinX, offY = spinY, shownGhost = ghost;
     let shownYaw = yaw, shownDeg = elevDeg;
-    if (online && state.turn !== me) {
+    // another player's cue (online), or a computer player's at this PC: drawn from the newest values, smoothed
+    if ((online && state.turn !== me) || cpuLocal) {
       smoothRemote(dt);
       const s = sync.shown;
       dirX = Math.sin(s.yaw); dirZ = -Math.cos(s.yaw); e = elevOf(s.elevDeg); offX = s.offX; offY = s.offY; pull = s.pull;
@@ -500,7 +557,7 @@ export function startPractice(o) {
     // player sent (the very numbers the shooter's own lines come from, so every PC draws the same lines); the drawn cue
     // glides toward them. Before any have come for this shot, the cue as drawn is used.
     const help = AIM_HELP[aimHelp];
-    const sent = online && state.turn !== me && sync.aimIn && sync.aimIn.seq === sync.applied ? sync.aimIn : null;
+    const sent = ((online && state.turn !== me) || cpuLocal) && sync.aimIn && sync.aimIn.seq === sync.applied ? sync.aimIn : null;
     const full = aiming && help !== 'none' && state.balls[0].where === 'table'
       ? (sent ? shotPreview(sent.yaw, sent.pull, sent.elevDeg, sent.offX, sent.offY) : shotPreview(shownYaw, pull, shownDeg, offX, offY)) : null;
     if (!full) pvLast = null;
@@ -517,12 +574,12 @@ export function startPractice(o) {
     showSpin();
     hud.powerFill.style.width = (pull * 100).toFixed(1) + '%';
     const peekHint = fromAbove || canSkip ? '' : ' · Space (hold): peek';   // while shots wait, Space skips (no hint, item 49)
-    const waiting = online && !free ? watchHint() : '';
+    const waiting = !free ? watchHint() : '';
     showNudgeBtn();
     const nudgeHint = nudgeOn() && state.phase === 'rolling' ? 'W A S D: nudge the table' : '';
     const hintText = state.phase === 'rolling' && inp.looking
       ? (inp.lookCaptured ? 'Mouse: look around' : 'Mouse left, right or below the middle: look around') + peekHint
-      : online && !free ? waiting + (waiting && state.phase === 'aim' ? peekHint : '')
+      : !free ? waiting + (waiting && state.phase === 'aim' ? peekHint : '')
       : state.phase === 'place'
         ? 'Cue ball in hand' + (state.placeBehindLine ? ' behind the line' : '') + ': move it with the mouse, click to put it down'
         : aiming
@@ -573,12 +630,13 @@ export function startPractice(o) {
     if (online && over) {
       if (!bigOnline) {
         const other = 1 - me;
-        hud.overWait.textContent = sync.rematch[me] ? 'Waiting for the other player' : sync.rematch[other] ? 'Your friend wants a rematch' : '';
+        hud.overWait.textContent = isCpu(other) ? '' : sync.rematch[me] ? 'Waiting for the other player' : sync.rematch[other] ? 'Your friend wants a rematch' : '';
       } else {
-        // the 12-foot table: who else pressed Rematch, and who is still to press (players who are away are left out)
+        // the 12-foot table: who else pressed Rematch, and who is still to press (players who are away are left out;
+        // a computer player is always ready, item 26)
         const wants = [], still = [];
         for (let p = 0; p < NAMES.length; p++) {
-          if (p === me) continue;
+          if (p === me || isCpu(p)) continue;
           if (sync.rematch[p]) wants.push(p); else if (online.seatUp(p)) still.push(p);
         }
         const list = ps => (ps.length === 1 ? 'Player ' + (ps[0] + 1) : 'Players ' + ps.slice(0, -1).map(p => p + 1).join(', ') + ' and ' + (ps[ps.length - 1] + 1));
@@ -605,8 +663,10 @@ export function startPractice(o) {
     if (key === sunkShown[p]) return ids.length;
     sunkShown[p] = key;
     el.textContent = '';
+    // items 52 and 55: drawn with this player's look (the solids and stripes looks only with two kinds of ball)
+    const look = lookForGame(ballLook, ballCount);
     for (const id of ids) {
-      const c = ballColour(id), col = 'rgb(' + c.join(',') + ')';
+      const paint = ballPaint(id, look), c = paint.col, col = 'rgb(' + c.join(',') + ')';
       const i = document.createElement('i');
       i.dataset.n = String(id);
       if (id >= 10) i.className = 'two';
@@ -616,9 +676,9 @@ export function startPractice(o) {
       // too small to read, and the colour with the look says which ball it is (the number shows on hovering).
       // White spots: a spot in the middle and five round it. Checker: four quarters, colour and ivory in turn.
       const dot = (deg, r) => 'radial-gradient(circle at ' + (50 + r * Math.cos(deg * Math.PI / 180)).toFixed(1) + '% ' + (50 + r * Math.sin(deg * Math.PI / 180)).toFixed(1) + '%, ' + ivory + ' 0 1.35px, transparent 1.85px)';
-      i.style.background = id >= 23 ? 'conic-gradient(' + col + ' 0 25%, ' + ivory + ' 25% 50%, ' + col + ' 50% 75%, ' + ivory + ' 75%)'
-        : id >= 16 ? 'radial-gradient(circle at 50% 50%, ' + ivory + ' 0 2.5px, transparent 3px), ' + [-90, -18, 54, 126, 198].map(d => dot(d, 34)).join(', ') + ', ' + col
-        : id > 8 ? 'linear-gradient(180deg, #f6f0e0 0 24%, ' + col + ' 24% 76%, #f6f0e0 76%)' : 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), ' + col;
+      i.style.background = paint.painter === 'checker' ? 'conic-gradient(' + col + ' 0 25%, ' + ivory + ' 25% 50%, ' + col + ' 50% 75%, ' + ivory + ' 75%)'
+        : paint.painter === 'spots' ? 'radial-gradient(circle at 50% 50%, ' + ivory + ' 0 2.5px, transparent 3px), ' + [-90, -18, 54, 126, 198].map(d => dot(d, 34)).join(', ') + ', ' + col
+        : paint.painter === 'stripe' ? 'linear-gradient(180deg, #f6f0e0 0 24%, ' + col + ' 24% 76%, #f6f0e0 76%)' : 'radial-gradient(circle at 35% 30%, rgba(255,255,255,.35), rgba(255,255,255,0) 55%), ' + col;
       i.title = String(id);
       el.appendChild(i);
     }
@@ -797,19 +857,19 @@ export function startPractice(o) {
   }
   /** The bottom line for the player who waits. */
   function watchHint() {
-    if (!online.up()) return '';
+    if (online && !online.up()) return '';
     const p = state.turn;
     if (state.phase === 'over') return '';
     if (p === me) return state.phase === 'rolling' ? '' : 'Your shot in a moment';
     if (state.phase === 'rolling') return '';
-    if (!online.seatUp(p)) return '';   // the 12-foot table: they are away (the top line says so)
+    if (online && !online.seatUp(p)) return '';   // the 12-foot table: they are away (the top line says so)
     return state.phase === 'place' ? NAMES[p] + ' has the cue ball in hand' : NAMES[p] + ' is aiming' + (allowTop ? ' · V: view from above' : '');
   }
   const labels = hud.who.map(w => w.querySelector('.nm') || w.querySelector('b'));
   const oldLabels = labels.map(b => (b ? b.textContent : ''));
   /** The names on the match bar: one per player (Player 3 and 4 only on the big table), one line each when there are more than two. */
   function showNames() {
-    if (online) labels.forEach((b, i) => { if (b && BAR[i] && b.textContent !== BAR[i]) b.textContent = BAR[i]; });
+    if (online || vsCpu) labels.forEach((b, i) => { if (b && BAR[i] && b.textContent !== BAR[i]) b.textContent = BAR[i]; });
     hud.who.forEach((w, i) => { w.hidden = i >= BAR.length; w.classList.toggle('me', !!online && bigOnline && i === me); });
     hud.matchBar.classList.toggle('many', BAR.length > 2);
     // item 61: one row in player order: the first half of the names in the left half (the odd one on the left with 3)
@@ -819,7 +879,7 @@ export function startPractice(o) {
   }
   showNames();
   hud.matchBar.hidden = !isMatch; hud.matchMsg.hidden = !isMatch; hud.rackBtn.hidden = isMatch;
-  hud.aimHelpBtn.hidden = !!online; hud.viewBtn.hidden = !allowTop;
+  hud.aimHelpBtn.hidden = !!online || !!vsCpu; hud.viewBtn.hidden = !allowTop;
   if (hud.nudgeBtn) hud.nudgeBtn.hidden = isMatch;   // practice only; a match has the host's lobby setting (or ?nudge=1 at this PC)
   showNudgeBtn();
   hud.overPanel.hidden = true; hud.overWait.hidden = true; hud.rematchBtn.disabled = false;
@@ -843,6 +903,87 @@ export function startPractice(o) {
     input.setMode('off'); input.setTable(false); input.release();
     view.dispose();
     delete window.GAME.debug.practice;
+  }
+
+  // ==================================================================================== the computer player (item 26)
+  // On a computer player's turn this PC (online: only the host's) thinks a few milliseconds every picture (the rules'
+  // startBotTurn / thinkBot, the unfinished work kept here, never in the game's state), then shows the cue where it will
+  // shoot (or the cue ball where it will put it) for a short pause, then plays the action exactly as a player's: at this
+  // PC on the next tick; online numbered into the one action stream and sent to everyone, so every PC runs the same rules.
+  const botCfg = o.bot || null;
+  const botTurn = (botCfg && botCfg.turn) || { pauseSec: 0.5, thinkMsPerFrame: 6 };
+  const cpu = { key: '', job: null, action: null, wait: 0, thinkMs: 0, frames: 0,
+    stats: { decisions: 0, worstFrameMs: 0, worstDecisionMs: 0, lastDecisionMs: 0, lastFrames: 0, actions: 0 } };
+  /** The pull (0 to 1) that would give this speed with the cue at its lowest, for drawing the computer's stroke. */
+  function speedToPull(speed) {
+    const p = controls.power;
+    const share = speed / phys.shot.maxShotSpeed;
+    const x = (share - p.minShare) / (1 - p.minShare);
+    return Math.max(0, Math.min(1, Math.pow(Math.max(0, x), 1 / p.curve)));
+  }
+  /** @param {number} dt */
+  function cpuTurn(dt) {
+    const p = state.turn;
+    const ready = state.phase === 'aim' || state.phase === 'place';
+    if (!botCfg || !ready || !isCpu(p)) { cpu.key = ''; cpu.job = null; cpu.action = null; return; }
+    if (online) { if (!(online.up() && sync.queue.length === 0 && sync.restDone === sync.applied)) return; }
+    else if (pending.length) return;
+    const key = (online ? 'g' + sync.game + ':' + sync.applied : 'l' + gameNo + ':' + record.shots.length) + ':' + p + ':' + state.phase;
+    if (cpu.key !== key) {
+      cpu.key = key; cpu.action = null; cpu.wait = 0; cpu.thinkMs = 0; cpu.frames = 0;
+      cpu.job = rules.startBotTurn(state, data, botCfg);
+      sync.aimIn = null; sync.shown.ghost = null;   // nothing chosen yet
+    }
+    if (!cpu.job) return;
+    if (!cpu.action) {
+      const t0 = performance.now();
+      let done = cpu.job.done;
+      while (!done) {
+        done = rules.thinkBot(cpu.job, data, botCfg, 30);
+        if (performance.now() - t0 >= botTurn.thinkMsPerFrame) break;
+      }
+      const ms = performance.now() - t0;
+      cpu.thinkMs += ms; cpu.frames++;
+      if (ms > cpu.stats.worstFrameMs) cpu.stats.worstFrameMs = ms;
+      if (!done) return;
+      cpu.action = rules.botAction(cpu.job);
+      cpu.wait = botTurn.pauseSec;
+      cpu.stats.decisions++; cpu.stats.lastDecisionMs = cpu.thinkMs; cpu.stats.lastFrames = cpu.frames;
+      if (cpu.thinkMs > cpu.stats.worstDecisionMs) cpu.stats.worstDecisionMs = cpu.thinkMs;
+      showCpuAim(cpu.action);
+      return;
+    }
+    cpu.wait -= dt;
+    if (cpu.wait > 0) return;
+    const a = cpu.action;
+    cpu.action = null; cpu.job = null;
+    cpu.stats.actions++;
+    playCpu(a, p);
+  }
+  /** The computer's choice, drawn as another player's cue is: where it aims (or where the cue ball goes down). */
+  function showCpuAim(a) {
+    const s = sync.shown;
+    const aim = a.type === 'shoot'
+      ? { seq: sync.applied, yaw: Math.atan2(a.dirX, -a.dirZ), pull: speedToPull(a.speed), offX: a.offX || 0, offY: a.offY || 0, elevDeg: minElev, ghost: null }
+      : { seq: sync.applied, yaw: s.yaw, pull: 0, offX: 0, offY: 0, elevDeg: minElev, ghost: { x: a.x, z: a.z, ok: true } };
+    sync.aimIn = aim;
+    if (online) online.send(make.aim(sync.game, sync.applied, aim));
+  }
+  /** The computer player's action, played as a player's. */
+  function playCpu(a, p) {
+    if (online) {
+      const pull = a.type === 'shoot' ? speedToPull(a.speed) : 0;
+      const entry = { seq: ++sync.known, by: p, action: a, pull };
+      sync.queue.push(entry);
+      online.send(make.act(sync.game, entry.seq, p, a, pull));   // applied below in its order, like any other player's
+      return;
+    }
+    pending.push(a);
+    if (a.type === 'shoot') {
+      const cb = state.balls[0];
+      view.strike(cb.x, cb.y, cb.z, { dirX: a.dirX, dirZ: a.dirZ, elevSin: a.elevSin, elevCos: a.elevCos, offX: a.offX, offY: a.offY, pull: speedToPull(a.speed) });
+      yaw = Math.atan2(a.dirX, -a.dirZ); sync.shown.yaw = yaw;
+    } else if (a.type === 'place') endPlacing();
   }
 
   // ==================================================================================== online
@@ -1125,10 +1266,11 @@ export function startPractice(o) {
    */
   function maybeRematch() {
     if (me !== 0 || state.phase !== 'over' || !sync.rematch[0]) return;
-    if (!bigOnline) { if (!sync.rematch[1]) return; }
+    // a computer player is always ready for a rematch (item 26)
+    if (!bigOnline) { if (!sync.rematch[1] && !isCpu(1)) return; }
     else {
       if (!online.up()) return;
-      for (let p = 1; p < NAMES.length; p++) if (online.seatUp(p) && !sync.rematch[p]) return;
+      for (let p = 1; p < NAMES.length; p++) if (online.seatUp(p) && !sync.rematch[p] && !isCpu(p)) return;
     }
     const opts = { size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: online.settings.foulRule, noHitFoul: online.settings.noHitFoul === true, breaker: state.winner };
     if (bigOnline && state.order) {
@@ -1386,6 +1528,12 @@ export function startPractice(o) {
       return { open: hud.spinBox.classList.contains('open'), shown: hud.spinBox.style.visibility !== 'hidden', openLeft: spinOpenLeft,
         ball: { left: r.left, top: r.top, width: r.width, height: r.height }, scale: getComputedStyle(hud.spinBox).scale };
     },
+    /**
+     * Item 26: the computer players: who they are, whether one is thinking or pausing now, and what the thinking cost on
+     * this PC (the most milliseconds in one picture, the longest decision in milliseconds of thinking, decisions made).
+     */
+    cpu: () => ({ players: NAMES.map((n, p) => isCpu(p)), names: NAMES.slice(), bar: BAR.slice(), thinking: !!cpu.job && !cpu.action, pausing: !!cpu.action,
+      pauseLeft: cpu.wait, ...cpu.stats }),
     /** Item 42 stage 3 (host, 12-foot table): the wait for players who are away, and the skips sent so far. */
     awayInfo: () => ({ waitMs: awayWait, away: away.map(a => ({ ...a })), stats: { ...awayStats, skipMs: awayStats.skipMs.slice() }, names: BAR.slice(), me }),
     /**
@@ -1412,16 +1560,33 @@ export function startPractice(o) {
   return { stop, onMessage, snapshot: () => (online ? snapshot(true) : null), running: () => running,
     /** Online: this PC is now player n (the seats closed up before a rematch). */
     setSeat(n) { if (!online || n === me || !isPlayer(n)) return; me = n; setNames(NAMES.length); showNames(); },
-    /** Online: who is in changed (online.js keeps the roster). The host checks the rematch again (a player who left is not waited for). */
-    onRoster() { if (online && me === 0 && running && state.phase === 'over') maybeRematch(); },
+    /**
+     * Online: who is in changed (online.js keeps the roster). The names follow it (item 26: which seats are computer
+     * players), and the host checks the rematch again (a player who left is not waited for).
+     */
+    onRoster() {
+      if (!online || !running) return;
+      setNames(NAMES.length); showNames();
+      if (me === 0 && state.phase === 'over') maybeRematch();
+    },
     /** The settings screen: picture quality and felt colour, at once. This player's own view only. */
-    setQuality(name) { if (running) view.setQuality(name); },
-    setFelt(name) { if (running) view.setFelt(name); },
+    // (kept in `picture` too, so a view built again for another ball or table size keeps them)
+    setQuality(name) { if (running) { view.setQuality(name); picture.quality = name; } },
+    setFelt(name) { if (running) { view.setFelt(name); picture.felt = name; } },
     /** Item 45: the small view from above's size (this player's own). */
-    setMiniSize(name) { if (running) view.setMiniSize(name); },
+    setMiniSize(name) { if (running) { view.setMiniSize(name); picture.miniSize = name; } },
+    /**
+     * Items 52 and 55: this player's look for the balls, at once: the balls and the small balls by the names. Never sent.
+     * @param {import('./view/textures.js').BallLook|null} look
+     */
+    setBallLook(look) { if (!running) return; ballLook = look || null; view.setBallLook(ballLook); sunkShown.fill(''); },
     /** Item 62: the ball size of this table ('normal', 'small' or 'tiny'), and whether it is the practice table. */
     ballSize: () => ballSize,
     isPractice: () => !isMatch,
     /** Item 62, practice only: new balls of this size, racked at once. Returns whether it changed anything. */
-    setBallSize };
+    setBallSize,
+    /** Item 65: the table size ('7', '8', '9' or '12'). */
+    tableSize: () => size,
+    /** Item 65, practice only: the practice table at this size, racked at once. Returns whether it changed anything. */
+    setTableSize };
 }

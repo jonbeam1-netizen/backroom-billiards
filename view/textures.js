@@ -284,15 +284,66 @@ function glyph(id) {
 }
 
 /**
+ * This player's own look for the balls (items 52 and 55; never sent to other players).
+ * @typedef {Object} BallLook
+ * @property {'classic'|'spots'} [solids]     balls 1 to 7: today's solids, or the white spots look (2 kinds of ball only)
+ * @property {'classic'|'checker'} [stripes]  balls 9 to 15: today's stripes, or the checker look (2 kinds of ball only)
+ * @property {number[][]|null} [colours]      item 55: seven colours (sRGB) for the seven places (balls 1 to 7, and every
+ *                                            other kind's ball in the same place), or null for the normal colours
+ */
+/**
+ * The look as it applies in a game with this many balls (the cue ball included): the solids and stripes looks only in
+ * games with two kinds of ball (16 balls); with three or four kinds (23 or 30) those looks are other players' kinds.
+ * @param {BallLook|null|undefined} look  @param {number} ballCount
+ * @returns {BallLook}
+ */
+export function lookForGame(look, ballCount) {
+  const l = look || {};
+  const colours = Array.isArray(l.colours) && l.colours.length === 7 ? l.colours : null;
+  if (ballCount !== 16) return { solids: 'classic', stripes: 'classic', colours };
+  return { solids: l.solids === 'spots' ? 'spots' : 'classic', stripes: l.stripes === 'checker' ? 'checker' : 'classic', colours };
+}
+/**
+ * How ball `id` is painted with a look: its painter and its colour (sRGB). The 8 and the cue ball never change.
+ * With no look (or the defaults) this is exactly how every ball was painted before items 52 and 55.
+ * @param {number} id  @param {BallLook|null} [look]
+ * @returns {{painter:'cue'|'solid'|'stripe'|'spots'|'checker', col:number[]}}
+ */
+export function ballPaint(id, look) {
+  if (id === 0) return { painter: 'cue', col: BALL_RGB[0] };
+  if (id === 8) return { painter: 'solid', col: BALL_RGB[8] };
+  const place = id <= 7 ? id : id <= 15 ? id - 8 : id <= 22 ? id - 15 : id - 22;   // 1 to 7: yellow ... maroon
+  let painter = id <= 7 ? 'solid' : id <= 15 ? 'stripe' : id <= 22 ? 'spots' : 'checker';
+  if (painter === 'solid' && look && look.solids === 'spots') painter = 'spots';
+  if (painter === 'stripe' && look && look.stripes === 'checker') painter = 'checker';
+  const set = look && Array.isArray(look.colours) && look.colours.length === 7 ? look.colours : null;
+  // the white spots and checker looks keep their own deeper yellow (item 42 stage 2); a colour-blind set is one set for all
+  const col = set ? set[place - 1].slice(0, 3) : painter === 'spots' || painter === 'checker' ? BIG_RGB[place] : BALL_RGB[place];
+  return { painter, col };
+}
+/**
+ * A short name for how ball `id` is painted with a look, '' when it is painted as with no look at all (so the
+ * pictures of the default look keep their old names in the picture store).
+ * @param {number} id  @param {BallLook|null} [look]
+ */
+export function ballPaintKey(id, look) {
+  const a = ballPaint(id, null), b = ballPaint(id, look);
+  return a.painter === b.painter && a.col.join(',') === b.col.join(',') ? '' : b.painter + ':' + b.col.join(',');
+}
+
+/**
  * The picture wrapped round a ball (the sphere's own UV layout): colour, stripe, number circles, numbers.
  * Worked out per pixel on the sphere, so the circles are round on the ball and the edges are smooth.
  * @param {number} id  @param {number} W  width (height is half)
+ * @param {BallLook|null} [look]  this player's look (items 52 and 55); none: the default look
  */
-export function ballTexture(id, W) {
-  if (id >= 16) return bigTableBallTexture(id, W);   // item 42: white spots 16 to 22, checker 23 to 29
+export function ballTexture(id, W, look) {
+  const paint = ballPaint(id, look);
+  // item 42: white spots 16 to 22, checker 23 to 29; item 52: balls 1 to 7 and 9 to 15 can take those looks too
+  if (paint.painter === 'spots' || paint.painter === 'checker') return bigTableBallTexture(id, W, paint.painter, paint.col);
   const H = W / 2, data = new Uint8Array(W * H * 4);
   const solid = id >= 1 && id <= 8, stripe = id >= 9;
-  const col = BALL_RGB[id === 0 ? 0 : id <= 8 ? id : id - 8];
+  const col = paint.col;
   const g = id > 0 ? glyph(id) : null;
   const aa = Math.PI / H * 1.2;
   const tanC = Math.tan(CIRCLE_ANG) * 1.02;
@@ -361,9 +412,12 @@ export function ballTexture(id, W) {
 const BIG_INK = [22, 22, 24];
 /** The colours of the new kinds (index 1 to 7, like BALL_RGB): the solids' colours with a deeper yellow. */
 export const BIG_RGB = BALL_RGB.slice(0, 8).map((c, i) => (i === 1 ? [220, 166, 0] : c));
-/** The colour of ball `id` as drawn (sRGB), for any ball: the cue ball, solids, stripes, the 8 and the new kinds. */
-export function ballColour(id) {
-  return id >= 23 ? BIG_RGB[id - 22] : id >= 16 ? BIG_RGB[id - 15] : BALL_RGB[id === 0 ? 0 : id <= 8 ? id : id - 8];
+/**
+ * The colour of ball `id` as drawn (sRGB), for any ball: the cue ball, solids, stripes, the 8 and the new kinds.
+ * @param {number} id  @param {BallLook|null} [look]  this player's look (items 52 and 55)
+ */
+export function ballColour(id, look) {
+  return ballPaint(id, look).col;
 }
 const RIM_ANG = 2.0 * Math.PI / 180;    // the dark rim's width on the ball (an angle)
 const RIM_SHADE = 0.34;                 // the rim is the ball's colour times this
@@ -409,12 +463,14 @@ const BIG_LOOKS = {
 /**
  * The picture wrapped round a ball of the big table's new kinds (16 to 29), worked out per pixel on the sphere like
  * ballTexture: ivory and colour, a dark rim along every edge between them, and the number at +z and -z.
- * @param {number} id  16 to 22 white spots, 23 to 29 checker  @param {number} W  width (height is half)
+ * Item 52: also balls 1 to 7 (white spots) and 9 to 15 (checker) when this player picked those looks.
+ * @param {number} id  the number on the ball  @param {number} W  width (height is half)
+ * @param {'spots'|'checker'} painter  @param {number[]} col  the colour, sRGB
  */
-function bigTableBallTexture(id, W) {
-  const look = id >= 23 ? BIG_LOOKS.checker : BIG_LOOKS.spots;
+function bigTableBallTexture(id, W, painter, col) {
+  const look = painter === 'checker' ? BIG_LOOKS.checker : BIG_LOOKS.spots;
   const H = W / 2, data = new Uint8Array(W * H * 4);
-  const col = ballColour(id), rim = col.map(v => v * RIM_SHADE), g = glyph(id);
+  const rim = col.map(v => v * RIM_SHADE), g = glyph(id);
   const aa = Math.PI / H * 1.2, tanC = Math.tan(CIRCLE_ANG) * 1.02 / look.numberScale, cosLim = Math.cos(CIRCLE_ANG) - 0.05;
   const A = (yy, xx) => g[(yy * 256 + xx) * 4 + 3] / 255;
   for (let j = 0; j < H; j++) {

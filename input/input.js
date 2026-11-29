@@ -61,6 +61,18 @@ function typing(e) {
 }
 
 /**
+ * Something on a page panel the cursor can rest on (or the keyboard can reach): onEnter when the cursor or the focus
+ * comes onto it, onLeave when it goes.
+ * @param {HTMLElement} el
+ * @param {() => void} onEnter
+ * @param {() => void} onLeave
+ */
+export function bindHover(el, onEnter, onLeave) {
+  el.addEventListener('mouseenter', onEnter); el.addEventListener('focus', onEnter);
+  el.addEventListener('mouseleave', onLeave); el.addEventListener('blur', onLeave);
+}
+
+/**
  * A page button outside the table (title, lobby): calls fn on each click.
  * @param {HTMLElement} el
  * @param {() => void} fn

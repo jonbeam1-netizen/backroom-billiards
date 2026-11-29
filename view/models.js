@@ -3,7 +3,7 @@
 // cushion noses, the pocket holes and jaws sit exactly where the rules have them. Everything else (the rail's
 // wood, the corner castings, the pocket liners, the cabinet) is decoration added round them.
 import * as THREE from '../lib/three.module.min.js';
-import { feltSurfaceTexture, feltColourTexture, feltDetailNormal, woodTexture, ballTexture, cueTextures, makeRandom, radialTexture } from './textures.js';
+import { feltSurfaceTexture, feltColourTexture, feltDetailNormal, woodTexture, ballTexture, ballPaintKey, cueTextures, makeRandom, radialTexture } from './textures.js';
 
 /** Felt colours (sRGB), chosen to stay rich under the warm lamp light. */
 export const FELT_COLOURS = { green: 0x17643c, blue: 0x1a4f86, red: 0x6e1822, purple: 0x38227a, black: 0x0f141f };   // purple and black: item 37
@@ -494,24 +494,49 @@ export function buildTableModel(geom, table, feltColour, opts = {}) {
 const sphereCache = new Map();
 
 /**
+ * The picture for ball `id` at this quality with this player's look (items 52 and 55), from the picture store.
+ * The default look keeps the picture's old name ('ball' + id + ':' + size); another look adds how it is painted.
+ * @param {number} id  @param {Quality} q  @param {import('./textures.js').BallLook|null} [look]
+ * @returns {{map: THREE.Texture, key: string}}
+ */
+export function ballMap(id, q, look) {
+  const paint = ballPaintKey(id, look);
+  const key = 'ball' + id + ':' + q.ball + (paint ? ':' + paint : '');
+  const map = cached(key, () => ballTexture(id, q.ball, paint ? look : null));
+  map.anisotropy = q.anisotropy;
+  return { map, key };
+}
+/**
+ * Frees the ball pictures of looks that are no longer used (a look change would otherwise keep every look it was
+ * ever switched to). The default look's pictures are always kept, as before.
+ * @param {Set<string>} inUse  the picture names the balls use now
+ */
+export function freeUnusedBallMaps(inUse) {
+  for (const [key, tex] of texCache) {
+    if (/^ball\d+:\d+:/.test(key) && !inUse.has(key)) { tex.dispose(); texCache.delete(key); }
+  }
+}
+
+/**
  * One ball. id 0 is the cue ball.
  * @param {number} id
  * @param {number} radius
- * @param {{quality?: Quality, occlusion?: ReturnType<import('./occlusion.js').createOcclusion>}} [opts]
+ * @param {{quality?: Quality, occlusion?: ReturnType<import('./occlusion.js').createOcclusion>, look?: import('./textures.js').BallLook|null}} [opts]
+ *        look: this player's look for the balls (items 52 and 55), already fitted to the game (textures.js lookForGame)
  * @returns {THREE.Mesh}
  */
 export function buildBallModel(id, radius, opts = {}) {
   const q = opts.quality || QUALITY.high, occ = opts.occlusion;
   const key = radius + ':' + q.sphere.join('x');
   if (!sphereCache.has(key)) sphereCache.set(key, new THREE.SphereGeometry(radius, q.sphere[0], q.sphere[1]));
-  const map = cached('ball' + id + ':' + q.ball, () => ballTexture(id, q.ball));
-  map.anisotropy = q.anisotropy;
+  const { map, key: mapKey } = ballMap(id, q, opts.look);
   const mat = q.physical
     ? new THREE.MeshPhysicalMaterial({ map, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.035, specularIntensity: 0.6 })
     : new THREE.MeshStandardMaterial({ map, roughness: 0.12 });
   if (occ) occ.patch(mat, { balls: q.ballShadowsOnBalls, cue: true, ambient: true, floor: true, below: true, self: id });
   const m = new THREE.Mesh(sphereCache.get(key), mat);
   m.name = 'ball' + id;
+  m.userData.mapKey = mapKey;
   return m;
 }
 

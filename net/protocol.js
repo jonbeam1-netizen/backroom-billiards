@@ -12,13 +12,15 @@
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 7;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+export const PROTOCOL = 8;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
                              // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
                              // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack;
                              // 6: up to four players on the 12-foot table (item 42 stage 3): welcome carries the seat, new
                              //    messages seat and roster, rematch carries by, act/aim/nudge for players 0 to 3, the 'skip' action,
                              //    table size '12', refuse reasons 'fullBig' and 'running', resume.rematch is {list}
                              // 7: smaller balls (item 62): the settings carry ballSize; createGame opts carry it when it is not normal
+                             // 8: computer players (item 26): a roster seat may be 'cpu'; the host sends act and aim for
+                             //    those players (by = their seat), and they never send anything themselves
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;
@@ -130,12 +132,14 @@ const FIELDS = {
   /** host -> friend after a reconnect: everything needed to carry on. queue: actions known but not yet applied */
   resume: { game: 'number', opts: 'object', settings: 'object', state: 'object', seq: 'number', queue: 'array', rematch: 'object' },
   /** host -> friends, on every change: who is in, by player (0 the host, 1 to 3 the friends): '' (no one), 'in',
-   *  'lost' (lost the connection) or 'left' (left on purpose). skipping: that player's turns are skipped until they are
+   *  'lost' (lost the connection), 'left' (left on purpose) or 'cpu' (a computer player, item 26: the host's PC plays
+   *  for it, it never drops and is always ready for a rematch). skipping: that player's turns are skipped until they are
    *  back. waitFor: the player the table waits for now (-1: nobody), waitMs: how long the wait still lasts */
   roster: { seats: 'array', skipping: 'array', waitFor: 'number', waitMs: 'number' },
 
   // -- the table (practice.js, online mode)
-  /** both ways: a player's action (place, shoot, or skip: the host passes over a player who is away). seq counts
+  /** both ways: a player's action (place, shoot, or skip: the host passes over a player who is away; a computer
+   *  player's place and shoot come from the host with by = its seat, item 26). seq counts
    *  actions from 1 in each game; by = the player (0 host, 1 to 3 the friends). A friend sends its own to the host, the
    *  host sends its own and every friend's on to everyone else. pull (0 to 1) is only for drawing the cue's stroke */
   act: { game: 'number', seq: 'number', by: 'number', action: 'object', pull: 'number' },

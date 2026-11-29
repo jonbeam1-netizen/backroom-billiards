@@ -1,0 +1,6 @@
+{
+  "_about": "Item 55: the ball colours for colour-blind sight, each player's own choice in the settings (Ball colors). Seven colours, sRGB 0 to 255, for the seven places: balls 1 to 7, and every other kind's ball in the same place (9 to 15, 16 to 22, 23 to 29). The 8 stays black and the cue ball ivory. Worked out with tools/colour-blind-sets.py (run it to see how far apart they stay); change a colour here and run it again.",
+  "protan": [[255, 218, 71], [0, 91, 255], [254, 61, 146], [14, 175, 255], [46, 167, 158], [0, 161, 2], [223, 0, 91]],
+  "deutan": [[253, 220, 0], [0, 142, 255], [255, 71, 219], [179, 49, 150], [241, 61, 0], [19, 177, 146], [127, 28, 87]],
+  "tritan": [[233, 151, 1], [70, 79, 250], [171, 0, 0], [104, 22, 132], [0, 175, 253], [90, 152, 39], [175, 68, 246]]
+}

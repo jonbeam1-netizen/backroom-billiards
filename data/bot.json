@@ -1,0 +1,63 @@
+{
+  "_about": "The computer player (HANDOFF item 26), one level: a decent casual player. rules/bot.js reads every number here. Metres, seconds, degrees. How it chooses: it lists every legal ball and pocket, works out where the cue ball must hit (the ghost ball), drops shots whose way is blocked, whose cut is too thin or whose pocket it cannot enter, scores the rest, and plays the best few ahead with the real rules at a couple of speeds, each also a little off to both sides (as its own hand would be). It also tries a few plain legal hits (and, when no legal ball can be reached straight, shots off one cushion). It picks the best on average, then plays it with a small seeded error so it is human.",
+  "error": {
+    "_about": "Its hand. aimDeg: the typical aim error (one standard deviation, degrees). speedShare: the typical power error, as a share of the speed. breakAimDeg: the aim error on the break. All drawn from a seeded generator made from the game's seed, tick, shot count and player, so the same state gives the same shot.",
+    "aimDeg": 0.27,
+    "speedShare": 0.06,
+    "breakAimDeg": 0.6
+  },
+  "look": {
+    "_about": "What the computer tries in its head. potCandidates: how many of the best-scored pots it plays ahead. spreadDeg: how far to each side it also tries every pot (its own error, so it picks shots that still go in a little off). speedFactors: the speeds tried for a pot, as multiples of the least speed that gets the ball to the pocket. drawOffY / drawMaxCutDeg: on a fairly straight pot it also tries a little back spin (the tip this far below the centre, -1 to 1), which keeps the cue ball out of the pocket. safetyBalls and safetySpeeds: the plain legal hits tried (full ball and half ball each side) on that many of the nearest reachable balls. kickSpeeds: the speeds of the shots off one cushion, tried when no legal ball can be reached straight. sweepDirections: the last resort, evenly round the table. simTicks: the longest one look-ahead runs (60 a second). decisionTicks: the cap on all look-aheads for one shot together (ticks of play), so a decision always ends; measured cost on this PC is in HANDOFF.md.",
+    "potCandidates": 8,
+    "spreadDeg": 0.27,
+    "speedFactors": [1.5, 2.4],
+    "minSpeed": 0.7,
+    "maxPotSpeed": 5.5,
+    "drawOffY": -0.3,
+    "drawMaxCutDeg": 20,
+    "safetyBalls": 3,
+    "safetySpeeds": [1.3, 2.6],
+    "kickSpeeds": [2.2, 3.6],
+    "sweepDirections": 24,
+    "sweepSpeed": 2.2,
+    "simTicks": 1800,
+    "decisionTicks": 90000
+  },
+  "pots": {
+    "_about": "Which pots count as possible. maxCutDeg: thinner cuts are not tried. cornerMaxDeg / sideMaxDeg: how far off the pocket's own straight-in line a ball may come and still be tried (a corner takes a ball along the rail at 45). clearance: a ball nearer than this many ball widths to the way blocks it. lengthScale: metres that halve a pot's score (the cue ball's way plus the object ball's way).",
+    "maxCutDeg": 78,
+    "cornerMaxDeg": 56,
+    "sideMaxDeg": 50,
+    "clearance": 1.0,
+    "lengthScale": 1.2
+  },
+  "score": {
+    "_about": "How it judges a shot played ahead. win and lose: the game ends. keep: it sinks one of its own and shoots again; position adds up to this much for how good its next pot looks. pass: the turn goes on to the next player without a foul; leave takes off up to this much for how good the next player's pot looks. foul: any foul.",
+    "win": 1000,
+    "lose": -1000,
+    "keep": 100,
+    "position": 35,
+    "pass": 0,
+    "leave": 30,
+    "foul": -80
+  },
+  "place": {
+    "_about": "The cue ball in hand. distances: how far behind the ghost ball it tries to put the cue ball (metres), each straight in and turned angleDeg to each side. gridX x gridZ: a grid of other places tried over the allowed area. breakX: where across the table it breaks from (share of the half width, 0 the middle), breakBack: how far behind the line (metres).",
+    "distances": [0.18, 0.32, 0.5],
+    "angleDeg": 12,
+    "gridX": 9,
+    "gridZ": 7,
+    "breakX": 0.0,
+    "breakBack": 0.06
+  },
+  "breakShot": {
+    "_about": "The break: hard and square at the front ball of the rack. speed in m/s (the fastest any shot can be is physics shot.maxShotSpeed); offYs: the hit points tried in its head (a little below the centre keeps the cue ball in the middle of the table).",
+    "speed": 8.6,
+    "offYs": [0, -0.2]
+  },
+  "turn": {
+    "_about": "Used by the table screen, not by the rules. pauseSec: once it has chosen, it waits this long with the cue showing its aim before it shoots (and before it puts the cue ball down), so everyone sees whose shot it is. thinkMsPerFrame: how long it may think in one picture, so the game never freezes.",
+    "pauseSec": 0.5,
+    "thinkMsPerFrame": 6
+  }
+}

@@ -17,6 +17,9 @@
 //   tried again until it is free
 // - a friend keeps trying to reach the host again after any loss, until the host says bye
 // - both sides get back in touch with the PeerJS service after losing it
+// - computer players (item 26): the host can put a computer player in a free seat of the lobby (and take it out). Such a
+//   seat has no connection: it counts as in, it never drops, nobody new can take it, and it closes up with the others.
+//   The host's PC plays for it (practice.js); the seat list says 'cpu' for it.
 import { PROTOCOL, make, validate, makeCode, peerIdFor } from './protocol.js';
 
 /**
@@ -76,8 +79,9 @@ function tabIdentity(key) {
  * @property {number} busyMs        host: how long the code has been found still held (0 when not)
  * @property {number} lastBusyMs    host: how long the code was held the last time it came free (for the report)
  * @property {number} seat          this PC's player: 0 the host, 1 to 3 a friend (-1 not yet let in)
- * @property {string[]} seats       host: per player 0 to 3: '' (no one), 'in', 'lost' or 'left' (player 0, the host, is 'in')
- * @property {number} friends       host: how many seats friends hold (connected or not)
+ * @property {string[]} seats       host: per player 0 to 3: '' (no one), 'in', 'lost', 'left' or 'cpu' (a computer player, item 26;
+ *                                  player 0, the host, is 'in')
+ * @property {number} friends       host: how many seats friends and computer players hold (connected or not)
  */
 
 /**
@@ -102,8 +106,8 @@ export function createNet(o) {
   let joinFails = 0;
   let retryTimer = 0;
   // host
-  /** @type {({conn:any, guestId:string, lastHeard:number, link:boolean, reason:string}|null)[]} */
-  let seats = [null, null, null, null];   // index 1 to 3: the friends' seats (index 0 is the host itself)
+  /** @type {({conn:any, guestId:string, lastHeard:number, link:boolean, reason:string, bot?:boolean}|null)[]} */
+  let seats = [null, null, null, null];   // index 1 to 3: the friends' seats (index 0 is the host itself); bot: a computer player
   let maxFriends = 1;        // how many friends the lobby lets in (setRoom)
   let locked = false;        // the game runs: only returning players get in
   let gameSeats = 0;         // while locked: the friends' seats in the game (1 to gameSeats)
@@ -171,7 +175,7 @@ export function createNet(o) {
       const s = seats[i];
       if (!s) continue;
       friends++;
-      list[i] = s.link ? 'in' : s.reason === 'friendLeft' ? 'left' : 'lost';
+      list[i] = s.bot ? 'cpu' : s.link ? 'in' : s.reason === 'friendLeft' ? 'left' : 'lost';
       if (s.link) link = true;
     }
     const p = { seats: list, friends, link };
@@ -180,7 +184,9 @@ export function createNet(o) {
     set(p);
   }
   /** A seat's friend is heard from often enough to count as there. */
-  function alive(s) { return !!s && s.link && now() - s.lastHeard < T.friendAliveMs; }
+  function alive(s) { return !!s && (s.bot === true || (s.link && now() - s.lastHeard < T.friendAliveMs)); }
+  /** A computer player's seat (item 26): no connection, always in. */
+  function botSeat() { return { conn: null, guestId: 'cpu:' + Math.random().toString(36).slice(2, 10), lastHeard: 0, link: true, reason: '', bot: true }; }
   /**
    * Host: which seat a friend saying hello gets, or -1 (not let in).
    * @param {string} gid  their tab's id
@@ -457,6 +463,38 @@ export function createNet(o) {
     setRoom(r) {
       maxFriends = Math.max(1, Math.min(MAX_FRIENDS, r.max | 0));
       if (typeof r.players === 'number') { locked = true; gameSeats = Math.max(1, Math.min(MAX_FRIENDS, r.players - 1)); }
+    },
+    /**
+     * Host, in the lobby (item 26): a computer player takes the first free seat. Returns its seat, or -1 (no free seat,
+     * or the game has started).
+     * @returns {number}
+     */
+    addBot() {
+      if (st.role !== 'host' || locked) return -1;
+      for (let i = 1; i <= maxFriends; i++) if (!seats[i]) { seats[i] = botSeat(); seatStatus(); return i; }
+      return -1;
+    },
+    /**
+     * Host, in the lobby (item 26): the computer player in seat i goes; the seats after it close up. False when seat i
+     * is not a computer player's, or the game has started.
+     * @param {number} i
+     * @returns {boolean}
+     */
+    removeBot(i) {
+      if (st.role !== 'host' || locked || !seats[i] || seats[i].bot !== true) return false;
+      seats[i] = null;
+      closeUp(s => !!s);
+      seatStatus();
+      return true;
+    },
+    /**
+     * Host, taking up a kept match again (item 26): the computer players go back into their seats.
+     * @param {number[]} list  the seats (1 to 3)
+     */
+    setBots(list) {
+      if (st.role !== 'host' || !Array.isArray(list)) return;
+      for (const i of list) if (i >= 1 && i <= MAX_FRIENDS && !seats[i]) seats[i] = botSeat();
+      seatStatus();
     },
     /**
      * Host, at Start: the seats of friends who are not connected now are given up, the others close up (seats 1, 2,

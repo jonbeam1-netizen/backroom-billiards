@@ -84,8 +84,8 @@
   /* the frame round the small view from above (item 32): the picture itself is drawn into the canvas under it.
      Its place and size are set by view/gameView.js from data/controls.json camera.mini. */
   #miniFrame { position: absolute; left: 12px; bottom: 52px; width: 0; height: 0; box-sizing: border-box; pointer-events: none;
-    visibility: hidden; opacity: 0; border: 5px solid transparent; border-image: var(--wood-grain) 6; border-radius: 3px;
-    box-shadow: 0 4px 14px rgba(0,0,0,.7), inset 0 0 0 1px rgba(201,162,74,.75), inset 0 0 0 2px rgba(0,0,0,.45), inset 0 0 12px rgba(0,0,0,.45); }
+    visibility: hidden; opacity: 0; border: 0 solid transparent; border-radius: 3px;   /* no frame round the small view (Jon, 2026-11-29): just the table */
+    box-shadow: 0 4px 14px rgba(0,0,0,.6); }
   #hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: clamp(13px, 1.7vw, 15px);
     color: var(--ink); text-shadow: 0 1px 2px #000, 0 0 6px #000, 0 0 12px #000; padding: 0 12px; }
 
@@ -195,6 +195,10 @@
   #overPanel h2 { margin: 0; font-size: clamp(22px, 4.4vw, 34px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
   #note { margin: 12px 0 0; font-size: 14px; color: var(--ink-soft); min-height: 1em; }
   #note:empty { margin: 0; min-height: 0; }
+  /* a different version (HANDOFF item 57): the reason stands out on the join screen, so it does not read as being kicked */
+  #note.warn:not(:empty) { margin: 14px 0 0; padding: 10px 14px; font-size: clamp(15px, 2vw, 17px); line-height: 1.35; font-weight: 700;
+    color: #fff4d4; background: rgba(70,22,8,.82); border: 2px solid var(--brass-light); border-radius: 4px;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 4px 12px rgba(0,0,0,.5); text-align: left; }
   #overWait { margin: 0 0 12px; font-size: clamp(14px, 1.9vw, 16px); color: var(--brass-light); }
 
   /* ---- online: the join box and the lobby */
@@ -204,7 +208,7 @@
     border: 2px solid var(--brass); border-radius: 4px; box-shadow: inset 0 2px 6px rgba(0,0,0,.8); outline: none; }
   .codeInput:focus { border-color: var(--brass-light); }
   .label { font-size: clamp(13px, 1.8vw, 15px); color: var(--ink-soft); letter-spacing: .06em; }
-  #lobby h2 { margin: 0 0 6px; font-size: clamp(22px, 4vw, 30px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+  #lobby h2, #cpuPanel h2 { margin: 0 0 6px; font-size: clamp(22px, 4vw, 30px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
   #lobbyCode { font-size: clamp(40px, 9vw, 64px); font-weight: 700; letter-spacing: .25em; padding-left: .25em; line-height: 1.1; color: #fff4d4;
     text-shadow: 0 2px 0 rgba(0,0,0,.6), 0 0 16px rgba(255,230,170,.18); margin: 0 0 8px; }
   .players { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 0 0 12px; }
@@ -217,31 +221,45 @@
   .players.four div { min-width: 0; padding: 4px 8px; font-size: clamp(13px, 1.7vw, 15px); white-space: nowrap; }
   .players div.me { color: #fff4d4; font-weight: 700; background: rgba(20,60,34,.86); }
   #lobbyNote.warn { color: var(--brass-light); font-style: normal; }
+  /* item 26: the host's small plate on a seat ("+ Computer", "Take out"), on the same line as the seat's words */
+  .players div { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .players .seatBtn { min-width: 0; font-size: 12px; padding: 0 14px; line-height: 1.25; flex: none; margin: -3px 0; }   /* the seat box keeps its height */
+  .players .seatBtn::before { left: 5px; } .players .seatBtn::after { right: 5px; }
+  .players div.cpu span { font-style: italic; }
   /* the 12-foot lobby has a second row of seats: Start and Leave sit side by side so it still fits an 800 x 600 window */
-  #lobby.big .buttons { flex-direction: row; justify-content: center; flex-wrap: wrap; }
-  #lobby.big .buttons button { min-width: min(38vw, 170px); }
+  #lobby.big .buttons, #cpuPanel.big .buttons { flex-direction: row; justify-content: center; flex-wrap: wrap; }
+  #lobby.big .buttons button, #cpuPanel.big .buttons button { min-width: min(38vw, 170px); }
   .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px; }
   .settings button { min-width: 0; font-size: clamp(13px, 1.7vw, 15px); padding: 8px 18px; }
   /* an odd plate out at the end spans the whole row, so the grid stays even */
   .settings button:last-child:nth-child(odd) { grid-column: 1 / -1; }
   /* item 62: the last row is "balls shot off the table" with the short ball size plate beside it; the long one takes the
      rest of the row so its words stay on one line and the lobby keeps its height (the panel is a little wider for it) */
-  #lobby { max-width: min(92vw, 580px); }
+  #lobby, #cpuPanel { max-width: min(92vw, 580px); }
+  /* item 26: the number of computer players (12-foot table only) takes a whole row */
+  #cpuCount { grid-column: 1 / -1; }
   .settings .lastRow { grid-column: 1 / -1; display: flex; gap: 8px; }
-  .settings .lastRow #setBack { flex: 1 1 auto; }
-  .settings .lastRow #setBalls { flex: 0 0 auto; white-space: nowrap; padding-left: 22px; padding-right: 22px; }
-  #lobbyNote, #lobbyStatus { margin: 6px 0 10px; font-size: clamp(14px, 1.8vw, 16px); }
-  #lobbyNote { color: var(--ink-soft); font-style: italic; }
+  .settings .lastRow #setBack, .settings .lastRow #cpuBack { flex: 1 1 auto; }
+  .settings .lastRow #setBalls, .settings .lastRow #cpuBalls { flex: 0 0 auto; white-space: nowrap; padding-left: 22px; padding-right: 22px; }
+  #lobbyNote, #lobbyStatus, #cpuNote { margin: 6px 0 10px; font-size: clamp(14px, 1.8vw, 16px); }
+  #lobbyNote, #cpuNote { color: var(--ink-soft); font-style: italic; }
   #lobbyStatus { color: var(--ink); min-height: 1.3em; }
   @media (max-width: 460px) { .settings { grid-template-columns: 1fr; } .settings .lastRow { flex-direction: column; } }
   /* ---- the settings screen: a felt panel over the title or the table */
   #settingsLayer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box;
     background: rgba(2,1,0,.5); z-index: 20; }
   body.settings-open #title, body.settings-open #stamp, body.settings-open #hint, body.settings-open #fineNote { visibility: hidden; }
-  #settingsPanel { max-width: min(94vw, 540px); width: 100%; max-height: 100%; overflow-y: auto;
+  /* items 52, 55 and 65: the panel is taller now. The title and the Done plate stay put and only the rows between them
+     scroll when the window is too low for them all, so Done can always be reached */
+  #settingsPanel { max-width: min(94vw, 680px); width: 100%; max-height: 100%; overflow: hidden; display: flex; flex-direction: column;
     padding: clamp(10px, 2.4vh, 22px) clamp(14px, 4vw, 34px) clamp(10px, 2vh, 18px); }
-  #settingsPanel h2 { margin: 0 0 clamp(6px, 1.6vh, 14px); font-size: clamp(22px, 4vw, 30px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
-  .setGrid { display: grid; grid-template-columns: auto 1fr; gap: clamp(6px, 1.4vh, 12px) 16px; align-items: center; text-align: left; margin: 0 0 clamp(8px, 1.8vh, 14px); }
+  #settingsPanel h2 { flex: none; margin: 0 0 clamp(6px, 1.6vh, 14px); font-size: clamp(22px, 4vw, 30px); letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+  #settingsPanel > .buttons { flex: none; padding-top: 4px; }
+  .setGrid { display: grid; grid-template-columns: auto 1fr; gap: clamp(5px, 1.1vh, 12px) 16px; align-items: center; text-align: left; margin: 0 0 clamp(8px, 1.8vh, 14px);
+    flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; margin-right: -6px;
+    scrollbar-width: thin; scrollbar-color: var(--brass-dark) rgba(0,0,0,.25); }
+  /* while the rows scroll, a soft dark edge under them says there is more below */
+  .setGrid.scrolls { box-shadow: inset 0 -10px 10px -10px rgba(0,0,0,.8); }
   .setName { font-size: clamp(14px, 1.9vw, 16px); color: var(--ink); letter-spacing: .03em; white-space: nowrap; }
   .setCtl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
   .setCtl input[type=range] { flex: 1 1 140px; min-width: 110px; margin: 0; accent-color: var(--brass); cursor: pointer; }
@@ -264,11 +282,34 @@
   .choice button { flex: 1 1 0; padding: 6px 20px; min-width: max-content; white-space: nowrap; }
   /* five felt colors: two rows (three and two), each plate wide enough for its dot and its name */
   #feltChoice button { flex: 1 1 28%; white-space: nowrap; padding: 6px 20px; }
-  /* the small view from above (item 45): four plates, two by two, so each name clears the screws */
+  /* the small view from above (item 45): four plates, two by two, so each name clears the screws; in one row when the
+     panel is wide enough for all four (items 52, 55 and 65 made the panel taller, so every row saved counts) */
   #miniChoice button { flex: 1 1 40%; white-space: nowrap; }
   .sw { display: inline-block; width: 13px; height: 13px; margin: 0 7px -2px 0; border-radius: 50%; border: 1px solid rgba(40,25,5,.7);
     box-shadow: inset 0 1px 2px rgba(255,255,255,.25), 0 1px 1px rgba(255,240,200,.4); }
   .sw.green { background: #17643c; } .sw.blue { background: #1a4f86; } .sw.red { background: #6e1822; } .sw.purple { background: #38227a; } .sw.black { background: #14161b; }
+  /* the ball colors (item 55): four plates, two by two, so each name clears the screws */
+  #coloursChoice button { flex: 1 1 40%; white-space: nowrap; }
+  /* the preview of a color set: a strip of the game's own balls (1 to 7, the 8, the cue ball), floating by the row while a plate is hovered */
+  #coloursPreview { position: fixed; z-index: 5; pointer-events: none; padding: 5px; border-radius: 5px; border: 1px solid #6a4f16;
+    background: linear-gradient(180deg, #7a4a22, #5a3416); box-shadow: 0 6px 18px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,235,190,.25); }
+  #coloursPreview img { display: block; height: clamp(56px, 11vh, 96px); width: auto; max-width: calc(100vw - 40px); border-radius: 3px; }
+  /* the practice table's size (item 65): the same, two by two */
+  #tableChoice button { flex: 1 1 40%; white-space: nowrap; }
+  /* the small view and the practice table's size in one row when the panel is wide enough for all four (items 52, 55
+     and 65 made the panel taller, so every row saved counts) */
+  .choice { container-type: inline-size; }
+  @container (min-width: 430px) { #miniChoice button, #tableChoice button { flex-basis: 20%; } }
+  /* the solids and stripes looks (item 52): a small ball in each plate showing the look (blue, as the 2 and the 10) */
+  #solidsChoice button, #stripesChoice button { flex: 1 1 40%; white-space: nowrap; }
+  .bl { display: inline-block; width: 14px; height: 14px; margin: 0 7px -2px 0; border-radius: 50%; border: 1px solid rgba(40,25,5,.7);
+    box-shadow: inset -1px -2px 3px rgba(0,0,0,.4), 0 1px 1px rgba(255,240,200,.4); --c: #1c3ea6; --iv: #f6f0e0; }
+  .bl.solid { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), var(--c); }
+  .bl.stripe { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), linear-gradient(180deg, var(--iv) 0 24%, var(--c) 24% 76%, var(--iv) 76%); }
+  .bl.spots { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), radial-gradient(circle at 50% 12%, var(--iv) 0 1.4px, transparent 1.9px),
+    radial-gradient(circle at 85% 40%, var(--iv) 0 1.4px, transparent 1.9px), radial-gradient(circle at 72% 82%, var(--iv) 0 1.4px, transparent 1.9px),
+    radial-gradient(circle at 28% 82%, var(--iv) 0 1.4px, transparent 1.9px), radial-gradient(circle at 15% 40%, var(--iv) 0 1.4px, transparent 1.9px), var(--c); }
+  .bl.checker { background: radial-gradient(circle at 50% 50%, var(--iv) 0 2.5px, transparent 3px), conic-gradient(var(--c) 0 25%, var(--iv) 25% 50%, var(--c) 50% 75%, var(--iv) 75%); }
   @media (max-width: 460px) { .setGrid { grid-template-columns: 1fr; gap: 4px; } .setName { margin-top: 6px; } }
   /* the small line at the table while fine aim is kept on */
   #fineNote { position: absolute; left: 0; right: 0; bottom: 74px; text-align: center; font-size: 13px; letter-spacing: .04em; color: var(--brass-light);
@@ -330,12 +371,12 @@
 <div id="title">
   <div class="panel" id="titlePanel">
     <h1>Backroom Billiards</h1>
-    <p class="sub">8-ball for two</p>
+    <p class="sub">8-ball for two to four</p>
     <div class="buttons" id="titleButtons">
       <button id="resumeBtn" type="button" hidden>Resume online game</button>
       <button id="hostBtn" type="button">Host online game</button>
       <button id="joinBtn" type="button">Join online game</button>
-      <button id="matchBtn" type="button">Play 8-ball: two players, this PC</button>
+      <button id="cpuBtn" type="button">Play the computer</button>
       <button id="practiceBtn" type="button">Practice alone</button>
       <div class="pair">
         <button id="muteBtn" type="button">Sound: on</button>
@@ -356,7 +397,8 @@
     <h2>Online game</h2>
     <div class="label">Join code</div>
     <div id="lobbyCode">····</div>
-    <div class="players" id="playersBox"><div id="lobbyHost">Host</div><div id="lobbyFriend">Friend</div><div id="lobbyP3" hidden>Player 3</div><div id="lobbyP4" hidden>Player 4</div></div>
+    <!-- item 26: each friend's seat has a small plate for the host: "+ Computer" (the first open seat) or "Take out" -->
+    <div class="players" id="playersBox"><div id="lobbyHost"><span>Host</span></div><div id="lobbyFriend"><span>Friend</span><button class="seatBtn" type="button" hidden>+ Computer</button></div><div id="lobbyP3" hidden><span>Player 3</span><button class="seatBtn" type="button" hidden>+ Computer</button></div><div id="lobbyP4" hidden><span>Player 4</span><button class="seatBtn" type="button" hidden>+ Computer</button></div></div>
     <div class="settings">
       <!-- two short ones, the two foul rules side by side, then the view from above and the nudge, then balls shot off the
            table beside the ball size (item 62), so the lobby keeps its four rows -->
@@ -378,6 +420,30 @@
       <button id="leaveBtn" type="button">Leave</button>
     </div>
   </div>
+  <!-- item 26: "Play the computer" at this PC: the lobby's match settings without a join code; on the 12-foot table also
+       how many computer players (computerPanel.js) -->
+  <div class="panel" id="cpuPanel" hidden>
+    <h2>Play the computer</h2>
+    <div class="players" id="cpuPlayers"><div id="cpuSeat0" class="on me">You</div><div id="cpuSeat1" class="on">Computer</div><div id="cpuSeat2" class="on" hidden>Computer 2</div><div id="cpuSeat3" class="on" hidden>Computer 3</div></div>
+    <div class="settings">
+      <button id="cpuAim" type="button">Aim help</button>
+      <button id="cpuSize" type="button">Table</button>
+      <button id="cpuFoul" type="button">After a foul</button>
+      <button id="cpuNoHit" type="button">Cue ball hits nothing</button>
+      <button id="cpuTop" type="button">View from above</button>
+      <button id="cpuNudge" type="button">Nudge (W A S D)</button>
+      <div class="lastRow">
+        <button id="cpuBack" type="button">Balls shot off the table</button>
+        <button id="cpuBalls" type="button">Balls</button>
+      </div>
+      <button id="cpuCount" type="button" hidden>Computer players: 1</button>
+    </div>
+    <p id="cpuNote">Click a setting to change it.</p>
+    <div class="buttons">
+      <button id="cpuStartBtn" type="button">Start</button>
+      <button id="cpuBackBtn" type="button">Back</button>
+    </div>
+  </div>
 </div>
 <div id="stamp"></div>
 <div id="settingsLayer" hidden>
@@ -397,17 +463,35 @@
       <div class="setCtl choice" id="qualityChoice">
         <button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button>
       </div>
-      <div class="setName">Felt color</div>
-      <div class="setCtl choice" id="feltChoice">
-        <button type="button" data-v="green"><i class="sw green"></i>Green</button><button type="button" data-v="blue"><i class="sw blue"></i>Blue</button><button type="button" data-v="red"><i class="sw red"></i>Red</button><button type="button" data-v="purple"><i class="sw purple"></i>Purple</button><button type="button" data-v="black"><i class="sw black"></i>Black</button>
-      </div>
       <div class="setName">Small view</div>
       <div class="setCtl choice" id="miniChoice">
         <button type="button" data-v="small">Small</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="large">Large</button><button type="button" data-v="off">Off</button>
       </div>
+      <!-- the look of the table and the balls together: felt, ball colors (item 55), solids and stripes looks (item 52) -->
+      <div class="setName">Felt color</div>
+      <div class="setCtl choice" id="feltChoice">
+        <button type="button" data-v="green"><i class="sw green"></i>Green</button><button type="button" data-v="blue"><i class="sw blue"></i>Blue</button><button type="button" data-v="red"><i class="sw red"></i>Red</button><button type="button" data-v="purple"><i class="sw purple"></i>Purple</button><button type="button" data-v="black"><i class="sw black"></i>Black</button>
+      </div>
+      <div class="setName">Ball colors</div>
+      <div class="setCtl choice" id="coloursChoice">
+        <button type="button" data-v="normal">Normal</button><button type="button" data-v="protan">Red-weak</button><button type="button" data-v="deutan">Green-weak</button><button type="button" data-v="tritan">Blue-weak</button>
+      </div>
+      <div class="setName">Solids look</div>
+      <div class="setCtl choice" id="solidsChoice">
+        <button type="button" data-v="classic"><i class="bl solid"></i>Classic</button><button type="button" data-v="spots"><i class="bl spots"></i>White spots</button>
+      </div>
+      <div class="setName">Stripes look</div>
+      <div class="setCtl choice" id="stripesChoice">
+        <button type="button" data-v="classic"><i class="bl stripe"></i>Classic</button><button type="button" data-v="checker"><i class="bl checker"></i>Checker</button>
+      </div>
+      <p class="setNote">Only you see your felt and ball choices. The looks are for games with solids and stripes.</p>
       <p class="setNote" id="lookNote" hidden>The address set the picture quality or felt color for this run.</p>
-      <!-- item 62: only while the practice table is open -->
+      <!-- item 62: only while the practice table is open; item 65: its table size too -->
       <p class="setHead" id="practiceHead" hidden>Practice table</p>
+      <div class="setName" id="tableName" hidden>Table</div>
+      <div class="setCtl choice" id="tableChoice" hidden>
+        <button type="button" data-v="7">7-foot</button><button type="button" data-v="8">8-foot</button><button type="button" data-v="9">9-foot</button><button type="button" data-v="12">12-foot</button>
+      </div>
       <div class="setName" id="ballsName" hidden>Ball size</div>
       <div class="setCtl choice" id="ballsChoice" hidden>
         <button type="button" data-v="normal">Normal</button><button type="button" data-v="small">Small</button><button type="button" data-v="tiny">Tiny</button>
@@ -415,6 +499,8 @@
     </div>
     <div class="buttons"><button id="settingsDone" type="button">Done</button></div>
   </div>
+  <!-- the balls of a color set, shown while the cursor is on its plate (Jon, 2026-11-29) -->
+  <div id="coloursPreview" hidden><img id="coloursPreviewImg" alt=""></div>
 </div>
 <script type="module" src="./main.js"></script>
 </body>

@@ -25,6 +25,11 @@ export const QUALITY_CHOICES = ['low', 'medium', 'high'];
 export const FELT_CHOICES = ['green', 'blue', 'red', 'purple', 'black'];
 /** Item 45: the size of the small view from above while the balls roll (this player only, never sent). */
 export const MINI_CHOICES = ['small', 'medium', 'large', 'off'];
+/** Item 52: how balls 1 to 7 and 9 to 15 look in games with two kinds of ball (this player only, never sent). */
+export const SOLIDS_CHOICES = ['classic', 'spots'];
+export const STRIPES_CHOICES = ['classic', 'checker'];
+/** Item 55: the ball colours: normal, or a set for red-weak (protan), green-weak (deutan) or blue-weak (tritan) sight. */
+export const BALL_COLOUR_CHOICES = ['normal', 'protan', 'deutan', 'tritan'];
 export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
 
 /**
@@ -36,12 +41,16 @@ export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
  * @property {'low'|'medium'|'high'} quality   picture quality
  * @property {'green'|'blue'|'red'} felt       felt colour (this player only, never sent)
  * @property {'small'|'medium'|'large'|'off'} miniSize   the small view from above while the balls roll (item 45; this player only)
+ * @property {'classic'|'spots'} solids        item 52: the solids' look in games with two kinds of ball (this player only)
+ * @property {'classic'|'checker'} stripes     item 52: the stripes' look in games with two kinds of ball (this player only)
+ * @property {'normal'|'protan'|'deutan'|'tritan'} ballColours   item 55: the ball colours (this player only)
  * @property {SavedMatch|null} online
  */
 
 /** @returns {Settings} */
 export function defaultSettings() {
-  return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, quality: 'high', felt: 'green', miniSize: 'medium', online: null };
+  return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, quality: 'high', felt: 'green', miniSize: 'medium',
+    solids: 'classic', stripes: 'classic', ballColours: 'normal', online: null };
 }
 
 /** @param {any} m @returns {boolean} */
@@ -67,6 +76,9 @@ export function loadSettings() {
       if (QUALITY_CHOICES.includes(raw.quality)) s.quality = raw.quality;
       if (FELT_CHOICES.includes(raw.felt)) s.felt = raw.felt;
       if (MINI_CHOICES.includes(raw.miniSize)) s.miniSize = raw.miniSize;
+      if (SOLIDS_CHOICES.includes(raw.solids)) s.solids = raw.solids;
+      if (STRIPES_CHOICES.includes(raw.stripes)) s.stripes = raw.stripes;
+      if (BALL_COLOUR_CHOICES.includes(raw.ballColours)) s.ballColours = raw.ballColours;
       if (looksLikeMatch(raw.online)) {
         s.online = raw.online;
         if (!Array.isArray(s.online.queue)) s.online.queue = [];

@@ -1,7 +1,7 @@
 // The settings screen: a felt panel over the title or the table. It shows this player's choices and passes every
 // change on to main.js at once (main.js applies it and saves it). Nothing here is sent to the other player.
 // All mouse and keyboard handling goes through input/input.js.
-import { bindPageButton, bindSlider, bindPageKey } from './input/input.js';
+import { bindPageButton, bindSlider, bindPageKey, bindHover } from './input/input.js';
 import { AIM_SPEED_MIN, AIM_SPEED_MAX } from './save.js';
 
 // The aim sensitivity slider runs 0 to 100 on a curve (each step is the same share faster), so 1x sits near the
@@ -30,6 +30,10 @@ export function aimSpeedToSlider(v) {
  * @property {boolean} lookFromAddress   quality or felt was set by the address for this run
  * @property {boolean} [practiceOpen]   item 62: the practice table is open (its part of the panel shows)
  * @property {string} [practiceBalls]   item 62: the practice table's ball size: 'normal', 'small' or 'tiny'
+ * @property {string} [practiceTable]   item 65: the practice table's size: '7', '8', '9' or '12'
+ * @property {string} [solids]          item 52: 'classic' or 'spots'
+ * @property {string} [stripes]         item 52: 'classic' or 'checker'
+ * @property {string} [ballColours]     item 55: 'normal', 'protan', 'deutan' or 'tritan'
  */
 
 /**
@@ -52,8 +56,31 @@ export function createSettingsScreen(o) {
   for (const b of ui.qualityChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('quality', b.dataset.v); draw(); });
   for (const b of ui.feltChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('felt', b.dataset.v); draw(); });
   for (const b of ui.miniChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('miniSize', b.dataset.v); draw(); });
-  // item 62: the practice table's ball size (shown only while the practice table is open)
+  // items 52 and 55: the balls' look and colours (this player's own)
+  /** The choice groups that work the same way: [element, setting name, what the panel shows]. */
+  const groups = [[ui.solidsChoice, 'solids'], [ui.stripesChoice, 'stripes'], [ui.coloursChoice, 'ballColours']].filter(g => g[0]);
+  for (const [box, name] of groups) for (const b of box.querySelectorAll('button')) bindPageButton(b, () => { o.set(name, b.dataset.v); draw(); });
+  // the balls of a color set, shown by the row while the cursor (or the keyboard focus) is on its plate
+  const prev = ui.coloursPreview, prevImg = prev ? /** @type {HTMLImageElement} */ (prev.querySelector('img')) : null;
+  /** Puts the preview strip just above the Ball colors row (below it when there is no room above), centred on the row. */
+  function placePreview() {
+    if (!prev || prev.hidden) return;
+    const r = ui.coloursChoice.getBoundingClientRect(), w = prev.offsetWidth, h = prev.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const top = r.top - h - 8 >= 8 ? r.top - h - 8 : Math.min(window.innerHeight - h - 8, r.bottom + 8);
+    prev.style.left = Math.round(left) + 'px'; prev.style.top = Math.round(top) + 'px';
+  }
+  function showPreview(v) {
+    if (!prev || !prevImg || !open) return;
+    prevImg.onload = placePreview;
+    prevImg.src = new URL('./view/img/ball-colours-' + v + '.png', import.meta.url).href;
+    prev.hidden = false; placePreview();
+  }
+  function hidePreview() { if (prev) prev.hidden = true; }
+  if (prev && ui.coloursChoice) for (const b of ui.coloursChoice.querySelectorAll('button')) bindHover(b, () => showPreview(b.dataset.v), hidePreview);
+  // item 62: the practice table's ball size (shown only while the practice table is open); item 65: its table size
   if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('practiceBalls', b.dataset.v); draw(); });
+  if (ui.tableChoice) for (const b of ui.tableChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('practiceTable', b.dataset.v); draw(); });
   bindPageButton(ui.doneBtn, () => close());
   bindPageKey('Escape', () => { if (!open) return false; close(); });
 
@@ -76,12 +103,23 @@ export function createSettingsScreen(o) {
     ui.lookNote.hidden = !s.lookFromAddress;
     if (ui.practicePart) for (const el of ui.practicePart) if (el) el.hidden = !s.practiceOpen;
     if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceBalls));
+    if (ui.tableChoice) for (const b of ui.tableChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceTable));
+    for (const [box, name] of groups) for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s[name]));
+    showScroll();
   }
+  /** The rows scroll inside the panel when the window is too low for them all: a soft edge under them says so. */
+  function showScroll() {
+    if (ui.grid) ui.grid.classList.toggle('scrolls', ui.grid.scrollHeight > ui.grid.clientHeight + 1 && ui.grid.scrollTop + ui.grid.clientHeight < ui.grid.scrollHeight - 1);
+  }
+  if (ui.grid) { ui.grid.addEventListener('scroll', showScroll); window.addEventListener('resize', showScroll); }
+  /** The value pressed in a choice group, for window.GAME.debug. @param {HTMLElement} box */
+  const pressed = box => (box ? [...box.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '');
   function show() {
     if (open) { draw(); return; }
     open = true;
     draw();
     ui.layer.hidden = false;
+    showScroll();   // (only now does the panel have a height)
     document.body.classList.add('settings-open');
     o.onOpenChange(true);
   }
@@ -89,6 +127,7 @@ export function createSettingsScreen(o) {
     if (!open) return;
     open = false;
     if (document.activeElement && ui.layer.contains(document.activeElement)) /** @type {HTMLElement} */ (document.activeElement).blur();
+    hidePreview();
     ui.layer.hidden = true;
     document.body.classList.remove('settings-open');
     o.onOpenChange(false);
@@ -107,6 +146,7 @@ export function createSettingsScreen(o) {
       lookNote: !ui.lookNote.hidden,
       practicePart: !!(ui.ballsChoice && !ui.ballsChoice.hidden),
       practiceBalls: ui.ballsChoice ? [...ui.ballsChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '',
+      practiceTable: pressed(ui.tableChoice), solids: pressed(ui.solidsChoice), stripes: pressed(ui.stripesChoice), ballColours: pressed(ui.coloursChoice),
     }),
   };
 }

@@ -151,9 +151,11 @@ function clipLength(x, z, dx, dz, hw, hl, maxLen) {
  * @param {import('../rules/types.js').TableGeometry} geom
  * @param {{table:Object, physics:Object}} data
  * @param {Object} controls   data/controls.json
- * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', tracks?:Object, miniFrame?:HTMLElement|null, miniSize?:string, ballCount?:number}} [opts]
+ * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', tracks?:Object, miniFrame?:HTMLElement|null, miniSize?:string, ballCount?:number,
+ *   ballLook?:import('./textures.js').BallLook|null}} [opts]
  *        tracks: data/tracks.json (the tracks from play on the felt). miniFrame: the frame round the small view from above.
  *        ballCount: how many balls the games on this table have, the cue ball included (16; 23 or 30 on the big table, item 42).
+ *        ballLook: this player's look for the balls (items 52 and 55); the stage fits it to the game.
  */
 export function createGameView(canvas, geom, data, controls, opts = {}) {
   // item 62: the balls are drawn at the game's ball size (geom is built for it: geom.ballRadius). The camera behind the
@@ -167,7 +169,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   // the pale track a hard shot leaves is as wide as the ball's footprint, so it narrows with a smaller ball
   const tracks = createTracks(geom, opts.tracks && ballShare !== 1 && typeof opts.tracks.width === 'number' ? { ...opts.tracks, width: opts.tracks.width * ballShare } : opts.tracks);
-  const stage = createStage(renderer, geom, T, { cueLength: cueLen, quality: opts.quality || 'high', felt: opts.felt || 'green', marks: tracks, ballCount: opts.ballCount });
+  const stage = createStage(renderer, geom, T, { cueLength: cueLen, quality: opts.quality || 'high', felt: opts.felt || 'green', marks: tracks, ballCount: opts.ballCount, look: opts.ballLook || null });
   const NB = stage.balls.length;          // 16, or 23 or 30 on the big table (item 42)
   const scene = stage.scene, occ = stage.occ;
 
@@ -522,6 +524,8 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     strike(bx, by, bz, f) { strike = { t: 0, bx, by, bz, f: { ...f }, gap: controls.cue.restGap + f.pull * controls.cue.pullDistance }; },
     /** @param {'green'|'blue'|'red'} name */
     setFelt(name) { stage.setFelt(name); },
+    /** Items 52 and 55: the balls' look, at once. @param {import('./textures.js').BallLook|null} look */
+    setBallLook(look) { stage.setBallLook(look); },
     /** Picture quality. @param {'low'|'medium'|'high'} name */
     setQuality(name) { stage.setQuality(name); miniWarm = false; resize(); },
     snapCamera() { snap = true; },
@@ -810,7 +814,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     },
 
     info() {
-      return { quality: stage.quality, felt: stage.felt, frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
+      return { quality: stage.quality, felt: stage.felt, ballLook: stage.look, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },

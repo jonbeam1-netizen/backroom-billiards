@@ -12,7 +12,8 @@ import { bindPageButton, bindTextField } from './input/input.js';
 /** The table size that takes up to four players (item 42). */
 const BIG = '12';
 
-const LABEL = {
+/** The words on the lobby's setting plates (also used by the "Play the computer" panel, item 26). */
+export const LABEL = {
   aimHelp: v => 'Aim help: ' + v,
   foulRule: v => 'After a foul: ' + (v === 'behindLine' ? 'behind the line' : 'cue ball anywhere'),
   size: v => 'Table: ' + v + '-foot' + (v === BIG ? ', 2 to 4 players' : ''),
@@ -34,6 +35,14 @@ const FAILED = {
 };
 /** The name of a player by seat (0 is the host). */
 const nameOf = p => 'Player ' + (p + 1);
+/** A seat that is in the game: a friend who is connected, or a computer player (item 26). */
+const isIn = s => s === 'in' || s === 'cpu';
+/** Item 26: "Computer", or "Computer 1" to "Computer 3" when the seats hold more than one. */
+function cpuName(seats, p) {
+  const list = [];
+  for (let q = 0; q < seats.length; q++) if (seats[q] === 'cpu') list.push(q);
+  return list.length > 1 ? 'Computer ' + (list.indexOf(p) + 1) : 'Computer';
+}
 /** "Player 3", "Players 3 and 4", "Players 2, 3 and 4". */
 function names(list) {
   const n = list.map(p => String(p + 1));
@@ -89,6 +98,10 @@ export function createOnline(o) {
   const settingButtons = { aimHelp: ui.setAim, foulRule: ui.setFoul, size: ui.setSize, allowTop: ui.setTop, noHitFoul: ui.setNoHit, nudge: ui.setNudge, ballsBack: ui.setBack, ballSize: ui.setBalls };
   for (const name of Object.keys(settingButtons)) bindPageButton(settingButtons[name], () => cycleSetting(name));
   const slots = [ui.lobbyHost, ui.lobbyFriend, ui.lobbyP3, ui.lobbyP4];
+  // item 26: the host's small plate on a seat: "+ Computer" on the first open seat, "Take out" on a computer player's
+  const seatBtns = slots.map(el => (el ? el.querySelector('button') : null));
+  const seatText = el => (el ? el.querySelector('span') || el : null);
+  seatBtns.forEach((b, p) => { if (b) bindPageButton(b, () => seatButton(p)); });
 
   /** The title shows the normal buttons (and Resume when a match is kept). Called by main.js each time the title shows. */
   function showTitlePanel(note) {
@@ -97,13 +110,13 @@ export function createOnline(o) {
     const saved = o.savedMatch();
     ui.resumeBtn.hidden = !saved;
     if (saved) ui.resumeBtn.textContent = 'Resume online game ' + saved.code;
-    if (note !== undefined) ui.note.textContent = note;
+    if (note !== undefined) { ui.note.textContent = note; ui.note.classList.remove('warn'); }
   }
   function showJoin(note) {
     screen = 'join';
     ui.titlePanel.hidden = false; ui.lobby.hidden = true;
     ui.titleButtons.hidden = true; ui.joinBox.hidden = false;
-    ui.note.textContent = note || '';
+    ui.note.textContent = note || ''; ui.note.classList.remove('warn');
     ui.joinGoBtn.disabled = !isCode(ui.codeBox.value);
     try { ui.codeBox.focus(); } catch (e) { /* fine */ }
   }
@@ -148,6 +161,7 @@ export function createOnline(o) {
     net.host(saved.code);
     const players = saved.opts && (saved.opts.players === 3 || saved.opts.players === 4) ? saved.opts.players : 2;
     net.setRoom({ max: maxFriends(settings.size), players });
+    if (Array.isArray(saved.cpu)) net.setBots(saved.cpu);   // item 26: the computer players back in their seats
     openTable({ game: saved.game, opts: saved.opts, resume: saved });
   }
   /** Leave on purpose (Leave, Title): tell the others, and the host gives up the kept match. */
@@ -161,8 +175,7 @@ export function createOnline(o) {
   }
   function failed(reason) {
     const code = st && st.code ? st.code : '';
-    const text = reason === 'version'
-      ? 'Different versions: you have play-test ' + o.version + ', the other player has ' + (st && st.otherVersion ? st.otherVersion : 'another') + '. Both need the same version: reload the page.'
+    const text = reason === 'version' ? versionLine(st && st.otherVersion ? st.otherVersion : '')
       : (FAILED[reason] ? FAILED[reason](reason === 'taken' && !table ? '' : code) : 'Online play stopped: ' + reason);
     const wasGuest = role === 'guest';
     if (net) net.close(true);
@@ -170,6 +183,17 @@ export function createOnline(o) {
     if (table) { table.stop(); table = null; o.showTitle(); }
     if (wasGuest) { o.showTitle(); showJoin(text); ui.codeBox.value = code; ui.joinGoBtn.disabled = !isCode(code); }
     else { screen = 'title'; o.showTitle(); showTitlePanel(text); }
+    // a different version is the one reason a friend can fix at once: the line stands out (HANDOFF item 57)
+    ui.note.classList.toggle('warn', reason === 'version');
+  }
+  /**
+   * The line when this copy and the host's are different versions: which number each has, and what to do.
+   * @param {string} other  the other copy's play-test number ('' when it did not say)
+   */
+  function versionLine(other) {
+    const theirs = !other ? 'another version' : other === o.version ? 'a different copy of play-test ' + other : 'play-test ' + other;
+    return 'Different versions, so the game did not let you in. You have play-test ' + o.version + ', the host has ' + theirs +
+      '. Reload this page with Ctrl+F5 (both of you need the same version), then join again.';
   }
   /** How many friends a table size lets in. */
   function maxFriends(size) { return String(size) === BIG ? 3 : 1; }
@@ -180,7 +204,7 @@ export function createOnline(o) {
   function sendRoster(force) {
     if (role !== 'host' || !net || !st) return;
     roster.seats = (st.seats || ['in', '', '', '']).slice();
-    for (let p = 1; p < 4; p++) if (roster.seats[p] === 'in') roster.skipping[p] = false;
+    for (let p = 1; p < 4; p++) if (isIn(roster.seats[p])) roster.skipping[p] = false;
     const left = roster.waitFor >= 0 ? Math.max(0, roster.waitUntil - Date.now()) : 0;
     const msg = make.roster({ seats: roster.seats.slice(), skipping: roster.skipping.slice(), waitFor: roster.waitFor, waitMs: left });
     const sig = JSON.stringify([msg.seats, msg.skipping, msg.waitFor]);
@@ -252,7 +276,7 @@ export function createOnline(o) {
     const next = cleanSettings({ ...settings, [name]: value });
     lobbyWarn = '';
     if (name === 'size' && next.size !== BIG && st && st.friends > 1) {
-      lobbyWarn = 'The table stays 12-foot: only it takes more than one friend.';
+      lobbyWarn = 'The table stays 12-foot: only it takes more than two players.';
       if (screen === 'lobby') drawLobby();
       return false;
     }
@@ -285,24 +309,38 @@ export function createOnline(o) {
     ui.lobbyCode.textContent = code || '····';
     const up = !!(st && st.link);
     const big = settings.size === BIG;
+    const seats = lobbySeats();
     if (!big) {
-      // the 7, 8 and 9-foot tables: the host and one friend, as before
-      ui.lobbyHost.textContent = host ? 'Host: you' : 'Host: ' + (up ? 'connected' : 'not connected');
-      ui.lobbyFriend.textContent = host ? 'Friend: ' + (up ? 'connected' : 'waiting') : 'Friend: you';
+      // the 7, 8 and 9-foot tables: the host and one friend, as before (or a computer player in the friend's seat, item 26)
+      seatText(ui.lobbyHost).textContent = host ? 'Host: you' : 'Host: ' + (up ? 'connected' : 'not connected');
+      seatText(ui.lobbyFriend).textContent = seats[1] === 'cpu' ? cpuName(seats, 1) : host ? 'Friend: ' + (up ? 'connected' : 'waiting') : 'Friend: you';
       ui.lobbyHost.classList.toggle('on', host || up);
       ui.lobbyFriend.classList.toggle('on', !host || up);
       slots.forEach((el, i) => { if (el) { el.classList.remove('me'); if (i >= 2) el.hidden = true; } });
     } else {
-      const seats = lobbySeats();
       slots.forEach((el, p) => {
         if (!el) return;
         el.hidden = false;
         const s = seats[p] || '', mine = p === seat;
-        el.textContent = nameOf(p) + (mine ? ' (you)' : '') + ': ' + (p === 0 ? 'host' : s === 'in' ? 'in' : s === 'lost' ? 'reconnecting' : s === 'left' ? 'left' : 'open seat');
-        el.classList.toggle('on', s === 'in');
+        seatText(el).textContent = s === 'cpu' ? cpuName(seats, p)
+          : nameOf(p) + (mine ? ' (you)' : '') + ': ' + (p === 0 ? 'host' : s === 'in' ? 'in' : s === 'lost' ? 'reconnecting' : s === 'left' ? 'left' : 'open seat');
+        el.classList.toggle('on', isIn(s));
         el.classList.toggle('me', mine);
       });
     }
+    // item 26: the host's plates on the seats: "+ Computer" on the first open seat the table has room for, "Take out" on
+    // each computer player
+    const room = big ? 3 : 1;
+    let firstOpen = -1;
+    for (let p = 1; p <= room; p++) if (!seats[p]) { firstOpen = p; break; }
+    seatBtns.forEach((b, p) => {
+      if (!b) return;
+      const cpu = seats[p] === 'cpu';
+      b.hidden = !host || p === 0 || p > room || !(cpu || p === firstOpen);
+      const text = cpu ? 'Take out' : '+ Computer';
+      if (b.textContent !== text) b.textContent = text;
+    });
+    slots.forEach((el, p) => { if (el) el.classList.toggle('cpu', seats[p] === 'cpu'); });
     ui.playersBox.classList.toggle('four', big);
     ui.lobby.classList.toggle('big', big);
     for (const name of Object.keys(settingButtons)) {
@@ -322,11 +360,12 @@ export function createOnline(o) {
     if (role === 'host') {
       if (st.phase === 'opening') return st.reason === 'codeBusy' ? busyLine() : 'Getting a join code...';
       if (big) {
-        const n = (st.seats || []).filter(x => x === 'in').length;
+        const n = (st.seats || []).filter(isIn).length;
         if (n >= 2) return n + ' players are in' + (n < 4 ? ' (room for ' + (4 - n) + ' more)' : '') + '. Press Start when ready.';
         if (!st.server && st.phase === 'open') return 'Lost the join-code service. Reconnecting...';
         return 'Waiting for friends (up to three). Tell them the code: ' + code;
       }
+      if (st.seats && st.seats[1] === 'cpu') return 'The computer player is in. Press Start when you are ready.';   // item 26
       if (st.link) return 'Your friend is here. Press Start when you are ready.';
       if (st.reason === 'friendLost') return 'Your friend lost the connection. Waiting for them to come back with code ' + code + '.';
       if (st.reason === 'friendLeft') return 'Your friend left. Waiting for someone to join with code ' + code + '.';
@@ -392,6 +431,23 @@ export function createOnline(o) {
     return parts.join(' · ');
   }
 
+  // ---------------------------------------------------------------- computer players in seats (item 26)
+
+  /** Host: the seats that hold computer players now. */
+  function cpuSeats() {
+    const out = [];
+    if (st && st.seats) for (let p = 1; p < 4; p++) if (st.seats[p] === 'cpu') out.push(p);
+    return out;
+  }
+  /** Host, in the lobby: the plate on seat p: put a computer player in (the first open seat) or take it out. */
+  function seatButton(p) {
+    if (role !== 'host' || screen !== 'lobby' || !net || table || opening) return false;
+    lobbyWarn = '';
+    const ok = st && st.seats && st.seats[p] === 'cpu' ? net.removeBot(p) : net.addBot() >= 0;
+    if (screen === 'lobby') drawLobby();
+    return ok;
+  }
+
   // ---------------------------------------------------------------- the table
 
   /** @param {{game:number, opts:Object, resume:Object|null}} g */
@@ -410,7 +466,9 @@ export function createOnline(o) {
       /** friend: the host is connected; host: at least one friend is connected */
       up: () => !!(net && st && st.link),
       /** player p is connected now (the host always is, from its own PC) */
-      seatUp: p => (p === 0 ? (role === 'host' || !!(st && st.link)) : role === 'host' ? !!(st && st.seats && st.seats[p] === 'in') : roster.seats[p] === 'in'),
+      seatUp: p => (p === 0 ? (role === 'host' || !!(st && st.link)) : role === 'host' ? !!(st && st.seats && isIn(st.seats[p])) : isIn(roster.seats[p])),
+      /** item 26: player p is a computer player (the host's PC plays for it) */
+      isCpu: p => p > 0 && (role === 'host' ? !!(st && st.seats && st.seats[p] === 'cpu') : roster.seats[p] === 'cpu'),
       /** player p left on purpose (said bye) */
       seatLeft: p => (role === 'host' ? !!(st && st.seats && st.seats[p] === 'left') : roster.seats[p] === 'left'),
       /** host: the table waits for player p for ms more (p -1: for nobody); skipping: whose turns are skipped */
@@ -423,7 +481,7 @@ export function createOnline(o) {
       rematchSeats: () => (net ? net.rematchSeats() : [0, 1, 2, 3]),
       statusText: tableLine,
       leave: () => leave(),
-      save: snap => { if (role === 'host' && snap && st && st.code) o.saveMatch({ ...snap, code: st.code, side: 0, savedAt: Date.now() }); else if (role === 'host' && !snap) o.saveMatch(null); },
+      save: snap => { if (role === 'host' && snap && st && st.code) o.saveMatch({ ...snap, code: st.code, side: 0, savedAt: Date.now(), cpu: cpuSeats() }); else if (role === 'host' && !snap) o.saveMatch(null); },
     };
     try {
       table = await o.openTable(link);
@@ -447,7 +505,7 @@ export function createOnline(o) {
   window.addEventListener('pagehide', () => {
     if (role === 'host' && table && table.running() && !leftOnPurpose) {
       const snap = table.snapshot();
-      if (snap.state.phase !== 'over') o.saveMatch({ ...snap, code: st.code, side: 0, savedAt: Date.now() });
+      if (snap.state.phase !== 'over') o.saveMatch({ ...snap, code: st.code, side: 0, savedAt: Date.now(), cpu: cpuSeats() });
     }
     if (net) net.close(true);
   });
@@ -469,11 +527,16 @@ export function createOnline(o) {
       },
       status: () => ({ role, screen, seat, settings: { ...settings }, net: st ? { ...st } : null, table: !!table,
         lobbyLine: screen === 'lobby' ? ui.lobbyStatus.textContent : '', lobbyNote: screen === 'lobby' ? ui.lobbyNote.textContent : '',
-        lobbySlots: screen === 'lobby' ? slots.filter(el => el && !el.hidden).map(el => el.textContent) : [],
+        lobbySlots: screen === 'lobby' ? slots.filter(el => el && !el.hidden).map(el => seatText(el).textContent) : [],
         note: ui.note.textContent, tableLine: tableLine(),
         roster: { seats: roster.seats.slice(), skipping: roster.skipping.slice(), waitFor: roster.waitFor },
         startEnabled: !ui.startBtn.disabled && !ui.startBtn.hidden, resumeOffered: !ui.resumeBtn.hidden && !ui.titlePanel.hidden ? ui.resumeBtn.textContent : '' }),
       saved: () => o.savedMatch(),
+      /** Item 26, host in the lobby: a computer player into the first open seat; take out the one in seat p. */
+      addCpu: () => { const p = st && st.seats ? st.seats.findIndex((x, i) => i > 0 && !x) : -1; return p > 0 ? seatButton(p) : false; },
+      removeCpu: p => seatButton(p),
+      /** Item 26: the lobby's seat plates as shown now (their text, or '' when hidden). */
+      seatButtons: () => seatBtns.map(b => (b && !b.hidden ? b.textContent : '')),
       /** The connection breaks on this side (host: one friend's, by seat, or all). */
       drop: p => { if (net) net.debug.drop(p); },
       /** The connection silently stops carrying anything (only the keepalive notices). */
