@@ -13,7 +13,7 @@ import { skipTurn } from './party.js';
 
 export { spotBalls };
 export { KINDS, kindOfId, kindsInPlay, nextPlayer } from './party.js';   // the big table (item 42)
-export { BIG_SIZE } from './setup.js';
+export { BIG_SIZE, rackFrontZ } from './setup.js';   // rackFrontZ: item 75, where the rack's front ball is racked
 // the computer player (item 26): its choice of shot, in slices (startBotTurn, thinkBot, botAction) or all at once
 export { startBotTurn, thinkBot, botAction, chooseBotAction, legalBalls, listPotShots } from './bot.js';
 export { buildTable, createGame, canPlaceCue, firstContact, previewShot, hashState, cloneState, shooterTarget, ballsLeft, canNudge };

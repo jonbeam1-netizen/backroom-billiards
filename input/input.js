@@ -9,9 +9,10 @@
 //   turns the power state on: the aim is fixed and moving the mouse back along the cue draws the cue
 //   back (more power), forward eases it off; no button is held. A second left click on the table shoots
 //   at that power (a pull below minPullToShoot does nothing and the power stays on).
-// - A right click on the table goes to aiming, from idle or from power: the power goes back to nothing
-//   and the mouse aims. From aiming a left click or another right click goes back to idle (that left
-//   click never shoots and never starts the power).
+// - A right click on the table goes to aiming from idle: the mouse aims. From aiming a left click or
+//   another right click goes back to idle (that left click never shoots and never starts the power).
+//   Item 76: from power a right click lets go: back to idle, the power at nothing, the cursor free
+//   (before, it went to aiming).
 // - After every shot, after the cue ball is put down, and when you come to the table, you are idle.
 // - From above ('point' mode) there is no idle state unless controls.power.idleFromAbove is true: the
 //   power state is the start there, as before item 53, and a click from aiming goes back to it.
@@ -320,8 +321,13 @@ export function createInput(target, controls) {
         }
       }
     } else if (e.button === 2) {
-      if (cueMode()) {
-        wanted = !wanted;                         // right click: idle or power -> aiming; aiming -> idle (or power, see above)
+      if (cueMode() && powerOn && !wanted) {
+        // item 76 (Jon, 2026-11-29): a right click while the power is on lets go: back to idle, the power at
+        // nothing, the cursor free. It does not start aiming (that takes a right click from idle).
+        powerOn = false; pullPx = 0;
+        uncapture();
+      } else if (cueMode()) {
+        wanted = !wanted;                         // right click: idle -> aiming; aiming -> idle (without the idle state: power <-> aiming)
         pullPx = 0; powerOn = false;              // the power starts from nothing each time
         if (mode === 'aim') { if (wanted) capture(); else uncapture(); }
         else uncapture();                         // item 56: from above the cue points at the free cursor while aiming

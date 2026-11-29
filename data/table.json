@@ -9,7 +9,7 @@
     "12": { "length": 3.556, "width": 1.778 }
   },
   "racks": {
-    "_about": "Item 42, the big table for 3 or 4 players: the rows of the rack from the apex (on the foot spot) toward the rack end, by the number of balls. A row whose count is odd when the row before is even (or the other way) nests into the gaps of that row; a row with the same oddness as the row before sits a full ball behind it, each ball straight behind one of that row. spreadTries: how many seeded swaps are tried so that no kind of ball is bunched together. With 2 players the big table uses the 15-ball triangle.",
+    "_about": "Item 42, the racks for 3 or 4 players (on every table since item 75; 29 is also the practice table's 'Balls on the table: 29'): the rows of the rack from the apex (on the foot spot, see spots.rackMargin) toward the rack end, by the number of balls. A row whose count is odd when the row before is even (or the other way) nests into the gaps of that row; a row with the same oddness as the row before sits a full ball behind it, each ball straight behind one of that row. spreadTries: how many seeded swaps are tried so that no kind of ball is bunched together. With 2 players every table uses the 15-ball triangle.",
     "22": [1, 2, 3, 4, 5, 4, 3],
     "29": [1, 2, 3, 4, 5, 6, 5, 3],
     "spreadTries": 3000
@@ -43,7 +43,9 @@
     "lineZ": 0.25,
     "rackZ": 0.25,
     "_aboutBack": "Item 46, balls shot off the table go back on: such a ball is put on the foot spot (where the front ball of the rack sits), or if a ball is in the way, at the nearest free place behind it toward the rack end's cushion, tried every spotStep metres (in front of the spot only if the whole line behind it is taken).",
-    "spotStep": 0.0005
+    "spotStep": 0.0005,
+    "_aboutRackMargin": "Item 75, a rack that would not fit: the front ball of the rack sits on the foot spot, unless the back of the rack would then come closer than rackMargin metres to the end cushion (for example 29 huge balls on the 7-foot table). Then the whole rack moves up the table, toward the line, just far enough to leave rackMargin between its back ball and the end cushion. Every rack that keeps at least that much room stays exactly where it was.",
+    "rackMargin": 0.05
   },
   "floorY": -0.8,
   "lamps": {

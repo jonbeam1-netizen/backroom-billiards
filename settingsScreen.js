@@ -32,6 +32,7 @@ export function aimSpeedToSlider(v) {
  * @property {boolean} [practiceOpen]   item 62: the practice table is open (its part of the panel shows)
  * @property {string} [practiceBalls]   item 62: the practice table's ball size: 'normal', 'small', 'tiny', 'big' or 'huge' (item 66)
  * @property {string} [practiceTable]   item 65: the practice table's size: '7', '8', '9' or '12'
+ * @property {number} [practiceRack]    item 75: the balls on the practice table: 15 or 29
  * @property {string} [solids]          item 52: 'classic' or 'spots'
  * @property {string} [stripes]         item 52: 'classic' or 'checker'
  * @property {string} [ballColours]     item 55: 'normal', 'protan', 'deutan' or 'tritan'
@@ -75,7 +76,8 @@ export function createSettingsScreen(o) {
       aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice),
       picture: word(ui.qualityChoice) + ' · ' + word(ui.feltChoice) + ' felt',
       balls: word(ui.coloursChoice) + ' colors · ' + (s.solids === 'classic' && s.stripes === 'classic' ? 'classic' : word(ui.solidsChoice) + ', ' + word(ui.stripesChoice)),
-      practice: s.practiceOpen ? word(ui.tableChoice) + ' · ' + word(ui.ballsChoice) + ' balls' : '',
+      // item 75: "9-foot · normal balls · 15" (the last: the balls on the table)
+      practice: s.practiceOpen ? word(ui.tableChoice) + ' · ' + word(ui.ballsChoice) + ' balls' + (ui.rackChoice && word(ui.rackChoice) ? ' · ' + word(ui.rackChoice) : '') : '',
     };
     for (const t of tabs) {
       const name = t.dataset.tab, on = name === tab, away = name === 'practice' && !s.practiceOpen;
@@ -121,6 +123,8 @@ export function createSettingsScreen(o) {
   // item 62: the practice table's ball size (shown only while the practice table is open); item 65: its table size
   if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('practiceBalls', b.dataset.v); draw(); });
   if (ui.tableChoice) for (const b of ui.tableChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('practiceTable', b.dataset.v); draw(); });
+  // item 75: how many balls the practice table racks (15, or the 4 player game's 29)
+  if (ui.rackChoice) for (const b of ui.rackChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('practiceRack', Number(b.dataset.v)); draw(); });
   bindPageButton(ui.doneBtn, () => close());
   bindPageKey('Escape', () => { if (!open) return false; close(); });
 
@@ -145,6 +149,7 @@ export function createSettingsScreen(o) {
     if (ui.practicePart) for (const el of ui.practicePart) if (el) el.hidden = !s.practiceOpen;
     if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceBalls));
     if (ui.tableChoice) for (const b of ui.tableChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceTable));
+    if (ui.rackChoice) for (const b of ui.rackChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === String(s.practiceRack)));
     for (const [box, name] of groups) for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s[name]));
     drawTabs(s);
   }
@@ -182,7 +187,7 @@ export function createSettingsScreen(o) {
       lookNote: !ui.lookNote.hidden,
       practicePart: !!(ui.ballsChoice && !ui.ballsChoice.hidden),
       practiceBalls: ui.ballsChoice ? [...ui.ballsChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '',
-      practiceTable: pressed(ui.tableChoice), solids: pressed(ui.solidsChoice), stripes: pressed(ui.stripesChoice), ballColours: pressed(ui.coloursChoice),
+      practiceTable: pressed(ui.tableChoice), practiceRack: pressed(ui.rackChoice), solids: pressed(ui.solidsChoice), stripes: pressed(ui.stripesChoice), ballColours: pressed(ui.coloursChoice),
     }),
   };
 }

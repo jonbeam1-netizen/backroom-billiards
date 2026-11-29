@@ -33,8 +33,7 @@ export const GROUPS = [
   { head: 'Rules', cards: ['aimHelp', 'foulRule', 'noHitFoul'] },
   { head: 'Extras', cards: ['allowTop', 'nudge', 'ballsBack'] },
 ];
-/** The small words after the table's name: how many players that table takes. */
-export const SIZE_ASIDE = { big: '2 to 4 players', small: '2 players' };
+// (Item 75: the Table card no longer says how many players a table takes: every table takes 2 to 4.)
 
 /**
  * A small icon from the sprite in index.html.
@@ -76,7 +75,6 @@ function make(tag, cls, text) {
 export function buildSettingCards(root, prefix, onPick) {
   /** @type {Object<string, HTMLFieldSetElement>} */
   const boxes = {};
-  let sizeAside = null;
   const card = name => {
     const w = CARDS[name];
     const el = make('div', 'card');
@@ -84,7 +82,6 @@ export function buildSettingCards(root, prefix, onPick) {
     top.appendChild(make('span', 'cic')).appendChild(icon(w.icon));
     const nm = top.appendChild(make('span', 'cname', w.name));
     if (w.keys) for (const k of w.keys) nm.appendChild(make('kbd', '', k));
-    if (name === 'size') sizeAside = top.appendChild(make('span', 'caside', ''));
     const box = /** @type {HTMLFieldSetElement} */ (el.appendChild(make('fieldset', 'seg')));
     box.id = prefix + w.id;
     box.setAttribute('aria-label', w.name);
@@ -117,7 +114,6 @@ export function buildSettingCards(root, prefix, onPick) {
         for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === String(settings[name])));
         box.disabled = !!readOnly;
       }
-      if (sizeAside) sizeAside.textContent = settings.size === '12' ? SIZE_ASIDE.big : SIZE_ASIDE.small;
     },
     /** The value the card shows chosen now (read from its pressed tile; undefined when none is). */
     plate(name) {

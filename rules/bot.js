@@ -31,6 +31,7 @@ import { applyMatchAction, recordShot, judgeShot, shooterTarget } from './match.
 import { canPlaceCue } from './contact.js';
 import { kindOfId, freeKinds } from './party.js';
 import { nextRandom } from './rng.js';
+import { rackFrontZ } from './setup.js';
 
 /** @typedef {import('./types.js').GameState} GameState */
 /** @typedef {import('./types.js').Action} Action */
@@ -95,7 +96,7 @@ export function startBotTurn(state, data, cfg) {
     job.done = true;
     return job;
   }
-  if (s.breakShot) listBreak(job, base, cfg, geo, k);
+  if (s.breakShot) listBreak(job, base, data, cfg, geo, k);
   else {
     listPots(job, base, data, cfg, geo, k);
     listSafeties(job, base, cfg, geo, k);
@@ -433,14 +434,18 @@ function listSweep(job, s, cfg, k) {
   }
 }
 
-/** The break: hard and square at the front ball of the rack (the ball nearest the foot spot). */
-function listBreak(job, s, cfg, geo, k) {
+/**
+ * The break: hard and square at the front ball of the rack (the ball nearest where the front ball was racked: the foot
+ * spot, or item 75, further up the table when the rack had to move up to fit).
+ */
+function listBreak(job, s, data, cfg, geo, k) {
   const cue = s.balls[0];
+  const fz = rackFrontZ(s, data, geo, k);
   let front = -1, best = Infinity;
   for (let i = 1; i < s.balls.length; i++) {
     const b = s.balls[i];
     if (b.where !== 'table') continue;
-    const d = (b.x - geo.rackX) * (b.x - geo.rackX) + (b.z - geo.rackZ) * (b.z - geo.rackZ);
+    const d = (b.x - geo.rackX) * (b.x - geo.rackX) + (b.z - fz) * (b.z - fz);
     if (d < best) { best = d; front = i; }
   }
   if (front < 0) return;

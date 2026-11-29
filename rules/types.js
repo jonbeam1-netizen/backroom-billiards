@@ -236,13 +236,15 @@
 //
 // Jon's rules (HANDOFF.md item 42, 2026-11-28) and the readings written there:
 // - Every match on the 12-foot table (size '12'), and every match with 3 or 4 players, plays by these rules; the
-//   2 player game on the 7, 8 and 9-foot tables does not (it keeps every rule above).
+//   2 player game on the 7, 8 and 9-foot tables does not (it keeps every rule above). Item 75 (2026-11-29): 3 and 4
+//   players on every table size (7, 8, 9 and 12-foot).
 // - Kinds of ball: solids 1 to 7, stripes 9 to 15, white spots 16 to 22 ('spots'), checker 23 to 29 ('checker'),
 //   and the 8. With 4 players all four kinds are racked (29 balls), with 3 solids, stripes and white spots (22 balls),
 //   with 2 solids and stripes (the 15-ball triangle). Ball.kind can then also be 'spots' or 'checker'.
 // - The rack: 29 balls as a kite (rows of 1, 2, 3, 4, 5, 6, 5, 3 from the apex), 22 as rows of 1, 2, 3, 4, 5, 4, 3
 //   (data/table.json racks), the apex on the foot spot, the 8 in the slot nearest the middle, the kinds spread so no
-//   kind is bunched (seeded), the same gap and jitter as the triangle.
+//   kind is bunched (seeded), the same gap and jitter as the triangle. Item 75: a rack that would come nearer than
+//   data/table.json spots.rackMargin to the end cushion moves up the table just far enough (setup.js rackApexZ).
 // - The turn order is drawn at random (seeded) at the start of the first game; the first player in it breaks. On a
 //   rematch the winner breaks and the order carries on from them (createGame opts.order and opts.breaker).
 // - The break: as the 2 player game, the 8 dropping or leaving the table on the break racks again, the same breaker.

@@ -284,7 +284,7 @@
   </div>
 
   <!-- item 26: "Play the computer" at this PC: the lobby's match settings without a join code, and how many computer
-       players (2 or 3 only on the 12-foot table) -->
+       players (1 to 3 on every table, item 75) -->
   <div class="club wide" id="cpuPanel" hidden>
     <div class="gilt"><div class="leather">
       <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
@@ -302,7 +302,6 @@
         <div class="card count-card">
           <div class="ctop"><span class="cic"><svg><use href="#i-cpu"/></svg></span><span class="cname">Computer players</span></div>
           <fieldset class="seg" id="cpuCount" aria-label="Computer players"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button></fieldset>
-          <div class="cnote" id="cpuCountNote"><svg><use href="#i-lock"/></svg><span>2 or 3 only on the 12-foot table</span></div>
         </div>
       </section>
       <section class="mright">
@@ -408,6 +407,11 @@
             <div class="card" id="ballsCard" hidden>
               <div class="ctop"><span class="cic"><svg><use href="#i-balls"/></svg></span><span class="cname">Ball size</span></div>
               <fieldset class="seg" id="ballsChoice" aria-label="Practice ball size" hidden><button type="button" data-v="tiny">tiny</button><button type="button" data-v="small">small</button><button type="button" data-v="normal">normal</button><button type="button" data-v="big">big</button><button type="button" data-v="huge">huge</button></fieldset>
+            </div>
+            <!-- item 75: 15 balls, or the 29 of the 4 player game -->
+            <div class="card" id="rackCard" hidden>
+              <div class="ctop"><span class="cic"><svg><use href="#i-rack"/></svg></span><span class="cname">Balls on the table</span></div>
+              <fieldset class="seg" id="rackChoice" aria-label="Balls on the practice table" hidden><button type="button" data-v="15">15</button><button type="button" data-v="29">29</button></fieldset>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 // Every message the two PCs send each other, in this one file (build rule 10).
 // Messages are plain objects with a `type` and are sent as JSON through PeerJS.
-// The host is player 0. The friends are players 1, 2 and 3 (seats), in the order they joined; on the 7, 8 and 9-foot
-// tables only one friend is let in (player 1), on the 12-foot table up to three (item 42 stage 3).
+// The host is player 0. The friends are players 1, 2 and 3 (seats), in the order they joined: up to three on every
+// table (item 42 stage 3 on the 12-foot table; item 75 on every size).
 // The host's PC is the hub: every friend talks only to the host, the host puts every action in one order and
 // sends it on to all the others.
 //
@@ -12,7 +12,7 @@
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 9;   // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+export const PROTOCOL = 10;  // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
                              // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
                              // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack;
                              // 6: up to four players on the 12-foot table (item 42 stage 3): welcome carries the seat, new
@@ -22,6 +22,9 @@ export const PROTOCOL = 9;   // 2: the lobby settings and the createGame opts ca
                              // 8: computer players (item 26): a roster seat may be 'cpu'; the host sends act and aim for
                              //    those players (by = their seat), and they never send anything themselves
                              // 9: bigger balls (item 66): the settings' ballSize may also be 'big' or 'huge'
+                             // 10: 3 and 4 players on every table (item 75): the lobby takes up to three friends on
+                             //     every size, start opts carry players 3 or 4 on any size, and a rack that would not
+                             //     fit moves up the table (the start state of such games is new)
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;
@@ -55,7 +58,7 @@ export function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
  * @typedef {Object} MatchSettings
  * @property {'short'|'full'|'none'} aimHelp
  * @property {'anywhere'|'behindLine'} foulRule   where the cue ball goes after a foul
- * @property {'7'|'8'|'9'|'12'} size              table size in feet; '12' is the big table for 2 to 4 players (item 42)
+ * @property {'7'|'8'|'9'|'12'} size              table size in feet; every size takes 2 to 4 players (item 75)
  * @property {boolean} allowTop                   the view from above may be used (placing the cue ball always uses it)
  * @property {boolean} noHitFoul                  the cue ball touching no ball is a foul (default: not a foul)
  * @property {boolean} nudge                      the nudge joke (W A S D while the balls roll) works in this match (default: off)
@@ -113,9 +116,9 @@ const FIELDS = {
   hello: { protocol: 'number', version: 'string', guestId: 'string' },
   /** host -> friend: you are in, as player `seat` (1, 2 or 3) */
   welcome: { protocol: 'number', version: 'string', seat: 'number' },
-  /** host -> friend: you are not let in. reason 'full' (two players already, 7, 8 and 9-foot tables), 'fullBig' (four
-   *  players already, 12-foot table), 'running' (the game has started and no seat is free) or 'version' (different
-   *  play-test number or protocol) */
+  /** host -> friend: you are not let in. reason 'fullBig' (four players already, any table since item 75), 'running'
+   *  (the game has started and no seat is free) or 'version' (different play-test number or protocol); 'full' (two
+   *  players already) is only sent by a host whose room takes one friend, which no table does since item 75 */
   refuse: { reason: 'string', version: 'string' },
   /** both ways, every keepalive: still here */
   ping: {},

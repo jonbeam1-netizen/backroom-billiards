@@ -2,7 +2,7 @@
 // going through dropped connections and a closed host game. The table itself (practice.js, mode 'online')
 // plays the match; net/net.js is the connection; net/protocol.js lists every message.
 //
-// Up to four players (item 42 stage 3): only on the 12-foot table can more than one friend join. The host's PC is the
+// Up to four players (item 42 stage 3; item 75: on every table, up to three friends can join). The host's PC is the
 // hub: each friend talks only to the host, and the host sends on what the others need. The host also keeps the list
 // of who is in (the roster) and sends it to everyone, so each PC can say who dropped.
 import { createNet } from './net/net.js';
@@ -10,8 +10,13 @@ import { make, cleanCode, isCode, cleanSettings, keptMatchSettings, defaultSetti
 import { bindPageButton, bindTextField } from './input/input.js';
 import { buildSettingCards, icon } from './menuCards.js';
 
-/** The table size that takes up to four players (item 42). */
+/**
+ * The table size whose matches play by the big table's rules also with 2 players (item 42, rules/setup.js BIG_SIZE):
+ * at the table it keeps the lines of up to four players. Since item 75 every size takes up to four players.
+ */
 const BIG = '12';
+/** Item 75: the friends the lobby lets in, on every table. */
+const MAX_FRIENDS = 3;
 
 /**
  * A setting and its value in words, as the old lobby plates said it (item 69: the cards show the same by their
@@ -20,7 +25,7 @@ const BIG = '12';
 export const LABEL = {
   aimHelp: v => 'Aim help: ' + v,
   foulRule: v => 'After a foul: ' + (v === 'behindLine' ? 'behind the line' : 'cue ball anywhere'),
-  size: v => 'Table: ' + v + '-foot' + (v === BIG ? ', 2 to 4 players' : ''),
+  size: v => 'Table: ' + v + '-foot',   // item 75: every table takes 2 to 4 players, so it no longer says so
   allowTop: v => 'View from above: ' + (v ? 'allowed' : 'off'),
   noHitFoul: v => 'Cue ball hits nothing: ' + (v ? 'foul' : 'no foul'),
   nudge: v => 'Nudge (W A S D): ' + (v ? 'on' : 'off'),
@@ -42,17 +47,15 @@ const FAILED = {
  * and change; Jon has not confirmed them yet.
  */
 const WORDS = {
-  hintHost: 'Your friend types this in to join.',
-  hintHostBig: 'Your friends type this in to join.',
+  // item 75: every table has the four seats (the words of the 12-foot lobby before)
+  hintHost: 'Your friends type this in to join.',
   hintGuest: 'The join code of this game.',
-  seeHost: ['You change these.', 'Your friend sees them.'],
-  seeHostBig: ['You change these.', 'Your friends see them.'],
+  seeHost: ['You change these.', 'Your friends see them.'],
   seeGuest: ['The host chooses these.', 'You see them as they change.'],
   taken: (n, of) => n + ' of ' + of + ' taken',
-  host: 'Host', friend: 'Friend', open: 'Open seat',
-  waitFriend: 'waiting for your friend', waitAny: 'waiting for a friend',
+  open: 'Open seat', waitAny: 'waiting for a friend',
   cpuSub: 'computer player', friendSub: 'Friend',
-  connected: 'Connected', notConnected: 'Not connected', reconnecting: 'Reconnecting', left: 'Left', hostTag: 'Host',
+  connected: 'Connected', reconnecting: 'Reconnecting', left: 'Left', hostTag: 'Host',
   you: '(you)', hostAside: '(host)',
   add: '+ Computer', remove: 'Remove',
   copy: 'Copy', copied: 'Copied', copyFailed: 'Copy did not work',
@@ -243,7 +246,7 @@ export function createOnline(o) {
     role = 'host'; settings = defaultSettings(); leftOnPurpose = false; linkWas = false; seat = 0; seatsWas = ['in', '', '', '']; lobbyWarn = '';
     freshRoster();
     st = null; showLobby();
-    try { (await getNet()).host(); net.setRoom({ max: maxFriends(settings.size) }); } catch (e) { failed('unreachable'); }
+    try { (await getNet()).host(); net.setRoom({ max: maxFriends() }); } catch (e) { failed('unreachable'); }
   }
   async function joinGame(text) {
     const code = cleanCode(text);
@@ -264,7 +267,7 @@ export function createOnline(o) {
     try { await getNet(); } catch (e) { failed('unreachable'); return; }
     net.host(saved.code);
     const players = saved.opts && (saved.opts.players === 3 || saved.opts.players === 4) ? saved.opts.players : 2;
-    net.setRoom({ max: maxFriends(settings.size), players });
+    net.setRoom({ max: maxFriends(), players });
     if (Array.isArray(saved.cpu)) net.setBots(saved.cpu);   // item 26: the computer players back in their seats
     openTable({ game: saved.game, opts: saved.opts, resume: saved });
   }
@@ -299,8 +302,13 @@ export function createOnline(o) {
     return 'Different versions, so the game did not let you in. You have play-test ' + o.version + ', the host has ' + theirs +
       '. Reload this page with Ctrl+F5 (both of you need the same version), then join again.';
   }
-  /** How many friends a table size lets in. */
-  function maxFriends(size) { return String(size) === BIG ? 3 : 1; }
+  /** How many friends the lobby lets in: three on every table size (item 75; before, only the 12-foot table took more than one). */
+  function maxFriends() { return MAX_FRIENDS; }
+  /**
+   * The table shows the lines of up to four players (who dropped, whose turns are skipped): on the 12-foot table (also
+   * with 2 players, as before item 75) and in a match that opened with 3 or 4 players on any table. Set when the table opens.
+   */
+  let matchBig = false;
 
   // ---------------------------------------------------------------- the roster (who is in)
 
@@ -374,19 +382,14 @@ export function createOnline(o) {
     trySet(name, value);
   }
   /**
-   * Host: change a lobby setting. Leaving the 12-foot table while more than one friend is in is refused (only the
-   * 12-foot table takes more than one friend), with a short line saying why.
+   * Host: change a lobby setting. Item 75: every table takes up to four players, so the table size can change whoever
+   * is in (before, leaving the 12-foot table with more than one friend in was refused); nobody is sent away.
    */
   function trySet(name, value) {
     const next = cleanSettings({ ...settings, [name]: value });
     lobbyWarn = '';
-    if (name === 'size' && next.size !== BIG && st && st.friends > 1) {
-      lobbyWarn = 'The table stays 12-foot: only it takes more than two players.';
-      if (screen === 'lobby') drawLobby();
-      return false;
-    }
     settings = next;
-    if (net) { net.setRoom({ max: maxFriends(settings.size) }); net.send(make.lobby(settings)); }
+    if (net) { net.setRoom({ max: maxFriends() }); net.send(make.lobby(settings)); }
     if (screen === 'lobby') drawLobby();
     return true;
   }
@@ -396,7 +399,7 @@ export function createOnline(o) {
     const players = net.lock();
     if (players < 2) return;
     const opts = { size: settings.size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: settings.foulRule, noHitFoul: settings.noHitFoul === true, nudge: settings.nudge === true, ballsBack: settings.ballsBack === true };
-    if (settings.size === BIG && players > 2) opts.players = players;
+    if (players > 2) opts.players = players;   // item 75: 3 or 4 players on any table
     if (settings.ballSize !== 'normal') opts.ballSize = settings.ballSize;   // item 62: only when not normal, like the game state
     net.send(make.start(1, opts, settings));
     openTable({ game: 1, opts, resume: null });
@@ -410,22 +413,12 @@ export function createOnline(o) {
     return r;
   }
   /**
-   * What each seat shows (item 69). `line` keeps the old lobby's words for the seat ("Host: you", "Player 2: in", ...).
-   * @returns {Array<{name:string, aside?:string, sub?:string, state?:string, kind?:string, tag?:string, open?:boolean, me?:boolean, line:string}|null>}
+   * What each seat shows (item 69). `line` keeps the old lobby's words for the seat ("Player 1 (you): host", "Player 2:
+   * in", ...). Item 75: the four seats on every table (the 7, 8 and 9-foot tables had the host and one friend).
+   * @returns {Array<{name:string, aside?:string, sub?:string, state?:string, kind?:string, tag?:string, open?:boolean, me?:boolean, line:string}>}
    */
-  function seatRecords(host, big, seats, up) {
+  function seatRecords(seats) {
     const W = WORDS;
-    if (!big) {
-      // the 7, 8 and 9-foot tables: the host and one friend (or a computer player in the friend's seat, item 26)
-      const r0 = host ? { name: W.host, aside: W.you, me: true, line: 'Host: you' }
-        : { name: W.host, state: up ? W.connected : W.notConnected, kind: up ? 'ok' : 'lost', line: 'Host: ' + (up ? 'connected' : 'not connected') };
-      let r1;
-      if (seats[1] === 'cpu') r1 = { name: cpuName(seats, 1), sub: W.cpuSub, line: cpuName(seats, 1) };
-      else if (!host) r1 = { name: W.friend, aside: W.you, me: true, line: 'Friend: you' };
-      else if (up) r1 = { name: W.friend, state: W.connected, kind: 'ok', line: 'Friend: connected' };
-      else r1 = { name: W.open, sub: W.waitFriend, open: true, line: 'Friend: waiting' };
-      return [r0, r1, null, null];
-    }
     return [0, 1, 2, 3].map(p => {
       const s = seats[p] || '', mine = p === seat, n = nameOf(p);
       if (s === 'cpu') return { name: cpuName(seats, p), sub: W.cpuSub, line: cpuName(seats, p) };
@@ -442,17 +435,16 @@ export function createOnline(o) {
     const host = role === 'host', code = st && st.code ? st.code : '';
     drawLobbyCode(code);
     const up = !!(st && st.link);
-    const big = settings.size === BIG;
     const seats = lobbySeats();
-    const recs = seatRecords(host, big, seats, up);
+    const recs = seatRecords(seats);
     slots.forEach((el, p) => {
       if (!el) return;
       el.hidden = !recs[p];
       if (recs[p]) drawSeat(el, recs[p]);
     });
     // item 26: the host's plates on the seats: "+ Computer" on the first open seat the table has room for, "Remove" on
-    // each computer player
-    const room = big ? 3 : 1;
+    // each computer player (item 75: room for three on every table)
+    const room = MAX_FRIENDS;
     let firstOpen = -1;
     for (let p = 1; p <= room; p++) if (!seats[p]) { firstOpen = p; break; }
     seatBtns.forEach((b, p) => {
@@ -463,16 +455,16 @@ export function createOnline(o) {
     });
     slots.forEach((el, p) => { if (el) el.classList.toggle('cpu', seats[p] === 'cpu'); });
     if (ui.seatCount) ui.seatCount.textContent = WORDS.taken(seats.slice(0, room + 1).filter(isIn).length, room + 1);
-    if (ui.lobbyHint) ui.lobbyHint.textContent = host ? (big ? WORDS.hintHostBig : WORDS.hintHost) : WORDS.hintGuest;
+    if (ui.lobbyHint) ui.lobbyHint.textContent = host ? WORDS.hintHost : WORDS.hintGuest;
     if (ui.copyBtn) { ui.copyBtn.hidden = !host; ui.copyBtn.disabled = !code; }
-    ui.playersBox.classList.toggle('four', big);
-    ui.lobby.classList.toggle('big', big);
+    ui.playersBox.classList.toggle('four', true);
+    ui.lobby.classList.toggle('big', true);
     ui.lobby.classList.toggle('ro', !host);
     cards.draw(settings, !host);
     // the line by "Host settings": who chooses them, or why a change was refused
     if (host && lobbyWarn) { if (ui.lobbyNote.textContent !== lobbyWarn) ui.lobbyNote.textContent = lobbyWarn; }
     else {
-      const [a, b] = host ? (big ? WORDS.seeHostBig : WORDS.seeHost) : WORDS.seeGuest;
+      const [a, b] = host ? WORDS.seeHost : WORDS.seeGuest;
       if (ui.lobbyNote.textContent !== a + ' ' + b) { const bb = document.createElement('b'); bb.textContent = b; ui.lobbyNote.replaceChildren(a + ' ', bb); }
     }
     ui.lobbyNote.classList.toggle('warn', !!(host && lobbyWarn));
@@ -483,35 +475,30 @@ export function createOnline(o) {
   function lobbyLine() {
     if (!st) return role === 'host' ? 'Getting a join code...' : '';
     const code = st.code;
-    const big = settings.size === BIG;
     if (role === 'host') {
       if (st.phase === 'opening') return st.reason === 'codeBusy' ? busyLine() : 'Getting a join code...';
-      if (big) {
-        const n = (st.seats || []).filter(isIn).length;
-        if (n >= 2) return n + ' players are in' + (n < 4 ? ' (room for ' + (4 - n) + ' more)' : '') + '. Press Start when ready.';
-        if (!st.server && st.phase === 'open') return 'Lost the join-code service. Reconnecting...';
-        return 'Waiting for friends (up to three). Tell them the code: ' + code;
-      }
-      if (st.seats && st.seats[1] === 'cpu') return 'The computer player is in. Press Start when you are ready.';   // item 26
-      if (st.link) return 'Your friend is here. Press Start when you are ready.';
-      if (st.reason === 'friendLost') return 'Your friend lost the connection. Waiting for them to come back with code ' + code + '.';
-      if (st.reason === 'friendLeft') return 'Your friend left. Waiting for someone to join with code ' + code + '.';
+      // item 75: the lines of the four seats on every table (they were the 12-foot table's)
+      const n = (st.seats || []).filter(isIn).length;
+      if (n >= 2) return n + ' players are in' + (n < 4 ? ' (room for ' + (4 - n) + ' more)' : '') + '. Press Start when ready.';
       if (!st.server && st.phase === 'open') return 'Lost the join-code service. Reconnecting...';
-      return 'Waiting for your friend. Tell them the code: ' + code;
+      return 'Waiting for friends (up to three). Tell them the code: ' + code;
     }
-    if (st.link) return big && seat >= 1 ? 'Connected as ' + nameOf(seat) + '. Waiting for the host to start the game.' : 'Connected. Waiting for the host to start the game.';
+    if (st.link) return seat >= 1 ? 'Connected as ' + nameOf(seat) + '. Waiting for the host to start the game.' : 'Connected. Waiting for the host to start the game.';
     if (st.reason === 'hostLeft') return 'The host closed this game.';
     if (st.reason === 'hostLost') return 'Lost the connection to the host. Reconnecting...';
     return 'Looking for game ' + code + '...';
   }
   function busyLine() {
     return 'Getting code ' + st.code + ' back from the join-code service... (' + Math.round((st.busyMs || 0) / 1000) + ' s). ' +
-      (settings.size === BIG ? 'Your friends\' games keep trying.' : 'Your friend\'s game keeps trying.');
+      (manyFriends() ? 'Your friends\' games keep trying.' : 'Your friend\'s game keeps trying.');
   }
-  /** The line the table shows while the other player is not connected ('' while they are). The 7, 8 and 9-foot tables. */
+  /** More than one friend: at the table, a match of up to four players (matchBig); in the lobby, more than one friend in. */
+  function manyFriends() { return table || opening ? matchBig : !!(st && st.friends > 1); }
+  /** The line the table shows while the other player is not connected ('' while they are). A 2 player match on the 7, 8 and 9-foot tables. */
   function tableLine() {
-    // the 12-foot table: its own lines, except a 2 player game there, whose only friend is gone (the same lines as below)
-    if (settings.size === BIG && !(role === 'host' && st && !st.link && st.friends <= 1)) return bigTableLine();
+    // the 12-foot table, and (item 75) a match of 3 or 4 players on any table: their own lines, except a 2 player game on
+    // the 12-foot table whose only friend is gone (the same lines as below)
+    if (matchBig && !(role === 'host' && st && !st.link && st.friends <= 1)) return bigTableLine();
     if (!st || st.link) return '';
     const code = st.code;
     if (role === 'host') {
@@ -525,7 +512,7 @@ export function createOnline(o) {
     if (st.reason === 'hostLeft') return 'The host left the game. Press Title to go back';
     return 'Lost the connection to the host. Reconnecting...';
   }
-  /** The 12-foot table: this PC's own connection, then who dropped, and whom the table waits for. '' when all are in. */
+  /** Up to four players: this PC's own connection, then who dropped, and whom the table waits for. '' when all are in. */
   function bigTableLine() {
     if (!st) return '';
     const code = st.code;
@@ -581,6 +568,8 @@ export function createOnline(o) {
   async function openTable(g) {
     opening = true; early = [];
     screen = 'table';
+    // the same test as the table's own (practice.js bigOnline): the 12-foot table, or a game of 3 or 4 players
+    matchBig = String(g.opts && g.opts.size) === BIG || !!(g.opts && (g.opts.players === 3 || g.opts.players === 4));
     const upAtOpen = role === 'host' && st && st.seats ? st.seats.slice() : [];
     const side = role === 'host' ? 0 : seat;
     const link = {

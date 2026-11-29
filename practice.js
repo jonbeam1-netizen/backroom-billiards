@@ -11,7 +11,7 @@
 //   different, the friend takes over the host's whole state (the host's state is the final word).
 // - The shooter sends the cue (aim, power, hit point, cue angle, cue ball in hand) about 12 times a second; the
 //   other PC draws it from that, smoothed.
-// - Up to four players on the 12-foot table (item 42 stage 3): the host's PC is the hub. A friend sends its actions,
+// - Up to four players (item 42 stage 3; on every table since item 75): the host's PC is the hub. A friend sends its actions,
 //   cue and rematch press to the host; the host takes each action in its order and sends it on to all the others,
 //   so every PC applies the same actions in the same order. The host's hash goes to every friend. When a friend is
 //   away on their turn, the host waits (awayCheck) and then sends the rules' 'skip' action for them.
@@ -78,9 +78,10 @@ const POWER_HINT = 'Power: move the mouse back to draw the cue · Left click: sh
  * @param {Object} [o.tracks]                       data/tracks.json: the tracks hard shots leave on the felt (drawing only)
  * @param {Object} [o.bot]                          data/bot.json: the computer player's numbers (item 26)
  * @param {{settings:import('./net/protocol.js').MatchSettings, computers:number}} [o.vsCpu]   item 26, "Play the computer" at
- *        this PC: the panel's match settings, and how many computer players (1, or 1 to 3 on the 12-foot table). You are
+ *        this PC: the panel's match settings, and how many computer players (1 to 3 on every table, item 75). You are
  *        player 1; the computer players are players 2 to 4.
  * @param {string} [o.size]                         the local match: the table size (?size= for a test run wins)
+ * @param {number} [o.practiceRack]                 item 75, practice only: 15 or 29 balls on the table (29: the 4 player rack)
  */
 export function startPractice(o) {
   const { data, controls, input, hud } = o;
@@ -90,12 +91,16 @@ export function startPractice(o) {
   const vsCpu = !online && o.mode === 'match' && o.vsCpu ? o.vsCpu : null;
   const cpuSettings = vsCpu ? vsCpu.settings : null;
   let me = online ? online.side : vsCpu ? 0 : -1;    // online: this PC's player (0 the host, 1 to 3 a friend); it can change at a rematch
-  // item 42 stage 1: 3 or 4 players at this PC (a hidden test mode), always on the 12-foot table; stage 3: online, up to 4
-  // players on the 12-foot table (the number of players comes with the game's options)
+  // item 42 stage 1: 3 or 4 players at this PC (a hidden test mode); stage 3: online, up to 4 players (the number of
+  // players comes with the game's options). Item 75: 3 and 4 players on every table size, online and against the
+  // computer (1 to 3 computer players on every table).
   const onlinePlayers = opts => (opts && (opts.players === 3 || opts.players === 4) ? opts.players : 2);
-  const cpuCount = vsCpu ? (String(cpuSettings.size) === rules.BIG_SIZE ? Math.max(1, Math.min(3, vsCpu.computers | 0)) : 1) : 0;
+  const cpuCount = vsCpu ? Math.max(1, Math.min(3, vsCpu.computers | 0)) : 0;
   const players = online ? onlinePlayers(online.opts) : vsCpu ? 1 + cpuCount : (o.players === 3 || o.players === 4) ? o.players : 2;
-  const bigOnline = !!online && String(online.opts.size) === rules.BIG_SIZE;
+  // online, the names, lines and rematch of up to four players: on the 12-foot table (also with 2 players, as before
+  // item 75) and, item 75, when the table opens on a game of 3 or 4 players on any table (a rematch there that leaves
+  // only 2 keeps them). A 2 player match on the 7, 8 and 9-foot tables keeps its own ("You", "Your friend").
+  const bigOnline = !!online && (String(online.opts.size) === rules.BIG_SIZE || onlinePlayers(online.opts) > 2);
   /** Item 26: player p is a computer player. Online the host's roster says so; at this PC, every player but you. */
   const isCpu = p => (online ? !!(online.isCpu && online.isCpu(p)) : !!vsCpu && p > 0 && p < players);
   /** "Computer", or "Computer 1" to "Computer 3" when the game has more than one. */
@@ -145,8 +150,17 @@ export function startPractice(o) {
   // item 65: the practice table's size can also come from the settings screen (o.tableSize), and change while it is open
   // (setTableSize); ?size= still wins at the start, for test runs
   const practiceSize = !isMatch && TABLE_SIZES.includes(o.tableSize) ? o.tableSize : '';
-  let size = online ? String(online.opts.size) : vsCpu ? String(cpuSettings.size) : players > 2 ? rules.BIG_SIZE : (testSize || practiceSize || o.size || data.table.defaultSize);
-  const ballCount = players === 4 ? 30 : players === 3 ? 23 : 16;   // the cue ball included
+  // (the hidden 3 and 4 player test mode is on the 12-foot table unless ?size= says another, item 75)
+  let size = online ? String(online.opts.size) : vsCpu ? String(cpuSettings.size) : (testSize || practiceSize || o.size || (players > 2 ? rules.BIG_SIZE : data.table.defaultSize));
+  // item 75: the practice table racks 15 or 29 balls (the settings screen's "Balls on the table", o.practiceRack); 29 is
+  // the 4 player rack (a practice game with players 4: no turns, no fouls, no winner). A match racks for its players;
+  // the hidden test mode ?players=3|4 keeps its own rack. ?rack=15|29 is a test switch that wins at the start (not saved).
+  const RACK_COUNTS = [15, 29];
+  const testRack = RACK_COUNTS.includes(Number(testQ.get('rack'))) ? Number(testQ.get('rack')) : 0;
+  let rackPlayers = isMatch || players > 2 ? players : (testRack || o.practiceRack) === 29 ? 4 : 2;
+  /** The balls of the rack (the cue ball not counted): 15, 22 or 29. */
+  const rackCount = () => (rackPlayers === 4 ? 29 : rackPlayers === 3 ? 22 : 15);
+  let ballCount = rackPlayers === 4 ? 30 : rackPlayers === 3 ? 23 : 16;   // the cue ball included
   const testSpeed = Math.max(1, Math.min(20, Number(testQ.get('speed')) || 1));
   // item 62: the ball size. Online: the host's lobby setting (in the game's options; a match kept from before has none:
   // normal). Practice: the settings screen's "Practice table" choice (o.ballSize), which can change while the table is
@@ -164,7 +178,7 @@ export function startPractice(o) {
   const makeView = () => createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize, ballCount, ballLook });
   let view = makeView();
   input.setTable(true);
-  const prev = new Float32Array(ballCount * 3);
+  let prev = new Float32Array(ballCount * 3);
   const phys = data.physics;
   const allowTop = online ? online.settings.allowTop !== false : vsCpu ? cpuSettings.allowTop !== false : true;
 
@@ -210,8 +224,9 @@ export function startPractice(o) {
   function rack(breaker) {
     const opts = { size, seed: (Date.now() % 4294967296) >>> 0, mode: isMatch ? 'match' : 'practice' };
     if (isMatch) { opts.foulRule = o.foulRule || 'anywhere'; opts.noHitFoul = o.noHitFoul === true; if (breaker === 0 || breaker === 1) opts.breaker = breaker; }
-    // item 42: 3 or 4 players (also practice: the bigger rack); a rematch on the big table keeps the turn order, the winner breaks
-    if (players > 2) opts.players = players;
+    // item 42: 3 or 4 players (also practice: the bigger rack; item 75: practice's "Balls on the table: 29"); a rematch on
+    // the big table keeps the turn order, the winner breaks
+    if (rackPlayers > 2) opts.players = rackPlayers;
     if (isMatch && state && state.order && typeof breaker === 'number' && breaker >= 0) { opts.order = state.order.slice(); opts.breaker = breaker; }
     if (isMatch ? o.nudge === true : practiceNudge) opts.nudge = true;   // practice: a new rack keeps the button's choice
     // item 46: balls shot off the table go back on. Practice has no button for it (the row would not fit on one line at
@@ -234,14 +249,28 @@ export function startPractice(o) {
   }
   /**
    * Item 65, the practice table only: the table at another size ('7', '8', '9' or '12'), drawn again and racked at once
-   * the same way as a new ball size. The 12-foot table gets the normal 15-ball rack. (The bigger racks of the hidden
-   * 3 and 4 player test mode stay on the 12-foot table: there the size does not change.)
+   * the same way as a new ball size, with the rack chosen (item 75: 15 or 29 balls on every table).
    * @param {string} name
    * @returns {boolean}
    */
   function setTableSize(name) {
-    if (!running || isMatch || players > 2 || !TABLE_SIZES.includes(name) || name === size) return false;
+    if (!running || isMatch || !TABLE_SIZES.includes(name) || name === size) return false;
     size = name;
+    rebuildPractice();
+    return true;
+  }
+  /**
+   * Item 75, the practice table only: 15 or 29 balls on the table (29: the 4 player rack). The table is drawn again for
+   * that many balls and racked at once, the same way as a new table size. (Not in the hidden 3 and 4 player test mode.)
+   * @param {number} n  15 or 29
+   * @returns {boolean}
+   */
+  function setRackCount(n) {
+    if (!running || isMatch || players > 2 || !RACK_COUNTS.includes(n) || n === rackCount()) return false;
+    rackPlayers = n === 29 ? 4 : 2;
+    ballCount = rackPlayers === 4 ? 30 : 16;
+    prev = new Float32Array(ballCount * 3);
+    pvKey = new Float64Array(5 + ballCount * 4); pvNew = new Float64Array(5 + ballCount * 4);
     rebuildPractice();
     return true;
   }
@@ -389,7 +418,7 @@ export function startPractice(o) {
   // the full aim help alike, re-run only when something it depends on changes (the cue values, or the balls)
   const previewLimits = (controls.aimHelp && controls.aimHelp.preview) || { maxTicks: 600, cueAfterLength: 0.4, cueAfterTicks: 90, targetLength: 1.6, pointSpacing: 0.008, pullWhileAiming: 0.5 };
   const shortLength = (controls.aimHelp && controls.aimHelp.short && controls.aimHelp.short.targetLength) || 0.13;
-  const pvKey = new Float64Array(5 + ballCount * 4), pvNew = new Float64Array(5 + ballCount * 4);
+  let pvKey = new Float64Array(5 + ballCount * 4), pvNew = new Float64Array(5 + ballCount * 4);   // item 75: new ones for another rack
   let pvState = null, pvPhase = '', pvLast = null, pvShort = null, pvShortOf = null, pvDrawn = null;
   const pvStats = { runs: 0, totalMs: 0, maxMs: 0, lastMs: 0 };
   /**
@@ -600,7 +629,7 @@ export function startPractice(o) {
         ? 'Cue ball in hand' + (state.placeBehindLine ? ' behind the line' : '') + ': move it with the mouse, click to put it down'
         : aiming
           ? (inp.idle ? 'Left click: power · Right click: aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue'
-            : inp.power ? (inp.clickToPower ? 'Power: move the mouse back to draw the cue · Left click: shoot · Right click: aim · Esc: let go'
+            : inp.power ? (inp.clickToPower ? 'Power: move the mouse back to draw the cue · Left click: shoot · Right click or Esc: let go'
               : POWER_HINT)
             : (inp.pointing ? 'Aiming: the cue points at the mouse' : inp.free ? 'Aiming: mouse left or right of the middle turns' : 'Aiming: move the mouse')
               + (inp.clickToPower ? ' · Left or right click: stop aiming' : ' · Left or right click: back to power')) + peekHint
@@ -1825,7 +1854,8 @@ export function startPractice(o) {
     events: () => ({ count: eventCount, last: lastEvents }),
     record: () => record,
     /** The table's shape: pockets, the line, the half length and width. */
-    geom: () => ({ size, pockets: geom.pockets.map(p => ({ x: p.x, z: p.z, r: p.r, kind: p.kind })), lineZ: geom.lineZ, halfW: geom.halfW, halfL: geom.halfL, R: geom.ballRadius, ballSize }),
+    geom: () => ({ size, pockets: geom.pockets.map(p => ({ x: p.x, z: p.z, r: p.r, kind: p.kind })), lineZ: geom.lineZ, halfW: geom.halfW, halfL: geom.halfL, R: geom.ballRadius, ballSize,
+      rackCount: rackCount(), rackZ: geom.rackZ }),   // item 75: the balls racked (15, 22 or 29) and the foot spot
     /** Aim by degrees (0 = straight down the table, positive = right). */
     setAim(deg) { yaw = deg * Math.PI / 180; },
     aim: () => yaw * 180 / Math.PI,
@@ -1988,5 +2018,9 @@ export function startPractice(o) {
     /** Item 65: the table size ('7', '8', '9' or '12'). */
     tableSize: () => size,
     /** Item 65, practice only: the practice table at this size, racked at once. Returns whether it changed anything. */
-    setTableSize };
+    setTableSize,
+    /** Item 75: the balls on the table when racked (15, 22 or 29). */
+    rackCount,
+    /** Item 75, practice only: 15 or 29 balls, racked at once. Returns whether it changed anything. */
+    setRackCount };
 }

@@ -1,7 +1,8 @@
-// The big table (HANDOFF item 42): 8-ball for 2, 3 or 4 players, each with their own kind of ball, on the 12-foot
-// table. Used by match.js for every match state that has a `players` field; the 2 player game on the 7, 8 and 9-foot
-// tables never comes here. Plain data only, no maths beyond comparisons. Jon's rules in words are in types.js
-// (PartyState).
+// The big table (HANDOFF item 42): 8-ball for 2, 3 or 4 players, each with their own kind of ball. First only on the
+// 12-foot table; since item 75 3 or 4 players play on every table size (nothing here depends on the size: the spots
+// and the line come from the table's geometry). Used by match.js for every match state that has a `players` field;
+// the 2 player game on the 7, 8 and 9-foot tables never comes here. Plain data only, no maths beyond comparisons.
+// Jon's rules in words are in types.js (PartyState).
 //
 // Kinds of ball: solids 1 to 7, stripes 9 to 15, white spots 16 to 22, checker 23 to 29, and the 8.
 // With 2 players solids and stripes are in play, with 3 also white spots, with 4 all four kinds.

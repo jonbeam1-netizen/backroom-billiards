@@ -1,6 +1,6 @@
 // Start-up: settings, sound switch, title screen, and the ways to the table (practice, the local match, online).
 import { GAME_NAME, PLAYTEST, PLAYTEST_DATE } from './version.js';
-import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES } from './save.js';
+import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES, PRACTICE_RACK_CHOICES } from './save.js';
 import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds } from './audio/audio.js';
 import { startTitleScene } from './view/titleScene.js';
 import { createInput, bindPageButton } from './input/input.js';
@@ -108,6 +108,11 @@ function changeSetting(name, value) {
     // item 65: the same for the practice table's size
     if (liveTable && liveTable.isPractice() && liveTable.running() && liveTable.setTableSize(value)) practiceTable = value;
     return;
+  } else if (name === 'practiceRack' && PRACTICE_RACK_CHOICES.includes(Number(value))) {
+    // item 75: the balls on the practice table (15, or the 4 player game's 29), racked again at once; saved
+    const n = Number(value);
+    if (!(liveTable && liveTable.isPractice() && liveTable.running() && liveTable.setRackCount(n))) return;
+    settings.practiceRack = n;
   } else return;
   saveChoices(settings);
 }
@@ -121,15 +126,17 @@ const settingsScreen = createSettingsScreen({
     aimSlider: $('aimSlider'), aimVal: $('aimVal'), aimTick: $('aimTick'), fineChoice: $('fineChoice'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
     miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
     solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
-    practicePart: [$('tableCard'), $('tableChoice'), $('ballsCard'), $('ballsChoice')], ballsChoice: $('ballsChoice'),
+    practicePart: [$('tableCard'), $('tableChoice'), $('ballsCard'), $('ballsChoice'), $('rackCard'), $('rackChoice')], ballsChoice: $('ballsChoice'),
     tableChoice: $('tableChoice'),   // item 65
+    rackChoice: $('rackChoice'),     // item 75
     tabs: $('settingsTabs'), panes: [...document.querySelectorAll('#settingsPanel .spane')],   // item 69: the sections as tabs
   },
   get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim,
     ...look(), ...ballChoices(), lookFromAddress: !!(forced.quality || forced.felt),
     // item 62: the "Practice table" part shows only while the practice table is open
     practiceOpen: !!(liveTable && liveTable.isPractice() && liveTable.running()), practiceBalls: liveTable && liveTable.isPractice() ? liveTable.ballSize() : practiceBalls,
-    practiceTable: liveTable && liveTable.isPractice() ? liveTable.tableSize() : practiceTable }),
+    practiceTable: liveTable && liveTable.isPractice() ? liveTable.tableSize() : practiceTable,
+    practiceRack: liveTable && liveTable.isPractice() ? liveTable.rackCount() : settings.practiceRack }),
   set: changeSetting,
   // while the panel is open over the table, the table takes no clicks or keys (an online match goes on regardless)
   onOpenChange: open => { if (input) input.setPaused(open); },
@@ -237,6 +244,7 @@ async function openPractice(mode, link, vsCpu) {
       canvas: gameCanvas, data: { table, physics }, controls, tracks, input, look: look(),
       ballSize: mode === 'practice' ? practiceBalls : 'normal',   // item 62: the practice table's ball size (online: the lobby setting; ?balls= for tests)
       tableSize: mode === 'practice' ? practiceTable : '',        // item 65: the practice table's size ('' : the default; ?size= for tests)
+      practiceRack: mode === 'practice' ? settings.practiceRack : 15,   // item 75: 15 or 29 balls on the practice table (saved)
       mode, online: link, bot, vsCpu: mode === 'match' && vsCpu ? vsCpu : undefined,
       // the local match: ?foul=line, ?nohit=foul, ?nudge=1, ?offtable=stay (online: the lobby settings; "Play the computer": its panel)
       foulRule: vsCpu ? vsCpu.settings.foulRule : query.get('foul') === 'line' ? 'behindLine' : 'anywhere',
@@ -244,7 +252,8 @@ async function openPractice(mode, link, vsCpu) {
       nudge: vsCpu ? vsCpu.settings.nudge === true : query.get('nudge') === '1',           // the nudge (practice: its button)
       ballsBack: vsCpu ? vsCpu.settings.ballsBack !== false : query.get('offtable') !== 'stay',   // balls shot off the table go back on (item 46)
       // item 42 stage 1, a hidden test mode: ?match=1&players=2|3|4&size=12 is the big table for 2 to 4 players at this PC
-      // (3 or 4 players always use the 12-foot table); ?practice=1&players=3|4&size=12 racks the bigger kite to practise on
+      // (3 or 4 players use the 12-foot table unless ?size= names another, item 75); ?practice=1&players=3|4 racks the
+      // bigger kite to practise on
       players: ['3', '4'].includes(query.get('players')) ? Number(query.get('players')) : 2,
       hud: { matchBar: $('matchBar'), matchMsg: $('matchMsg'), overPanel: $('overPanel'), overText: $('overText'), overWhy: $('overWhy'),
         overWait: $('overWait'), rematchBtn: $('rematchBtn'),
@@ -269,14 +278,14 @@ bindPageButton($('practiceBtn'), () => { openPractice('practice').catch(() => {}
 const computerPanel = createComputerPanel({
   ui: { panel: $('cpuPanel'), titlePanel: $('titlePanel'), playersBox: $('cpuPlayers'), seats: [$('cpuSeat0'), $('cpuSeat1'), $('cpuSeat2'), $('cpuSeat3')],
     cards: $('cpuCards'),   // item 69: the setting cards are built in here (ids cpuSize, cpuAim, ...)
-    countBox: $('cpuCount'), countNote: $('cpuCountNote'), countText: $('cpuCountText'), note: $('cpuNote'), startBtn: $('cpuStartBtn'), backBtn: $('cpuBackBtn') },
+    countBox: $('cpuCount'), countText: $('cpuCountText'), note: $('cpuNote'), startBtn: $('cpuStartBtn'), backBtn: $('cpuBackBtn') },
   onStart: choice => { openPractice('match', undefined, choice).catch(() => {}); },
   onBack: () => showTitle(),
 });
 bindPageButton($('cpuBtn'), () => { $('note').textContent = ''; computerPanel.show(); });
 window.GAME.debug.computer = computerPanel.debug;
 // The title button "Play 8-ball: two players, this PC" was taken out on Jon's word (2026-11-29). The mode itself
-// stays for the checks and for test runs: ?match=1 (and ?match=1&players=4 on the 12-foot table).
+// stays for the checks and for test runs: ?match=1 (and ?match=1&players=4, on the 12-foot table unless ?size= says).
 
 // Online play. ?fakeVersion= is test-only: it pretends this copy is another play-test version. ?tab= is test-only too.
 online = createOnline({

@@ -42,7 +42,8 @@ export function makeBall(id, x, y, z) {
  * a match with 3 or 4 players, or any match on the 12-foot table (then 2 players by default), plays by the big
  * table's rules and has the extra fields `players` and `order` (see types.js, PartyState). A practice game with
  * opts.players 3 or 4 only gets the bigger rack and the `players` field. Every other game has neither field and is
- * made, plays and hashes exactly as before item 42.
+ * made, plays and hashes exactly as before item 42. Item 75: 3 or 4 players on every table size; a rack that would
+ * not fit between the foot spot and the end cushion moves up the table (rackApexZ), every other rack is unchanged.
  * Smaller balls (item 62): opts.ballSize 'small' or 'tiny' (any ball size in data/table.json ball.sizes other than
  * the normal one) gives the state `ballSize`, and the whole game is played with balls that size. Any other value,
  * or none, is the normal ball: the state has no such field and is made, plays and hashes exactly as before item 62.
@@ -73,7 +74,10 @@ export function createGame(data, opts) {
   return state;
 }
 
-/** The table size whose matches always play by the big table's rules (item 42), also with 2 players. */
+/**
+ * The table size whose matches always play by the big table's rules (item 42), also with 2 players. Since item 75 any
+ * table takes 3 or 4 players; this size only keeps its 2 player games on those rules (as they always were).
+ */
 export const BIG_SIZE = '12';
 
 /**
@@ -85,7 +89,7 @@ export const BIG_SIZE = '12';
 export function rackFor(state, data, geo, k) {
   const n = /** @type {any} */ (state).players;
   if (n === 3 || n === 4) return makeBigRack(state, data, geo, k, n);
-  return makeRack(state, geo, k);
+  return makeRack(state, geo, k, data);
 }
 
 /**
@@ -225,13 +229,15 @@ export function putCueInHand(cue) {
 
 /**
  * All 16 balls for a new rack: the triangle as described at createGame, the cue ball on the head spot.
- * Draws from the state's seeded generator.
+ * Draws from the state's seeded generator. Item 75: with `data` the rack moves up the table when it would not fit
+ * (rackApexZ); every 15-ball rack of today's tables and ball sizes fits, so it stays on the foot spot.
  * @param {{seed:number}} state
  * @param {import('./types.js').TableGeometry} geo
  * @param {import('./physics.js').PhysicsConst} k
+ * @param {{table:Object}} [data]
  * @returns {Ball[]}
  */
-export function makeRack(state, geo, k) {
+export function makeRack(state, geo, k, data) {
   const R = k.R;
   // Slots of the triangle: row i (0 = apex at the front) has i + 1 balls.
   const slots = [];
@@ -261,13 +267,52 @@ export function makeRack(state, geo, k) {
 
   const step = 2 * R + k.rackGap;
   const rowStep = step * Math.sqrt(3) / 2;
+  const apexZ = rackApexZ(data, geo, k, 4 * rowStep);   // item 75: the foot spot, unless the rack must move up to fit
   for (let s = 0; s < 15; s++) {
     const i = slots[s][0], j = slots[s][1];
     const b = balls[order[s]];
     b.x = geo.rackX + (j - i / 2) * step + (random(state) * 2 - 1) * k.rackJitter;
-    b.z = geo.rackZ - i * rowStep + (random(state) * 2 - 1) * k.rackJitter;
+    b.z = apexZ - i * rowStep + (random(state) * 2 - 1) * k.rackJitter;
   }
   return balls;
+}
+
+/**
+ * Item 75: where the front ball of a rack sits (z, before its jitter). That is the foot spot (geo.rackZ, the very same
+ * number, so every rack that fits is made exactly as before item 75), unless the back of the rack would then come
+ * nearer than data/table.json spots.rackMargin to the end cushion's nose (-geo.halfL). Then the rack moves up the
+ * table (toward +Z, the line) just far enough to leave that margin behind its back ball, its jitter included.
+ * Without data (or without the margin in it) the rack is never moved.
+ * @param {{table:Object}|undefined} data
+ * @param {import('./types.js').TableGeometry} geo
+ * @param {import('./physics.js').PhysicsConst} k
+ * @param {number} depth  how far the back row's centres are behind the front ball's centre (metres, along -Z)
+ * @returns {number}
+ */
+export function rackApexZ(data, geo, k, depth) {
+  const margin = data && data.table && data.table.spots ? data.table.spots.rackMargin : undefined;
+  if (typeof margin !== 'number' || !(margin >= 0)) return geo.rackZ;
+  const need = -geo.halfL + margin + k.R + k.rackJitter + depth;
+  return geo.rackZ < need ? need : geo.rackZ;
+}
+
+/**
+ * Item 75: where the front ball of this game's rack sits, as the rack is made (see rackApexZ): the foot spot unless
+ * the rack had to move up the table to fit. Used by the computer player's break.
+ * @param {GameState} state @param {{table:Object}} data
+ * @param {import('./types.js').TableGeometry} geo @param {import('./physics.js').PhysicsConst} k
+ * @returns {number}
+ */
+export function rackFrontZ(state, data, geo, k) {
+  const n = /** @type {any} */ (state).players;
+  const step = 2 * k.R + k.rackGap;
+  if (n === 3 || n === 4) {
+    const slots = bigRackSlots(data.table.racks[String(n === 4 ? 29 : 22)], step);
+    let depth = 0;
+    for (let s = 0; s < slots.length; s++) if (slots[s].z > depth) depth = slots[s].z;
+    return rackApexZ(data, geo, k, depth);
+  }
+  return rackApexZ(data, geo, k, 4 * (step * Math.sqrt(3) / 2));
 }
 
 /**
@@ -305,7 +350,7 @@ export function sameKindPairs(pairs, kindAt) {
 
 /**
  * The big rack (item 42) for 3 or 4 players: 22 or 29 balls in the rows of data/table.json racks, the apex on the
- * foot spot. The 8 goes in the slot nearest the middle of the rack (the first such slot when two are as near). The
+ * foot spot (item 75: moved up the table when the rack would not fit, see rackApexZ). The 8 goes in the slot nearest the middle of the rack (the first such slot when two are as near). The
  * other balls are shuffled by the seeded generator, then `spreadTries` times two of them are drawn and swapped when
  * that does not give more touching pairs of the same kind, so no kind is bunched together. Then each ball gets the
  * same small seeded jitter as the triangle. The cue ball is on the head spot. Ball ids 0 to 22 (3 players) or 0 to
@@ -373,10 +418,14 @@ export function makeBigRack(state, data, geo, k, players) {
   const balls = [];
   for (let id = 0; id <= count; id++) balls.push(makeBall(id, 0, R, 0));
   balls[0].z = geo.lineZ;
+  // item 75: the apex on the foot spot, unless the rack must move up the table to fit (29 huge balls on the 7-foot table)
+  let depth = 0;
+  for (let s = 0; s < slots.length; s++) if (slots[s].z > depth) depth = slots[s].z;
+  const apexZ = rackApexZ(data, geo, k, depth);
   for (let s = 0; s < slots.length; s++) {
     const b = balls[order[s]];
     b.x = geo.rackX + slots[s].x + (random(state) * 2 - 1) * k.rackJitter;
-    b.z = geo.rackZ - slots[s].z + (random(state) * 2 - 1) * k.rackJitter;
+    b.z = apexZ - slots[s].z + (random(state) * 2 - 1) * k.rackJitter;
   }
   return balls;
 }

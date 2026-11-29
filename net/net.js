@@ -3,8 +3,8 @@
 // service introduces the PCs, then they talk directly. No game logic lives here.
 //
 // Who talks to whom: every friend connects only to the host. The host's PC is the hub: it hears every friend and
-// sends to all of them. On the 7, 8 and 9-foot tables the host lets one friend in (player 1); on the 12-foot table up
-// to three (players 1, 2 and 3, item 42 stage 3). Online.js says which with setRoom().
+// sends to all of them. The host lets up to three friends in (players 1, 2 and 3; item 42 stage 3 on the 12-foot
+// table, item 75 on every table). Online.js says how many with setRoom().
 //
 // What this file looks after on its own:
 // - keepalive: a 'ping' every keepaliveMs on every connection; nothing heard for timeoutMs means that connection is lost
@@ -41,7 +41,7 @@ export function loadPeerJs() {
   return peerLoad;
 }
 
-/** The most friends the host can take: three on the 12-foot table. */
+/** The most friends the host can take: three (on every table since item 75). */
 export const MAX_FRIENDS = 3;
 
 /**
@@ -455,7 +455,7 @@ export function createNet(o) {
     /** @returns {NetStatus} */
     status: () => ({ ...st, seats: st.seats.slice() }),
     /**
-     * Host: how many friends the lobby lets in (1 on the 7, 8 and 9-foot tables, 3 on the 12-foot table). With `players`
+     * Host: how many friends the lobby lets in (online.js: 3 on every table since item 75; 1 to 3 here). With `players`
      * (a match taken up again after the host's game was closed): the game runs with that many players, and only they
      * get back in.
      * @param {{max:number, players?:number}} r
