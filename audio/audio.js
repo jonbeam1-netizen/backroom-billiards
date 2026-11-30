@@ -139,12 +139,18 @@ export function offTablePick(e, k) {
   return Math.floor(h / 10000) % k.files.length;
 }
 
+let lastOffTable = -1;   // the recording played last time, so it is not played twice in a row
+
 /** A ball has left the table: now and then one of Jon's recordings follows. @param {Object} e the 'offTable' event */
 export function playOffTable(e) {
   const k = cfg && cfg.offTable;
   if (!k || !ctx || !master || level() === 0) return;
-  const i = offTablePick(e, k), buf = i < 0 ? null : (buffers.offTable || [])[i];
+  let i = offTablePick(e, k);
+  // never the same recording twice in a row (Jon, 2026-11-29): the next one in the list is taken instead
+  if (i >= 0 && i === lastOffTable && k.files.length > 1) i = (i + 1) % k.files.length;
+  const buf = i < 0 ? null : (buffers.offTable || [])[i];
   if (!buf) return;
+  lastOffTable = i;
   const src = ctx.createBufferSource(), gain = ctx.createGain();
   src.buffer = buf;
   gain.gain.value = k.gain * ((k.fileGain && k.fileGain[i]) || 1);

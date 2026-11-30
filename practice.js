@@ -222,7 +222,9 @@ export function startPractice(o) {
   }
   /** A fresh rack. In a match `breaker` says who breaks (the winner of the last game); without it, a coin flip. */
   function rack(breaker) {
-    const opts = { size, seed: (Date.now() % 4294967296) >>> 0, mode: isMatch ? 'match' : 'practice' };
+    // ?seed=N (test only, practice and the local match): the same rack every time, so pictures can be compared (item 79)
+    const testSeed = Number(testQ.get('seed')) >>> 0;
+    const opts = { size, seed: testSeed || (Date.now() % 4294967296) >>> 0, mode: isMatch ? 'match' : 'practice' };
     if (isMatch) { opts.foulRule = o.foulRule || 'anywhere'; opts.noHitFoul = o.noHitFoul === true; if (breaker === 0 || breaker === 1) opts.breaker = breaker; }
     // item 42: 3 or 4 players (also practice: the bigger rack; item 75: practice's "Balls on the table: 29"); a rematch on
     // the big table keeps the turn order, the winner breaks

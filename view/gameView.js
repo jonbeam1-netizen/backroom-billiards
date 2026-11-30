@@ -168,6 +168,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const depth = T.cushion.depth, hN = Math.max(T.cushion.noseHeight, geom.noseHeight || 0), hT = Math.max(T.cushion.railTopHeight, geom.railTopHeight || 0);
   const cueLen = controls.cue.length;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.localClippingEnabled = true;   // item 81: the cue is cut where it comes too close to the camera (updateCueCut)
   // the pale track a hard shot leaves is as wide as the ball's footprint, so it narrows with a smaller ball
   const tracks = createTracks(geom, opts.tracks && ballShare !== 1 && typeof opts.tracks.width === 'number' ? { ...opts.tracks, width: opts.tracks.width * ballShare } : opts.tracks);
   const stage = createStage(renderer, geom, T, { cueLength: cueLen, quality: opts.quality || 'high', felt: opts.felt || 'green', marks: tracks, ballCount: opts.ballCount, look: opts.ballLook || null });
@@ -360,6 +361,32 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       }
     }
     return Math.min(t, Math.max(tanE, 2.14));   // never steeper than about 65 degrees
+  }
+
+  // Item 81: the camera behind the ball no longer rises with a raised cue (cam.followCue), so the butt of the cue can
+  // come right up to the lens and fill the picture. When the cue's line passes within cam.cueCut.within of the
+  // camera, the part of the cue nearer the camera than cam.cueCut.depth (along the way the camera looks) is not drawn.
+  // Drawing only: the shot and the cue's shadow are untouched.
+  const cueCut = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0), cutDir = new THREE.Vector3(), cutV = new THREE.Vector3();
+  let cueCutOn = 0, cueCutFor = null;
+  /** @param {number} dt seconds since the last picture */
+  function updateCueCut(dt) {
+    const cue = stage.cue, cfg = cam.cueCut;
+    if (cue && cue !== cueCutFor) {   // a new cue model (first picture, or the quality changed): give its materials the cut
+      cue.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [cueCut]; });
+      cueCutFor = cue;
+    }
+    let want = 0;
+    if (cfg && cue && cue.visible && mode !== 'top') {
+      cue.getWorldDirection(cutDir);   // from the tip toward the butt
+      cutV.copy(camera.position).sub(cue.position);
+      const along = cutV.dot(cutDir);
+      if (along > 0 && along < cueLen + 0.1 && Math.sqrt(Math.max(0, cutV.lengthSq() - along * along)) < cfg.within) want = 1;
+    }
+    cueCutOn += (want - cueCutOn) * Math.min(1, Math.max(0, dt) * (cfg ? cfg.ease : 10));
+    camera.getWorldDirection(cutDir);
+    cueCut.normal.copy(cutDir);
+    cueCut.constant = -(cutDir.dot(camera.position) + (cfg ? cfg.depth * cueCutOn : 0));
   }
 
   const lifted = { sin: 0, cos: 1 };
@@ -795,7 +822,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
           let cueHere = R + (cam.aimBack + 0.1) * (lifted.sin / Math.max(0.2, lifted.cos));
           // a cue lifted steeply over a rail passes far above the camera anyway: then follow the cue's real angle only
           if (cueHere > 0.9) cueHere = R + (cam.aimBack + 0.1) * (f.elevSin / Math.max(0.2, f.elevCos));
-          wantPos.set(bx - f.dirX * cam.aimBack, Math.max(cam.aimHeight, cueHere + cam.aboveCue), bz - f.dirZ * cam.aimBack);
+          // item 81 (Jon, 2026-11-29: "Camera never moves with the cue"): with cam.followCue off the camera keeps its
+          // height whatever the cue's slant; the rise above is only used when the number is switched back on
+          wantPos.set(bx - f.dirX * cam.aimBack, cam.followCue ? Math.max(cam.aimHeight, cueHere + cam.aboveCue) : cam.aimHeight, bz - f.dirZ * cam.aimBack);
           wantLook.set(bx + f.dirX * cam.aimLookAhead, 0, bz + f.dirZ * cam.aimLookAhead);
         }
         const k = snap ? 1 : 1 - Math.exp(-f.dt * cam.follow);
@@ -862,6 +891,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         }
       }
 
+      updateCueCut(f.dt);
       renderer.render(scene, camera);
       if (jx || jz) { camera.position.x -= jx; camera.position.z -= jz; camera.updateMatrixWorld(); }
 
@@ -886,7 +916,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     },
 
     info() {
-      return { quality: stage.quality, felt: stage.felt, ballLook: stage.look, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
+      return { quality: stage.quality, felt: stage.felt, ballLook: stage.look, ballWear: stage.wear, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },

@@ -7,14 +7,18 @@ import { buildTable, createGame } from '../rules/index.js';
 /**
  * Starts drawing on the given canvas.
  * @param {HTMLCanvasElement} canvas
- * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red'}} [opts]
- * @returns {{info: () => object, stop: () => void, setQuality: (name:string) => void, setFelt: (name:string) => void}}
+ * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', balls?:import('./textures.js').BallLook}} [opts]
+ *        balls: this player's look for the balls; the title uses only its wear (item 79)
+ * @returns {{info: () => object, stop: () => void, setQuality: (name:string) => void, setFelt: (name:string) => void,
+ *   setBallLook: (look:import('./textures.js').BallLook|null) => void}}
  */
 export function startTitleScene(canvas, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x020101);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 30);
   let stage = null, running = true, frames = 0, geom = null, t0 = -1;
+  // item 79: the title's balls take this player's ball wear (and keep the classic look and colours, as before)
+  const wearOnly = look => ({ wear: look && look.wear ? look.wear : null });
 
   function resize() {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
@@ -32,7 +36,7 @@ export function startTitleScene(canvas, opts = {}) {
     const data = { table, physics };
     geom = buildTable(data, table.defaultSize);
     const state = createGame(data, { size: table.defaultSize, seed: 20261123, mode: 'practice' });
-    stage = createStage(renderer, geom, table, { cueLength: controls.cue.length, quality: opts.quality || 'high', felt: opts.felt || 'green' });
+    stage = createStage(renderer, geom, table, { cueLength: controls.cue.length, quality: opts.quality || 'high', felt: opts.felt || 'green', look: wearOnly(opts.balls) });
     stage.occ.uniforms.occInvView.value = camera.matrixWorld;
     resize();
     const R = table.ball.radius;
@@ -63,11 +67,14 @@ export function startTitleScene(canvas, opts = {}) {
 
   return {
     info: () => ({ three: THREE.REVISION, frames, size: [canvas.clientWidth, canvas.clientHeight], calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
-      quality: stage ? stage.quality : opts.quality || 'high', felt: stage ? stage.felt : opts.felt || 'green', pixelRatio: renderer.getPixelRatio() }),
+      quality: stage ? stage.quality : opts.quality || 'high', felt: stage ? stage.felt : opts.felt || 'green', pixelRatio: renderer.getPixelRatio(),
+      ballWear: stage ? stage.wear : null, ballMaps: stage ? stage.balls.map(b => b.userData.mapKey) : [] }),
     /** Picture quality, at once (or as soon as the picture is built). @param {'low'|'medium'|'high'} name */
     setQuality(name) { opts = { ...opts, quality: name }; if (stage) { stage.setQuality(name); resize(); } },
     /** Felt colour, at once (or as soon as the picture is built). @param {'green'|'blue'|'red'} name */
     setFelt(name) { opts = { ...opts, felt: name }; if (stage) stage.setFelt(name); },
+    /** Item 79: the ball wear, at once (or as soon as the picture is built). @param {import('./textures.js').BallLook|null} look */
+    setBallLook(look) { opts = { ...opts, balls: look }; if (stage) stage.setBallLook(wearOnly(look)); },
     /** Stop drawing and free the picture (the game screen takes over). */
     stop() { running = false; window.removeEventListener('resize', resize); if (stage) stage.dispose(); renderer.dispose(); },
   };

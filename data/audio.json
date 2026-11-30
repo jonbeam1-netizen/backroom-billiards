@@ -35,9 +35,9 @@
     "dullHz": 500, "sharpHz": 3000, "rateLow": 0.7, "rateHigh": 0.85
   },
   "offTable": {
-    "_about": "Item 71: now and then a ball that leaves the table is followed by one of Jon's own recordings (glass breaking, a cat crash, two ouches). chance is the share of balls off the table that get one (0.25 = about 1 in 4). Which ball gets one, and which recording, is worked out from where and how fast that ball left the table, so every player online hears the same thing. delay is the wait in seconds from the ball leaving to the sound (the ball has to reach the floor). gain is the overall loudness; fileGain lifts each recording to about the same peak, because they were recorded quietly.",
+    "_about": "Item 71: now and then a ball that leaves the table is followed by one of Jon's own recordings (glass breaking, a cat crash, two ouches). chance is the share of balls off the table that get one (0.35 = about 1 in 3; it was 0.25 until Jon asked for a tad more). The same recording is never played twice in a row: when the pick equals the one played last, the next in the list is taken. Which ball gets one, and which recording, is worked out from where and how fast that ball left the table, so every player online hears the same thing. delay is the wait in seconds from the ball leaving to the sound (the ball has to reach the floor). gain is the overall loudness; fileGain lifts each recording to about the same peak, because they were recorded quietly.",
     "files": ["off-glass.mp3", "off-cat.mp3", "off-ouch1.mp3", "off-ouch2.mp3"],
     "fileGain": [3.2, 4.2, 6.9, 5.0],
-    "chance": 0.25, "delay": 0.35, "gain": 0.8
+    "chance": 0.35, "delay": 0.35, "gain": 0.8
   }
 }

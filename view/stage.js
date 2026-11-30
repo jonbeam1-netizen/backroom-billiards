@@ -2,8 +2,26 @@
 // Shared by the game view and the title screen. Picture quality and felt colour are switched here.
 import * as THREE from '../lib/three.module.min.js';
 import { buildTableModel, buildBallModel, buildCueModel, ballMap, freeUnusedBallMaps, FELT_COLOURS, QUALITY } from './models.js';
-import { lookForGame } from './textures.js';
+import { lookForGame, makeRandom } from './textures.js';
 import { createOcclusion } from './occlusion.js';
+
+/**
+ * Item 79: the worn look of the balls, from data/table.json ballWear: the strength it names in "use", or `asked`
+ * (the test switch ?wear=subtle|medium|strong|off). Null: no wear, the balls exactly as before item 79.
+ * @param {Object} table  data/table.json  @param {string|null} [asked]
+ * @returns {import('./textures.js').BallWear|null}
+ */
+export function ballWearFor(table, asked) {
+  const cfg = table && table.ballWear;
+  if (!cfg || !cfg.strengths) return null;
+  const name = asked || cfg.use;
+  const s = Object.prototype.hasOwnProperty.call(cfg.strengths, name) ? cfg.strengths[name] : null;
+  return s && Array.isArray(s.ivory) ? { name, ...s } : null;
+}
+/** The test switch ?wear=subtle|medium|strong|off, or null. Never saved. */
+function wearAsked() {
+  try { return new URLSearchParams(location.search).get('wear'); } catch (e) { return null; }
+}
 
 /** The lamp: a long shade over the table with three bulbs, this high above the cloth (the 7, 8 and 9-foot tables). */
 export const LAMP = { height: 1.0, spread: 0.32, colour: 0xffd3a0, intensity: 4.4, lightRadius: 0.09, bulbs: 3, cone: 1.05 };
@@ -71,6 +89,10 @@ export function createStage(renderer, geom, table, opts) {
   let feltName = FELT_COLOURS[opts.felt] !== undefined ? opts.felt : 'green';
   // items 52 and 55: this player's look for the balls, fitted to this game (the solids and stripes looks only with two kinds)
   let look = lookForGame(opts.look, ballCount);
+  // item 79: how worn the balls look: this player's setting (in the look), else data/table.json ballWear.use; the test
+  // switch ?wear= wins over both
+  const asked = wearAsked();
+  let wear = ballWearFor(table, asked || look.wear);
 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -102,9 +124,10 @@ export function createStage(renderer, geom, table, opts) {
   let cue = null;
   /** @type {THREE.Mesh|null} */
   let ghost = null;
-  // each ball starts turned its own way, so the numbers do not all face the same direction (decoration only)
-  const base = [];
-  for (let id = 0; id < ballCount; id++) base.push(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3)));
+  // each ball starts turned its own way, so the numbers do not all face the same direction (decoration only).
+  // Test runs with ?wear= (item 79's pictures) turn them the same way every time, so pictures can be compared.
+  const base = [], turn = asked ? makeRandom(5309) : Math.random;
+  for (let id = 0; id < ballCount; id++) base.push(new THREE.Quaternion().setFromEuler(new THREE.Euler(turn() * 6.3, turn() * 6.3, turn() * 6.3)));
 
   function build() {
     const old = { tableModel, balls, cue, ghost };
@@ -115,19 +138,28 @@ export function createStage(renderer, geom, table, opts) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
     tableModel = buildTableModel(geom, table, FELT_COLOURS[feltName], { quality: q, occlusion: occ, marks: opts.marks });
     scene.add(tableModel.group);
+    cue = buildCueModel(opts.cueLength, { quality: q });
+    cue.visible = false;
+    scene.add(cue);
+    buildBalls(old);
+  }
+  /**
+   * The balls and the cue ball in hand, built again where the old ones were (a new quality, or item 79: a new wear,
+   * which needs a new finish, not only a new picture).
+   * @param {{balls:THREE.Mesh[], ghost:THREE.Mesh|null}} old  the ones to replace (already taken out of the scene)
+   */
+  function buildBalls(old) {
     balls = [];
     for (let id = 0; id < ballCount; id++) {
-      const m = buildBallModel(id, R, { quality: q, occlusion: occ, look });
+      const m = buildBallModel(id, R, { quality: q, occlusion: occ, look, wear });
       m.userData.base = base[id];
       if (old.balls[id]) { m.position.copy(old.balls[id].position); m.quaternion.copy(old.balls[id].quaternion); m.visible = old.balls[id].visible; }
       balls.push(m); scene.add(m);
     }
-    cue = buildCueModel(opts.cueLength, { quality: q });
-    cue.visible = false;
-    scene.add(cue);
-    ghost = buildBallModel(0, R, { quality: q, occlusion: occ });
+    ghost = buildBallModel(0, R, { quality: q, occlusion: occ, wear });
     ghost.material.transparent = true; ghost.material.opacity = 0.55; ghost.material.depthWrite = false;
-    ghost.visible = false;
+    ghost.visible = old.ghost ? old.ghost.visible : false;
+    if (old.ghost) { ghost.position.copy(old.ghost.position); ghost.quaternion.copy(old.ghost.quaternion); }
     scene.add(ghost);
     freeUnusedBallMaps(new Set(balls.map(b => b.userData.mapKey)));
   }
@@ -140,6 +172,8 @@ export function createStage(renderer, geom, table, opts) {
     get cue() { return cue; },
     get ghost() { return ghost; },
     get quality() { return q.name; },
+    /** Item 79: the worn look's strength in use ('off' when none). */
+    get wear() { return wear ? wear.name : 'off'; },
     get felt() { return feltName; },
     /** @param {'low'|'medium'|'high'} name */
     setQuality(name) {
@@ -161,8 +195,18 @@ export function createStage(renderer, geom, table, opts) {
       const nl = lookForGame(next, ballCount);
       if (JSON.stringify(nl) === JSON.stringify(look)) return;
       look = nl;
+      // item 79: another wear builds the balls again (a new finish), where they are
+      const nw = ballWearFor(table, asked || look.wear);
+      if ((nw ? nw.name : 'off') !== (wear ? wear.name : 'off')) {
+        wear = nw;
+        const old = { balls, ghost };
+        for (const b of old.balls) { scene.remove(b); b.material.dispose(); }
+        if (old.ghost) { scene.remove(old.ghost); old.ghost.material.dispose(); }
+        buildBalls(old);
+        return;
+      }
       for (let id = 0; id < balls.length; id++) {
-        const { map, key } = ballMap(id, q, look);
+        const { map, key } = ballMap(id, q, look, wear);
         const mat = /** @type {THREE.MeshStandardMaterial} */ (balls[id].material);
         mat.map = map;   // a picture for a picture: the same shader, nothing to build again
         balls[id].userData.mapKey = key;

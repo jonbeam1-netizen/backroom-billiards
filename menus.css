@@ -444,6 +444,13 @@ body.settings-open #title, body.settings-open #hint, body.settings-open #fineNot
   scrollbar-width: thin; scrollbar-color: var(--c-gold-lo) rgba(0,0,0,.25); }
 .club .spane .card { flex: 0 1 7.6rem; gap: .5rem; padding: .6rem .7rem .65rem; }
 .club .spane .seg button { flex: 1 1 0; padding: .55rem .45rem; gap: .45rem; }
+/* item 79: the Balls section has four cards: each a little tighter, so all four fit without scrolling */
+.club .cards.four { gap: .42rem; padding-top: .5rem; }
+.club .cards.four .card { flex: 0 0 auto; gap: .28rem; padding: .34rem .7rem .38rem; }
+.club .cards.four .ctop { min-height: 1.9rem; }
+.club .cards.four .cic { width: 1.9rem; height: 1.9rem; }
+.club .cards.four .cic svg { width: 1.3rem; height: 1.3rem; }
+.club .cards.four .seg button { padding-top: .32rem; padding-bottom: .32rem; }
 .club .snote { display: flex; gap: .5rem; align-items: flex-start; font-size: max(12px, .84rem); line-height: 1.4; color: var(--c-muted); }
 .club .snote::before { content: ""; flex: none; margin-top: .42rem; width: .34rem; height: .34rem; transform: rotate(45deg); background: var(--c-gold); }
 .club .snote[hidden] { display: none; }

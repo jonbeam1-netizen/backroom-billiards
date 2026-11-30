@@ -3,7 +3,7 @@
 // cushion noses, the pocket holes and jaws sit exactly where the rules have them. Everything else (the rail's
 // wood, the corner castings, the pocket liners, the cabinet) is decoration added round them.
 import * as THREE from '../lib/three.module.min.js';
-import { feltSurfaceTexture, feltColourTexture, feltDetailNormal, woodTexture, ballTexture, ballPaintKey, cueTextures, makeRandom, radialTexture } from './textures.js';
+import { feltSurfaceTexture, feltColourTexture, feltDetailNormal, woodTexture, ballTexture, ballWearTexture, ballPaintKey, cueTextures, makeRandom, radialTexture } from './textures.js';
 
 /** Felt colours (sRGB), chosen to stay rich under the warm lamp light. */
 export const FELT_COLOURS = { green: 0x17643c, blue: 0x1a4f86, red: 0x6e1822, purple: 0x38227a, black: 0x0f141f };   // purple and black: item 37
@@ -11,13 +11,15 @@ export const FELT_COLOURS = { green: 0x17643c, blue: 0x1a4f86, red: 0x6e1822, pu
 /**
  * Picture quality. Low still looks right; it draws fewer pixels, with smaller pictures and simpler finishes.
  * @typedef {{name:string, pixelRatio:number, feltW:number, detail:number, wood:number[], ball:number, cue:number,
- *   sphere:number[], lathe:number, physical:boolean, anisotropy:number, ballShadowsOnBalls:boolean}} Quality
+ *   sphere:number[], lathe:number, physical:boolean, anisotropy:number, ballShadowsOnBalls:boolean, ballWear:number}} Quality
+ * ballWear (item 79): the width of the one shared picture of the worn balls' finish (0: none; low uses only the warmer
+ * ivory and a softer gloss, nearly free)
  */
 /** @type {Object<string, Quality>} */
 export const QUALITY = {
-  low:    { name: 'low',    pixelRatio: 1,   feltW: 512,  detail: 128, wood: [1024, 128], ball: 512,  cue: 1024, sphere: [32, 22], lathe: 14, physical: false, anisotropy: 2, ballShadowsOnBalls: false },
-  medium: { name: 'medium', pixelRatio: 1.5, feltW: 768,  detail: 256, wood: [2048, 256], ball: 512,  cue: 2048, sphere: [48, 32], lathe: 20, physical: true,  anisotropy: 4, ballShadowsOnBalls: true },
-  high:   { name: 'high',   pixelRatio: 2,   feltW: 1024, detail: 256, wood: [2048, 256], ball: 1024, cue: 2048, sphere: [64, 44], lathe: 28, physical: true,  anisotropy: 8, ballShadowsOnBalls: true },
+  low:    { name: 'low',    pixelRatio: 1,   feltW: 512,  detail: 128, wood: [1024, 128], ball: 512,  cue: 1024, sphere: [32, 22], lathe: 14, physical: false, anisotropy: 2, ballShadowsOnBalls: false, ballWear: 0 },
+  medium: { name: 'medium', pixelRatio: 1.5, feltW: 768,  detail: 256, wood: [2048, 256], ball: 512,  cue: 2048, sphere: [48, 32], lathe: 20, physical: true,  anisotropy: 4, ballShadowsOnBalls: true, ballWear: 512 },
+  high:   { name: 'high',   pixelRatio: 2,   feltW: 1024, detail: 256, wood: [2048, 256], ball: 1024, cue: 2048, sphere: [64, 44], lathe: 28, physical: true,  anisotropy: 8, ballShadowsOnBalls: true, ballWear: 1024 },
 };
 
 // pictures are slow-ish to make, so each is made once per size and kept
@@ -499,15 +501,36 @@ const sphereCache = new Map();
 /**
  * The picture for ball `id` at this quality with this player's look (items 52 and 55), from the picture store.
  * The default look keeps the picture's old name ('ball' + id + ':' + size); another look adds how it is painted.
+ * Item 79: a worn look adds its name (no wear: the picture keeps its old name and is exactly as before).
  * @param {number} id  @param {Quality} q  @param {import('./textures.js').BallLook|null} [look]
+ * @param {import('./textures.js').BallWear|null} [wear]
  * @returns {{map: THREE.Texture, key: string}}
  */
-export function ballMap(id, q, look) {
+export function ballMap(id, q, look, wear) {
   const paint = ballPaintKey(id, look);
-  const key = 'ball' + id + ':' + q.ball + (paint ? ':' + paint : '');
-  const map = cached(key, () => ballTexture(id, q.ball, paint ? look : null));
+  const key = 'ball' + id + ':' + q.ball + (paint ? ':' + paint : '') + (wear ? ':wear-' + wear.name : '');
+  const map = cached(key, () => ballTexture(id, q.ball, paint ? look : null, wear || null));
   map.anisotropy = q.anisotropy;
   return { map, key };
+}
+
+/**
+ * Item 79: ball `id`'s own copy of the one shared finish picture of the worn balls (the pixels are shared: one picture
+ * in memory however many balls). Each ball turns it round its axis and mirrors it its own way, fixed by its number,
+ * so no two balls carry the same marks in the same places.
+ * @param {number} id  @param {Quality} q  @param {import('./textures.js').BallWear} wear
+ * @returns {THREE.Texture & {userData:{ccMax:number}}}
+ */
+function ballWearMap(id, q, wear) {
+  const shared = cached('ballwear:' + wear.name + ':' + q.ballWear, () => ballWearTexture(q.ballWear, wear, 7907));
+  shared.anisotropy = q.anisotropy;
+  const t = shared.clone();
+  const rnd = makeRandom(4111 + id * 977);
+  const flipU = rnd() < 0.5, flipV = rnd() < 0.5;
+  t.repeat.set(flipU ? -1 : 1, flipV ? -1 : 1);
+  t.offset.set(rnd(), flipV ? 1 : 0);
+  t.userData = { ccMax: shared.userData.ccMax };
+  return t;
 }
 /**
  * Frees the ball pictures of looks that are no longer used (a look change would otherwise keep every look it was
@@ -524,18 +547,33 @@ export function freeUnusedBallMaps(inUse) {
  * One ball. id 0 is the cue ball.
  * @param {number} id
  * @param {number} radius
- * @param {{quality?: Quality, occlusion?: ReturnType<import('./occlusion.js').createOcclusion>, look?: import('./textures.js').BallLook|null}} [opts]
+ * @param {{quality?: Quality, occlusion?: ReturnType<import('./occlusion.js').createOcclusion>, look?: import('./textures.js').BallLook|null,
+ *   wear?: import('./textures.js').BallWear|null}} [opts]
  *        look: this player's look for the balls (items 52 and 55), already fitted to the game (textures.js lookForGame)
+ *        wear: item 79, the worn look (none: the balls exactly as before item 79)
  * @returns {THREE.Mesh}
  */
 export function buildBallModel(id, radius, opts = {}) {
-  const q = opts.quality || QUALITY.high, occ = opts.occlusion;
+  const q = opts.quality || QUALITY.high, occ = opts.occlusion, wear = opts.wear || null;
   const key = radius + ':' + q.sphere.join('x');
   if (!sphereCache.has(key)) sphereCache.set(key, new THREE.SphereGeometry(radius, q.sphere[0], q.sphere[1]));
-  const { map, key: mapKey } = ballMap(id, q, opts.look);
-  const mat = q.physical
-    ? new THREE.MeshPhysicalMaterial({ map, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.035, specularIntensity: 0.6 })
-    : new THREE.MeshStandardMaterial({ map, roughness: 0.12 });
+  const { map, key: mapKey } = ballMap(id, q, opts.look, wear);
+  let mat;
+  if (!wear) {
+    mat = q.physical
+      ? new THREE.MeshPhysicalMaterial({ map, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.035, specularIntensity: 0.6 })
+      : new THREE.MeshStandardMaterial({ map, roughness: 0.12 });
+  } else if (!q.physical || !q.ballWear) {
+    // low quality: only the warmer ivory (in the picture) and a softer gloss; nothing extra to draw
+    mat = new THREE.MeshStandardMaterial({ map, roughness: wear.lowRough });
+  } else {
+    // the finish picture: R the clear coat's strength, G its roughness as a share of ccMax. The cue ball is hit every
+    // shot, so it carries its marks a little more (cueExtra).
+    const fin = ballWearMap(id, q, wear), extra = id === 0 ? wear.cueExtra : 1;
+    mat = new THREE.MeshPhysicalMaterial({ map, roughness: wear.rough, clearcoat: 1, clearcoatRoughness: Math.min(1, fin.userData.ccMax * extra),
+      clearcoatMap: fin, clearcoatRoughnessMap: fin, specularIntensity: 0.6 });
+    mat.addEventListener('dispose', () => fin.dispose());
+  }
   if (occ) occ.patch(mat, { balls: q.ballShadowsOnBalls, cue: true, ambient: true, floor: true, below: true, self: id });
   const m = new THREE.Mesh(sphereCache.get(key), mat);
   m.name = 'ball' + id;
@@ -544,6 +582,9 @@ export function buildBallModel(id, radius, opts = {}) {
 }
 
 // ---------------------------------------------------------------- the cue
+
+/** How much of the cue's own colours shows where no light reaches it (0 = none, as before item 81). */
+const CUE_OWN_LIGHT = 0.16;
 
 /**
  * The cue. Its tip is at the group's origin and the butt lies along the group's +Z.
@@ -575,9 +616,12 @@ export function buildCueModel(length, opts = {}) {
   const P = geo.attributes.position, U = geo.attributes.uv;
   for (let i = 0; i < P.count; i++) U.setY(i, 1 - P.getZ(i) / L);
   const tex = cached('cue' + q.cue + ':' + L, () => cueTextures(L, q.cue, marks));
+  // A little of the cue's own picture always shows (emissive): seen from below (a raised cue with the camera staying
+  // put, item 81) the unlit underside was a black-green shape with a broken bright edge; now it reads as dark wood.
+  const own = { emissive: 0xffffff, emissiveMap: tex.map, emissiveIntensity: CUE_OWN_LIGHT };
   const mat = q.physical
-    ? new THREE.MeshPhysicalMaterial({ map: tex.map, roughnessMap: tex.finish, metalnessMap: tex.finish, clearcoatMap: tex.finish, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.12 })
-    : new THREE.MeshStandardMaterial({ map: tex.map, roughnessMap: tex.finish, metalnessMap: tex.finish, roughness: 1, metalness: 1 });
+    ? new THREE.MeshPhysicalMaterial({ map: tex.map, roughnessMap: tex.finish, metalnessMap: tex.finish, clearcoatMap: tex.finish, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.12, ...own })
+    : new THREE.MeshStandardMaterial({ map: tex.map, roughnessMap: tex.finish, metalnessMap: tex.finish, roughness: 1, metalness: 1, ...own });
   const g = new THREE.Group();
   const m = new THREE.Mesh(geo, mat);
   m.name = 'cue';

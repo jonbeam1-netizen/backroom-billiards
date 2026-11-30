@@ -1,6 +1,6 @@
 // Start-up: settings, sound switch, title screen, and the ways to the table (practice, the local match, online).
 import { GAME_NAME, PLAYTEST, PLAYTEST_DATE } from './version.js';
-import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES, PRACTICE_RACK_CHOICES } from './save.js';
+import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES, BALL_WEAR_CHOICES, PRACTICE_RACK_CHOICES } from './save.js';
 import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds } from './audio/audio.js';
 import { startTitleScene } from './view/titleScene.js';
 import { createInput, bindPageButton } from './input/input.js';
@@ -22,7 +22,8 @@ const forced = {
   ballColours: BALL_COLOUR_CHOICES.includes(query.get('ballcolours')) ? query.get('ballcolours') : null,
 };
 /** The ball look choices in use now (items 52 and 55), by name. */
-const ballChoices = () => ({ solids: forced.solids || settings.solids, stripes: forced.stripes || settings.stripes, ballColours: forced.ballColours || settings.ballColours });
+const ballChoices = () => ({ solids: forced.solids || settings.solids, stripes: forced.stripes || settings.stripes, ballColours: forced.ballColours || settings.ballColours,
+  ballWear: settings.ballWear });   // item 79 (the test switch ?wear= is read by the view itself and wins over this)
 /**
  * Items 52 and 55: this player's look for the balls, as the view takes it: the two looks, and the seven colours of
  * the chosen colour set from data/ball-colours.json (null: the normal colours, also while that file is not loaded).
@@ -30,7 +31,7 @@ const ballChoices = () => ({ solids: forced.solids || settings.solids, stripes: 
  */
 function ballLook() {
   const c = ballChoices(), set = c.ballColours !== 'normal' && ballSets && ballSets[c.ballColours];
-  return { solids: c.solids, stripes: c.stripes, colours: Array.isArray(set) && set.length === 7 ? set : null };
+  return { solids: c.solids, stripes: c.stripes, colours: Array.isArray(set) && set.length === 7 ? set : null, wear: c.ballWear };
 }
 /** data/ball-colours.json, once loaded (item 55). */
 let ballSets = null;
@@ -96,10 +97,11 @@ function changeSetting(name, value) {
     settings.miniSize = value;
     if (liveTable) liveTable.setMiniSize(value);
   } else if ((name === 'solids' && SOLIDS_CHOICES.includes(value)) || (name === 'stripes' && STRIPES_CHOICES.includes(value))
-    || (name === 'ballColours' && BALL_COLOUR_CHOICES.includes(value))) {
-    // items 52 and 55: this player's own look for the balls, at once (never sent)
-    settings[name] = value; forced[name] = null;
+    || (name === 'ballColours' && BALL_COLOUR_CHOICES.includes(value)) || (name === 'ballWear' && BALL_WEAR_CHOICES.includes(value))) {
+    // items 52, 55 and 79: this player's own look for the balls, at once (never sent)
+    settings[name] = value; if (name in forced) forced[name] = null;
     if (liveTable) liveTable.setBallLook(ballLook());
+    if (titleScene) titleScene.setBallLook(ballLook());
   } else if (name === 'practiceBalls' && BALL_CHOICES.includes(value)) {
     // item 62: the practice table only, racked again at once at the new size; not a saved setting
     if (liveTable && liveTable.isPractice() && liveTable.running()) { practiceBalls = value; liveTable.setBallSize(value); }
@@ -109,10 +111,11 @@ function changeSetting(name, value) {
     if (liveTable && liveTable.isPractice() && liveTable.running() && liveTable.setTableSize(value)) practiceTable = value;
     return;
   } else if (name === 'practiceRack' && PRACTICE_RACK_CHOICES.includes(Number(value))) {
-    // item 75: the balls on the practice table (15, or the 4 player game's 29), racked again at once; saved
+    // item 75: the balls on the practice table (15, or the 4 player game's 29), racked again at once. Like the practice
+    // table's size and ball size it lasts while the page is open and is not saved (Jon, 2026-11-29).
     const n = Number(value);
-    if (!(liveTable && liveTable.isPractice() && liveTable.running() && liveTable.setRackCount(n))) return;
-    settings.practiceRack = n;
+    if (liveTable && liveTable.isPractice() && liveTable.running() && liveTable.setRackCount(n)) settings.practiceRack = n;
+    return;
   } else return;
   saveChoices(settings);
 }
@@ -125,7 +128,7 @@ const settingsScreen = createSettingsScreen({
     layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundChoice: $('soundChoice'), soundNote: $('soundNote'),
     aimSlider: $('aimSlider'), aimVal: $('aimVal'), aimTick: $('aimTick'), fineChoice: $('fineChoice'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
     miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
-    solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
+    solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), wearChoice: $('wearChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
     practicePart: [$('tableCard'), $('tableChoice'), $('ballsCard'), $('ballsChoice'), $('rackCard'), $('rackChoice')], ballsChoice: $('ballsChoice'),
     tableChoice: $('tableChoice'),   // item 65
     rackChoice: $('rackChoice'),     // item 75
@@ -244,7 +247,7 @@ async function openPractice(mode, link, vsCpu) {
       canvas: gameCanvas, data: { table, physics }, controls, tracks, input, look: look(),
       ballSize: mode === 'practice' ? practiceBalls : 'normal',   // item 62: the practice table's ball size (online: the lobby setting; ?balls= for tests)
       tableSize: mode === 'practice' ? practiceTable : '',        // item 65: the practice table's size ('' : the default; ?size= for tests)
-      practiceRack: mode === 'practice' ? settings.practiceRack : 15,   // item 75: 15 or 29 balls on the practice table (saved)
+      practiceRack: mode === 'practice' ? settings.practiceRack : 15,   // item 75: 15 or 29 balls on the practice table (kept while the page is open)
       mode, online: link, bot, vsCpu: mode === 'match' && vsCpu ? vsCpu : undefined,
       // the local match: ?foul=line, ?nohit=foul, ?nudge=1, ?offtable=stay (online: the lobby settings; "Play the computer": its panel)
       foulRule: vsCpu ? vsCpu.settings.foulRule : query.get('foul') === 'line' ? 'behindLine' : 'anywhere',

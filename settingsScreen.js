@@ -75,7 +75,9 @@ export function createSettingsScreen(o) {
       sound: Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice),
       aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice),
       picture: word(ui.qualityChoice) + ' · ' + word(ui.feltChoice) + ' felt',
-      balls: word(ui.coloursChoice) + ' colors · ' + (s.solids === 'classic' && s.stripes === 'classic' ? 'classic' : word(ui.solidsChoice) + ', ' + word(ui.stripesChoice)),
+      // item 79: "normal colors · classic · old" (the wear only when it is not the default, light)
+      balls: word(ui.coloursChoice) + ' colors · ' + (s.solids === 'classic' && s.stripes === 'classic' ? 'classic' : word(ui.solidsChoice) + ', ' + word(ui.stripesChoice))
+        + (ui.wearChoice && s.ballWear && s.ballWear !== 'strong' ? ' · ' + word(ui.wearChoice) : ''),
       // item 75: "9-foot · normal balls · 15" (the last: the balls on the table)
       practice: s.practiceOpen ? word(ui.tableChoice) + ' · ' + word(ui.ballsChoice) + ' balls' + (ui.rackChoice && word(ui.rackChoice) ? ' · ' + word(ui.rackChoice) : '') : '',
     };
@@ -97,7 +99,7 @@ export function createSettingsScreen(o) {
   for (const b of ui.miniChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('miniSize', b.dataset.v); draw(); });
   // items 52 and 55: the balls' look and colours (this player's own)
   /** The choice groups that work the same way: [element, setting name, what the panel shows]. */
-  const groups = [[ui.solidsChoice, 'solids'], [ui.stripesChoice, 'stripes'], [ui.coloursChoice, 'ballColours']].filter(g => g[0]);
+  const groups = [[ui.solidsChoice, 'solids'], [ui.stripesChoice, 'stripes'], [ui.coloursChoice, 'ballColours'], [ui.wearChoice, 'ballWear']].filter(g => g[0]);
   for (const [box, name] of groups) for (const b of box.querySelectorAll('button')) bindPageButton(b, () => { o.set(name, b.dataset.v); draw(); });
   // the balls of a color set, shown by the row while the cursor (or the keyboard focus) is on its plate
   const prev = ui.coloursPreview, prevImg = prev ? /** @type {HTMLImageElement} */ (prev.querySelector('img')) : null;
@@ -188,6 +190,8 @@ export function createSettingsScreen(o) {
       practicePart: !!(ui.ballsChoice && !ui.ballsChoice.hidden),
       practiceBalls: ui.ballsChoice ? [...ui.ballsChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '',
       practiceTable: pressed(ui.tableChoice), practiceRack: pressed(ui.rackChoice), solids: pressed(ui.solidsChoice), stripes: pressed(ui.stripesChoice), ballColours: pressed(ui.coloursChoice),
+      ballWear: pressed(ui.wearChoice),   // item 79
+      sums: Object.fromEntries(tabs.map(t => [t.dataset.tab, t.querySelector('.tsum').textContent])),
     }),
   };
 }

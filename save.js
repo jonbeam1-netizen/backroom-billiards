@@ -30,6 +30,8 @@ export const SOLIDS_CHOICES = ['classic', 'spots'];
 export const STRIPES_CHOICES = ['classic', 'checker'];
 /** Item 55: the ball colours: normal, or a set for red-weak (protan), green-weak (deutan) or blue-weak (tritan) sight. */
 export const BALL_COLOUR_CHOICES = ['normal', 'protan', 'deutan', 'tritan'];
+/** Item 79: how used the balls look (this player only, never sent): light (the default), old, or beat up. */
+export const BALL_WEAR_CHOICES = ['strong', 'old', 'beat-up'];
 /** Item 75: how many balls the practice table racks: 15, or 29 (the 4 player rack). */
 export const PRACTICE_RACK_CHOICES = [15, 29];
 export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
@@ -46,6 +48,7 @@ export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
  * @property {'classic'|'spots'} solids        item 52: the solids' look in games with two kinds of ball (this player only)
  * @property {'classic'|'checker'} stripes     item 52: the stripes' look in games with two kinds of ball (this player only)
  * @property {'normal'|'protan'|'deutan'|'tritan'} ballColours   item 55: the ball colours (this player only)
+ * @property {'strong'|'old'|'beat-up'} ballWear   item 79: how used the balls look (this player only; shown as light, old, beat up)
  * @property {15|29} practiceRack   item 75: the balls on the practice table (the settings screen's "Balls on the table")
  * @property {SavedMatch|null} online
  */
@@ -53,7 +56,7 @@ export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
 /** @returns {Settings} */
 export function defaultSettings() {
   return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, quality: 'high', felt: 'green', miniSize: 'medium',
-    solids: 'classic', stripes: 'classic', ballColours: 'normal', practiceRack: 15, online: null };
+    solids: 'classic', stripes: 'classic', ballColours: 'normal', ballWear: 'strong', practiceRack: 15, online: null };
 }
 
 /** @param {any} m @returns {boolean} */
@@ -82,7 +85,8 @@ export function loadSettings() {
       if (SOLIDS_CHOICES.includes(raw.solids)) s.solids = raw.solids;
       if (STRIPES_CHOICES.includes(raw.stripes)) s.stripes = raw.stripes;
       if (BALL_COLOUR_CHOICES.includes(raw.ballColours)) s.ballColours = raw.ballColours;
-      if (PRACTICE_RACK_CHOICES.includes(raw.practiceRack)) s.practiceRack = raw.practiceRack;
+      if (BALL_WEAR_CHOICES.includes(raw.ballWear)) s.ballWear = raw.ballWear;
+      // practiceRack is never read back (Jon, 2026-11-29: the practice table's choices start fresh on every load)
       if (looksLikeMatch(raw.online)) {
         s.online = raw.online;
         if (!Array.isArray(s.online.queue)) s.online.queue = [];
@@ -95,7 +99,9 @@ export function loadSettings() {
 
 /** @param {Settings} settings */
 export function saveSettings(settings) {
-  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* not saved, the game still runs */ }
+  // the practice table's ball count lasts only while the page is open, like its table size and ball size: not saved
+  const { practiceRack, ...kept } = settings;
+  try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch (e) { /* not saved, the game still runs */ }
 }
 
 /**

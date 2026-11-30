@@ -256,6 +256,7 @@ export function woodTexture(W, H, seed, pal) {
 // ---------------------------------------------------------------- balls
 
 const IVORY = [246, 240, 224];
+const IVORY0 = IVORY;   // the ivory before item 79 (the worn look brings its own)
 /** Ball colours, sRGB. 0 is the cue ball; 1 to 8 are the solids (and the stripes 9 to 15 reuse 1 to 7). */
 export const BALL_RGB = [IVORY, [245, 184, 0], [28, 62, 166], [212, 35, 31], [78, 44, 138], [242, 102, 28], [14, 122, 70], [124, 29, 36], [16, 16, 18]];
 const STRIPE_LAT = 38 * Math.PI / 180;   // the stripe covers 38 degrees either side of the middle
@@ -290,6 +291,8 @@ function glyph(id) {
  * @property {'classic'|'checker'} [stripes]  balls 9 to 15: today's stripes, or the checker look (2 kinds of ball only)
  * @property {number[][]|null} [colours]      item 55: seven colours (sRGB) for the seven places (balls 1 to 7, and every
  *                                            other kind's ball in the same place), or null for the normal colours
+ * @property {string|null} [wear]             item 79: the ball wear's name (data/table.json ballWear.strengths), or null
+ *                                            for the data file's default
  */
 /**
  * The look as it applies in a game with this many balls (the cue ball included): the solids and stripes looks only in
@@ -300,8 +303,9 @@ function glyph(id) {
 export function lookForGame(look, ballCount) {
   const l = look || {};
   const colours = Array.isArray(l.colours) && l.colours.length === 7 ? l.colours : null;
-  if (ballCount !== 16) return { solids: 'classic', stripes: 'classic', colours };
-  return { solids: l.solids === 'spots' ? 'spots' : 'classic', stripes: l.stripes === 'checker' ? 'checker' : 'classic', colours };
+  const wear = typeof l.wear === 'string' ? l.wear : null;   // item 79: the ball wear's name (any game size)
+  if (ballCount !== 16) return { solids: 'classic', stripes: 'classic', colours, wear };
+  return { solids: l.solids === 'spots' ? 'spots' : 'classic', stripes: l.stripes === 'checker' ? 'checker' : 'classic', colours, wear };
 }
 /**
  * How ball `id` is painted with a look: its painter and its colour (sRGB). The 8 and the cue ball never change.
@@ -331,23 +335,317 @@ export function ballPaintKey(id, look) {
   return a.painter === b.painter && a.col.join(',') === b.col.join(',') ? '' : b.painter + ':' + b.col.join(',');
 }
 
+// ---------------------------------------------------------------- item 79: balls that have been played with
+// A few years in a decent bar: clean and cared for, not factory new. Three strengths (data/table.json ballWear).
+// In the colour picture: the ivory a touch warmer, the number's ink a hair greyer and less even (ballTexture).
+// In the finish (ballWearTexture): the gloss a little softer overall, very fine hairline scuffs and polishing swirls,
+// and a few tiny duller spots where balls meet. These change only how shiny the clear coat is (its roughness and
+// strength), so they show where the lamp's highlight falls, not as painted lines.
+
+/**
+ * One strength of the worn look, as data/table.json ballWear.strengths gives it (the numbers are explained there).
+ * @typedef {Object} BallWear
+ * @property {string} name  @property {number[]} ivory  @property {number} ink  @property {number} inkFade  @property {number} inkSoft
+ * @property {number} ccRough  @property {number} rough  @property {number} lowRough  @property {number} polish
+ * @property {number} hairlines  @property {number} hairRough  @property {number} swirls  @property {number} swirlRough
+ * @property {number} spots  @property {number} spotRough  @property {number} spotCoat  @property {number} cueExtra
+ */
+
+/**
+ * The number's ink with wear: how much ink there is at glyph pixel (gx, gy) of 0 to 255, softened and a little uneven.
+ * @param {Uint8ClampedArray} g  the glyph  @param {number} gx  @param {number} gy  @param {BallWear} w  @param {(x:number,y:number)=>number} n
+ */
+function wornInk(g, gx, gy, w, n) {
+  const A = (yy, xx) => (xx < 0 || yy < 0 || xx > 255 || yy > 255 ? 0 : g[(yy * 256 + xx) * 4 + 3] / 255);
+  const at = (x, y) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    return (A(y0, x0) * (1 - fx) + A(y0, x0 + 1) * fx) * (1 - fy) + (A(y0 + 1, x0) * (1 - fx) + A(y0 + 1, x0 + 1) * fx) * fy;
+  };
+  const s = 2.2, al = at(gx, gy);
+  const soft = (at(gx - s, gy) + at(gx + s, gy) + at(gx, gy - s) + at(gx, gy + s)) / 4;
+  const k = al + (soft - al) * w.inkSoft;
+  return k * (1 - w.inkFade * n(gx / 40, gy / 40));
+}
+
+const CHALK = [62, 140, 218];   // cue chalk blue, sRGB (a powdery mid blue)
+/**
+ * Item 79 round 2: what the years do to the colour of ball `id`, as one function applied to every pixel at the end:
+ * gentle warm, slightly darker clouds over the whole ball (the resin toning unevenly), and on the cue ball only a few
+ * smudges and short streaks of blue chalk from the tip. Fixed for each ball (seeded by its number). Null when the
+ * strength has neither.
+ * @param {number} id  @param {BallWear} w
+ * @returns {((x:number, y:number, z:number, c:number[]) => void)|null}  changes c (r, g, b) in place
+ */
+function wornSurface(id, w) {
+  const tone = w.tone || 0;
+  let chalkN = id === 0 ? (w.chalk || 0) : 0, chalkAmt = 1;
+  // beat-up: faint chalk carried onto some of the other balls by the cue ball
+  if (id !== 0 && w.chalkObj) { const r0 = makeRandom(4447 + id * 131)(); if (r0 < w.chalkObj) { chalkN = r0 < w.chalkObj / 2 ? 2 : 1; chalkAmt = 0.4; } }
+  if (!tone && !chalkN) return null;
+  const rnd = makeRandom(2203 + id * 613);
+  const randDir = () => { const y = rnd() * 2 - 1, a = rnd() * 2 * Math.PI, r = Math.sqrt(1 - y * y); return [r * Math.cos(a), y, r * Math.sin(a)]; };
+  const clouds = [];
+  for (let k = 0; tone && k < 9; k++) { const rad = 0.45 + rnd() * 0.6; clouds.push({ p: randDir(), inv: 1 / (rad * rad), w: 0.35 + rnd() * 0.65 }); }
+  // chalk: a few smudges (round-ish, broken up) and one or two short streaks, away from the six red dots
+  const marks = [];
+  const axes = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  let tries = 0;
+  while (marks.length < chalkN && tries++ < 200) {
+    const p = randDir();
+    if (axes.some(a => a[0] * p[0] + a[1] * p[1] + a[2] * p[2] > Math.cos(0.22))) continue;
+    if (marks.some(m => m.p[0] * p[0] + m.p[1] * p[1] + m.p[2] * p[2] > Math.cos(w.chalkGap || 0.5))) continue;   // sparse
+    const t = vNorm(Math.abs(p[1]) < 0.9 ? vCross(p, [0, 1, 0]) : vCross(p, [1, 0, 0])), u = vCross(p, t);
+    const turn = rnd() * Math.PI, ct = Math.cos(turn), stt = Math.sin(turn);
+    const a = [t[0] * ct + u[0] * stt, t[1] * ct + u[1] * stt, t[2] * ct + u[2] * stt], b = vCross(p, a);
+    const streak = marks.length < Math.min(2, Math.round(chalkN / 3));
+    const len = (streak ? 0.11 + rnd() * 0.08 : 0.05 + rnd() * 0.04) * (w.chalkSize || 1), wid = streak ? (0.016 + rnd() * 0.01) * (w.chalkSize || 1) : len * (w.chalkSmear ? 0.25 + rnd() * 0.25 : 0.35 + rnd() * 0.3);
+    marks.push({ p, a, b, len, wid, amt: ((streak ? 0.5 : 0.6) + rnd() * 0.3) * chalkAmt, seed: rnd() * 40 });
+  }
+  const smudge = makeNoise(77 + id, 16);
+  return (x, y, z, c) => {
+    if (tone) {
+      let s = 0;
+      for (const cl of clouds) { const d = cl.p[0] * x + cl.p[1] * y + cl.p[2] * z; if (d > 0.2) s += cl.w * Math.exp(-2 * (1 - d) * cl.inv); }
+      const t = tone * Math.min(1, s);
+      c[0] *= 1 - t * 0.25; c[1] *= 1 - t * 0.45; c[2] *= 1 - t * 0.95;   // warmer more than darker
+    }
+    for (const m of marks) {
+      const d = m.p[0] * x + m.p[1] * y + m.p[2] * z;
+      if (d < 0.88) continue;
+      const u = m.a[0] * x + m.a[1] * y + m.a[2] * z, v = m.b[0] * x + m.b[1] * y + m.b[2] * z;   // across the mark, in radians near enough
+      const e = (u / m.len) ** 2 + (v / m.wid) ** 2;
+      if (e > 4) continue;
+      // a smudge with a ragged edge and uneven inside, not a round dot
+      const n1 = smudge(u * 120 + m.seed, v * 120 + m.seed), n2 = smudge(u * 240 + m.seed * 2, v * 240 + m.seed);
+      const k = m.amt * clamp01((1.1 - e + (n1 - 0.5) * 1.2) * 1.3) * (0.75 + 0.25 * n2);
+      c[0] += (CHALK[0] - c[0]) * k; c[1] += (CHALK[1] - c[1]) * k; c[2] += (CHALK[2] - c[2]) * k;
+    }
+  };
+}
+/**
+ * Item 79 round 2: a ball's colour with the polish worn off: a little less saturated and a little deeper.
+ * @param {number[]} col  sRGB  @param {BallWear|null} w
+ */
+function wornColour(col, w) {
+  if (!w || !(w.desat || w.deepen)) return col;
+  const l = col[0] * 0.3 + col[1] * 0.59 + col[2] * 0.11, s = w.desat || 0, k = 1 - (w.deepen || 0);
+  return col.map(v => (v + (l - v) * s) * k);
+}
+
+/**
+ * Item 79: soft round marks laid on a ball picture of W x W/2 pixels (the sphere's own UV layout), worked out on the
+ * sphere so they stay round at the poles. splat(p, rad, fn): fn(pixel index, weight 0 to 1) for every pixel within
+ * reach of the mark of angular radius `rad` at direction p. texel: one pixel as an angle on the ball.
+ * @param {number} W
+ */
+function makeSplatter(W) {
+  const H = W / 2;
+  const rowS = new Float32Array(H), rowC = new Float32Array(H), colC = new Float32Array(W), colS = new Float32Array(W);
+  for (let j = 0; j < H; j++) { const th = Math.PI * (1 - (j + 0.5) / H); rowS[j] = Math.sin(th); rowC[j] = Math.cos(th); }
+  for (let i = 0; i < W; i++) { const ph = 2 * Math.PI * (i + 0.5) / W; colC[i] = -Math.cos(ph); colS[i] = Math.sin(ph); }
+  const texel = Math.PI / H;
+  /** @param {number[]} p  @param {number} rad  @param {(o:number, f:number) => void} fn */
+  function splat(p, rad, fn) {
+    const th = Math.acos(Math.max(-1, Math.min(1, p[1])));
+    const jc = (1 - th / Math.PI) * H - 0.5;
+    const ph = Math.atan2(p[2], -p[0]);
+    const ic = ((ph < 0 ? ph + 2 * Math.PI : ph) / (2 * Math.PI)) * W - 0.5;
+    const reach = rad * 2.2, rj = Math.ceil(reach / texel) + 1;
+    const cosR = Math.cos(reach), inv = 1 / (rad * rad);
+    for (let j = Math.max(0, Math.floor(jc - rj)); j <= Math.min(H - 1, Math.ceil(jc + rj)); j++) {
+      const sj = rowS[j];
+      const ri = sj * W < 2 * rj ? W / 2 : Math.min(W / 2, Math.ceil(rj / Math.max(sj, 1e-3)) + 1);
+      for (let di = -ri; di <= ri; di++) {
+        const i = ((Math.round(ic) + di) % W + W) % W;
+        const d = colC[i] * sj * p[0] + rowC[j] * p[1] + colS[i] * sj * p[2];
+        if (d < cosR) continue;
+        fn(j * W + i, Math.exp(-2 * (1 - d) * inv));
+      }
+    }
+  }
+  return { splat, texel };
+}
+
+/**
+ * Item 79, the beat-up level: the marks of bar-room abuse on ball `id`'s colour picture, as two layers (0 to 1 per
+ * pixel): `pale`, where the surface is scuffed, scratched or dinged (it shows lighter on colour, greyer on ivory),
+ * and `rub`, where the colour has worn thin (paler, less saturated). Each ball its own (seeded by its number).
+ * Null when the strength has no marks.
+ * @param {number} id  @param {BallWear} w  @param {number} W
+ * @returns {{pale: Float32Array, rub: Float32Array}|null}
+ */
+function wornMarks(id, w, W) {
+  if (!w.scuffs && !w.scratches && !w.dings && !w.rubs) return null;
+  const N = W * W / 2, pale = new Float32Array(N), rub = new Float32Array(N);
+  const { splat, texel } = makeSplatter(W);
+  const rnd = makeRandom(9001 + id * 7919);
+  const randDir = () => { const y = rnd() * 2 - 1, a = rnd() * 2 * Math.PI, r = Math.sqrt(1 - y * y); return [r * Math.cos(a), y, r * Math.sin(a)]; };
+  const perp = v => vNorm(Math.abs(v[1]) < 0.9 ? vCross(v, [0, 1, 0]) : vCross(v, [1, 0, 0]));
+  const k = 1024 / W;   // line widths as on the 1024 picture, so a mark is the same size on the ball at every picture size
+  const put = (arr, amt) => (o, f) => { const v = amt * f; if (v > arr[o]) arr[o] = v; };
+  /** A path along a great circle through p in a random direction: points every half pixel, with fn(t 0 to 1) per point. */
+  function line(len, each) {
+    const p = randDir(), t = perp(p), turn = rnd() * 2 * Math.PI, u = vCross(p, t);
+    const dir = [t[0] * Math.cos(turn) + u[0] * Math.sin(turn), t[1] * Math.cos(turn) + u[1] * Math.sin(turn), t[2] * Math.cos(turn) + u[2] * Math.sin(turn)];
+    const side = vCross(p, dir), bend = (rnd() - 0.5) * 0.6;   // a slight curve
+    for (let s = -len / 2; s <= len / 2; s += texel * 0.5) {
+      const c = Math.cos(s), sn = Math.sin(s), off = bend * s * s;
+      const q = vNorm([p[0] * c + dir[0] * sn + side[0] * off, p[1] * c + dir[1] * sn + side[1] * off, p[2] * c + dir[2] * sn + side[2] * off]);
+      each(q, (s + len / 2) / len, side);
+    }
+  }
+  // scuffs: short bands of a few rough parallel lines, as from a ball dragged across another or the rail
+  for (let n = 0; n < (w.scuffs || 0); n++) {
+    const len = 0.12 + rnd() * 0.3, lines = 3 + Math.floor(rnd() * 4), spread = 0.012 + rnd() * 0.02, amt = (0.45 + rnd() * 0.45) * (w.scuffAmt || 1);
+    const offs = Array.from({ length: lines }, () => [(rnd() - 0.5) * spread * 2, 0.4 + rnd() * 0.6, rnd() * 0.3, 0.7 + rnd() * 0.3]);
+    line(len, (q, t, side) => {
+      for (const [o, a, t0, t1] of offs) {
+        if (t < t0 || t > t1) continue;
+        const e = Math.sin(Math.PI * (t - t0) / (t1 - t0));
+        splat(vNorm([q[0] + side[0] * o, q[1] + side[1] * o, q[2] + side[2] * o]), texel * 1.3 * k, put(pale, amt * a * e));
+      }
+      splat(q, spread * 0.9, put(pale, amt * 0.32 * Math.sin(Math.PI * t)));   // the haze between the lines
+    });
+  }
+  // scratches: single fine long lines
+  for (let n = 0; n < (w.scratches || 0); n++) {
+    const len = 0.2 + rnd() * 0.6, amt = (0.4 + rnd() * 0.5) * (w.scuffAmt || 1);
+    line(len, (q, t) => splat(q, texel * 1.0 * k, put(pale, amt * Math.min(1, Math.sin(Math.PI * t) * 2))));
+  }
+  // dings: small knocks, a pale centre with a softer ring
+  for (let n = 0; n < (w.dings || 0); n++) {
+    const p = randDir(), r = 0.018 + rnd() * 0.03, amt = 0.35 + rnd() * 0.25;
+    splat(p, r, put(pale, amt));
+    splat(p, r * 2.2, put(pale, amt * 0.25));
+  }
+  // rubs: patches where the colour is worn thin, ragged at the edge
+  const rag = makeNoise(31 + id, 24);
+  for (let n = 0; n < (w.rubs || 0); n++) {
+    const p = randDir(), r = 0.1 + rnd() * 0.16, amt = (0.5 + rnd() * 0.5) * (w.rubAmt || 0.3), sx = rnd() * 50;
+    splat(p, r, (o, f) => { const g = clamp01((f - 0.35 + (rag((o % W) / 12 + sx, Math.floor(o / W) / 12) - 0.5) * 0.5) * 2.5) * amt; if (g > rub[o]) rub[o] = g; });
+  }
+  return { pale, rub };
+}
+/** How a beat-up mark changes one pixel's colour (c, sRGB, in place): pale (scuffed) and rub (worn thin), 0 to 1. */
+function markPixel(c, pale, rub) {
+  const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+  if (rub > 0) { const t = l * 1.12 + 22; for (let i = 0; i < 3; i++) c[i] += (t - c[i]) * rub; }
+  if (pale > 0) {
+    // on colour a scuff shows as pale resin; on ivory as a greyer line (the light catches the groove's edge)
+    const onLight = clamp01((l - 150) / 60), p = Math.min(1, pale);
+    for (let i = 0; i < 3; i++) {
+      const target = [224, 216, 200][i] * (1 - onLight) + c[i] * 0.76 * onLight;
+      c[i] += (target - c[i]) * p;
+    }
+  }
+}
+
+/**
+ * The finish of a played-with ball, one picture shared by every ball (each ball turns and mirrors it its own way,
+ * models.js): R the clear coat's strength (1 = full), G its roughness as a share of `ccMax` (the material's
+ * clearcoatRoughness). Worked out on the sphere (round spots stay round, lines do not pinch at the poles).
+ * @param {number} W  width (height is half)  @param {BallWear} w  @param {number} seed
+ * @returns {THREE.DataTexture & {userData:{ccMax:number}}}
+ */
+export function ballWearTexture(W, w, seed) {
+  const H = W / 2, N = W * H;
+  const rough = new Float32Array(N).fill(w.ccRough), coat = new Float32Array(N).fill(1);
+  const rnd = makeRandom(seed);
+  const { splat, texel } = makeSplatter(W);   // texel: one pixel, as an angle on the ball
+  const randDir = () => { const y = rnd() * 2 - 1, a = rnd() * 2 * Math.PI, r = Math.sqrt(1 - y * y); return [r * Math.cos(a), y, r * Math.sin(a)]; };
+  const perp = v => vNorm(Math.abs(v[1]) < 0.9 ? vCross(v, [0, 1, 0]) : vCross(v, [1, 0, 0]));
+  // the polish: broad, faint unevenness of the gloss (a ball is never polished perfectly evenly)
+  for (let k = 0; k < 14; k++) {
+    const p = randDir(), rad = 0.35 + rnd() * 0.45, amt = (rnd() - 0.4) * w.polish * w.ccRough;
+    splat(p, rad, (o, f) => { rough[o] += amt * f; });
+  }
+  // a line of marks along a path on the ball: the hairlines are straight (great circles), the swirls are small arcs
+  // (a mark only raises the roughness to its own level, so where marks overlap along a line it stays even)
+  const scratch = (pts, width) => {
+    for (const [p, amt] of pts) splat(p, width, (o, f) => { const v = w.ccRough + amt * f; if (v > rough[o]) rough[o] = v; });
+  };
+  const width = texel * 0.75, step = texel * 0.5;
+  for (let k = 0; k < w.hairlines; k++) {
+    const p = randDir(), t = perp(p), turn = rnd() * 2 * Math.PI;
+    const u = vCross(p, t), dir = [t[0] * Math.cos(turn) + u[0] * Math.sin(turn), t[1] * Math.cos(turn) + u[1] * Math.sin(turn), t[2] * Math.cos(turn) + u[2] * Math.sin(turn)];
+    const len = 0.08 + rnd() * rnd() * 0.5, amt = w.hairRough * (0.35 + rnd() * 0.65), pts = [];
+    for (let s = -len / 2; s <= len / 2; s += step) {
+      // the ends fade out, as a light scuff does
+      const c = Math.cos(s), sn = Math.sin(s), fade = 1 - Math.pow(Math.abs(s) / (len / 2), 2);
+      pts.push([[p[0] * c + dir[0] * sn, p[1] * c + dir[1] * sn, p[2] * c + dir[2] * sn], amt * fade]);
+    }
+    scratch(pts, width);
+  }
+  for (let k = 0; k < w.swirls; k++) {
+    // a polishing swirl: a short arc of a small circle round a centre
+    const c = randDir(), a = perp(c), b = vCross(c, a), rho = 0.05 + rnd() * 0.25;
+    const a0 = rnd() * 2 * Math.PI, span = 0.3 + rnd() * 1.2, amt = w.swirlRough * (0.3 + rnd() * 0.7), pts = [];
+    const sr = Math.sin(rho), cr = Math.cos(rho), dA = step / sr;
+    for (let s = 0; s <= span; s += dA) {
+      const ca = Math.cos(a0 + s), sa = Math.sin(a0 + s), fade = Math.sin(Math.PI * s / span);
+      pts.push([[c[0] * cr + (a[0] * ca + b[0] * sa) * sr, c[1] * cr + (a[1] * ca + b[1] * sa) * sr, c[2] * cr + (a[2] * ca + b[2] * sa) * sr], amt * fade]);
+    }
+    scratch(pts, width * 0.8);
+  }
+  // tiny dull spots where balls have met: a little rougher, the clear coat a little thinner
+  for (let k = 0; k < w.spots; k++) {
+    const p = randDir(), rad = (0.025 + rnd() * rnd() * 0.06), amt = 0.5 + rnd() * 0.5;   // about 1 to 3 mm across
+    splat(p, rad, (o, f) => { rough[o] += w.spotRough * amt * f; coat[o] *= 1 - (1 - w.spotCoat) * amt * f; });
+  }
+  // round 2: soft-edged matte clouds, each a few overlapping blobs so the outline is irregular; a share of the ball
+  // big enough to see from the game camera as the ball turns. Rougher, and less clear coat.
+  const patch = new Float32Array(w.patches ? N : 0);
+  for (let k = 0; k < (w.patches || 0); k++) {
+    const p = randDir(), t = perp(p), u = vCross(p, t), size = w.patchSize * (0.7 + rnd() * 0.6);
+    for (let m = 0; m < 4; m++) {
+      const ox = (rnd() - 0.5) * size * 1.2, oy = (rnd() - 0.5) * size * 1.2;
+      const q = vNorm([p[0] + t[0] * ox + u[0] * oy, p[1] + t[1] * ox + u[1] * oy, p[2] + t[2] * ox + u[2] * oy]);
+      const amt = 0.6 + rnd() * 0.4;
+      splat(q, size * (0.45 + rnd() * 0.35), (o, f) => { const v = amt * f; if (v > patch[o]) patch[o] = v; });
+    }
+  }
+  const coatAll = w.coat === undefined ? 1 : w.coat;
+  for (let o = 0; o < N; o++) {
+    const f = patch.length ? Math.min(1, patch[o] * 1.4) : 0;
+    rough[o] += (w.patchRough || 0) * f;
+    coat[o] *= coatAll * (1 - (1 - (w.patchCoat === undefined ? 1 : w.patchCoat)) * f);
+  }
+  let ccMax = 0;
+  for (let o = 0; o < N; o++) if (rough[o] > ccMax) ccMax = rough[o];
+  ccMax = Math.min(1, ccMax * 1.02);
+  const data = new Uint8Array(N * 4);
+  for (let o = 0; o < N; o++) {
+    data[o * 4] = Math.round(clamp01(coat[o]) * 255);
+    data[o * 4 + 1] = Math.round(clamp01(rough[o] / ccMax) * 255);
+    data[o * 4 + 2] = 0; data[o * 4 + 3] = 255;
+  }
+  const t = dataTexture(data, W, H, false);
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.userData.ccMax = ccMax;
+  return t;
+}
+
 /**
  * The picture wrapped round a ball (the sphere's own UV layout): colour, stripe, number circles, numbers.
  * Worked out per pixel on the sphere, so the circles are round on the ball and the edges are smooth.
  * @param {number} id  @param {number} W  width (height is half)
  * @param {BallLook|null} [look]  this player's look (items 52 and 55); none: the default look
+ * @param {BallWear|null} [wear]  item 79: the worn look; none: exactly the picture from before item 79
  */
-export function ballTexture(id, W, look) {
+export function ballTexture(id, W, look, wear) {
   const paint = ballPaint(id, look);
   // item 42: white spots 16 to 22, checker 23 to 29; item 52: balls 1 to 7 and 9 to 15 can take those looks too
-  if (paint.painter === 'spots' || paint.painter === 'checker') return bigTableBallTexture(id, W, paint.painter, paint.col);
+  if (paint.painter === 'spots' || paint.painter === 'checker') return bigTableBallTexture(id, W, paint.painter, paint.col, wear);
+  const IVORY = wear ? wear.ivory : IVORY0;
+  const inkNoise = wear ? makeNoise(1009 + id * 31, 8) : null;
+  const surface = wear ? wornSurface(id, wear) : null, pc = [0, 0, 0], marks = wear ? wornMarks(id, wear, W) : null;
   const H = W / 2, data = new Uint8Array(W * H * 4);
   const solid = id >= 1 && id <= 8, stripe = id >= 9;
-  const col = paint.col;
+  const col = id === 0 ? IVORY : wornColour(paint.col, wear);
   const g = id > 0 ? glyph(id) : null;
   const aa = Math.PI / H * 1.2;
   const tanC = Math.tan(CIRCLE_ANG) * 1.02;
-  const ink = [22, 22, 24];
+  const ink = wear ? [wear.ink, wear.ink, wear.ink + 2] : [22, 22, 24];
   // cue ball: six small dots on the three axes, so its spin shows
   const dots = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], dotAng = 4.2 * Math.PI / 180, dotCol = [168, 38, 40];
   for (let j = 0; j < H; j++) {
@@ -382,13 +680,16 @@ export function ballTexture(id, W, look) {
           if (gx >= 0 && gx < 255 && gy >= 0 && gy < 255) {
             const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
             const A = (yy, xx) => g[(yy * 256 + xx) * 4 + 3] / 255;
-            const al = (A(y0, x0) * (1 - fx) + A(y0, x0 + 1) * fx) * (1 - fy) + (A(y0 + 1, x0) * (1 - fx) + A(y0 + 1, x0 + 1) * fx) * fy;
+            const al = wear ? wornInk(g, gx, gy, wear, inkNoise)
+              : (A(y0, x0) * (1 - fx) + A(y0, x0 + 1) * fx) * (1 - fy) + (A(y0 + 1, x0) * (1 - fx) + A(y0 + 1, x0 + 1) * fx) * fy;
             const k = al * c;
             r += (ink[0] - r) * k; gg += (ink[1] - gg) * k; b += (ink[2] - b) * k;
           }
         }
       }
       if (id === 8 && solid) { /* the 8 is a solid with black ground: already handled by its colour */ }
+      if (marks) { const o = j * W + i; if (marks.pale[o] > 0 || marks.rub[o] > 0) { pc[0] = r; pc[1] = gg; pc[2] = b; markPixel(pc, marks.pale[o], marks.rub[o]); r = pc[0]; gg = pc[1]; b = pc[2]; } }
+      if (surface) { pc[0] = r; pc[1] = gg; pc[2] = b; surface(dx, dy, dz, pc); r = pc[0]; gg = pc[1]; b = pc[2]; }
       const o = (j * W + i) * 4;
       data[o] = r; data[o + 1] = gg; data[o + 2] = b; data[o + 3] = 255;
     }
@@ -409,7 +710,7 @@ export function ballTexture(id, W, look) {
 // Each ball takes the colour of the solid with the same place in its kind: 16 and 23 are yellow like the 1, ... 22 and
 // 29 maroon like the 7.
 
-const BIG_INK = [22, 22, 24];
+const BIG_INK0 = [22, 22, 24];
 /** The colours of the new kinds (index 1 to 7, like BALL_RGB): the solids' colours with a deeper yellow. */
 export const BIG_RGB = BALL_RGB.slice(0, 8).map((c, i) => (i === 1 ? [220, 166, 0] : c));
 /**
@@ -466,9 +767,14 @@ const BIG_LOOKS = {
  * Item 52: also balls 1 to 7 (white spots) and 9 to 15 (checker) when this player picked those looks.
  * @param {number} id  the number on the ball  @param {number} W  width (height is half)
  * @param {'spots'|'checker'} painter  @param {number[]} col  the colour, sRGB
+ * @param {BallWear|null} [wear]  item 79: the worn look
  */
-function bigTableBallTexture(id, W, painter, col) {
+function bigTableBallTexture(id, W, painter, col, wear) {
   const look = painter === 'checker' ? BIG_LOOKS.checker : BIG_LOOKS.spots;
+  const IVORY = wear ? wear.ivory : IVORY0, BIG_INK = wear ? [wear.ink, wear.ink, wear.ink + 2] : BIG_INK0;
+  const inkNoise = wear ? makeNoise(1009 + id * 31, 8) : null;
+  const surface = wear ? wornSurface(id, wear) : null, pc = [0, 0, 0], marks = wear ? wornMarks(id, wear, W) : null;
+  col = wornColour(col, wear);
   const H = W / 2, data = new Uint8Array(W * H * 4);
   const rim = col.map(v => v * RIM_SHADE), g = glyph(id);
   const aa = Math.PI / H * 1.2, tanC = Math.tan(CIRCLE_ANG) * 1.02 / look.numberScale, cosLim = Math.cos(CIRCLE_ANG) - 0.05;
@@ -490,11 +796,14 @@ function bigTableBallTexture(id, W, painter, col) {
         const gx = (px / tanC * 0.5 + 0.5) * 255, gy = (0.5 - py / tanC * 0.5) * 255;
         if (gx >= 0 && gx < 255 && gy >= 0 && gy < 255) {
           const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
-          const al = (A(y0, x0) * (1 - fx) + A(y0, x0 + 1) * fx) * (1 - fy) + (A(y0 + 1, x0) * (1 - fx) + A(y0 + 1, x0 + 1) * fx) * fy;
+          const al = wear ? wornInk(g, gx, gy, wear, inkNoise)
+            : (A(y0, x0) * (1 - fx) + A(y0, x0 + 1) * fx) * (1 - fy) + (A(y0 + 1, x0) * (1 - fx) + A(y0 + 1, x0 + 1) * fx) * fy;
           const kk = al * (1 - cover);
           r += (BIG_INK[0] - r) * kk; gg += (BIG_INK[1] - gg) * kk; b += (BIG_INK[2] - b) * kk;
         }
       }
+      if (marks) { const o = j * W + i; if (marks.pale[o] > 0 || marks.rub[o] > 0) { pc[0] = r; pc[1] = gg; pc[2] = b; markPixel(pc, marks.pale[o], marks.rub[o]); r = pc[0]; gg = pc[1]; b = pc[2]; } }
+      if (surface) { pc[0] = r; pc[1] = gg; pc[2] = b; surface(dx, dy, dz, pc); r = pc[0]; gg = pc[1]; b = pc[2]; }
       const o = (j * W + i) * 4;
       data[o] = r; data[o + 1] = gg; data[o + 2] = b; data[o + 3] = 255;
     }
@@ -527,7 +836,7 @@ export function cueTextures(length, H, marks) {
   const rnd = makeRandom(99);
 
   band(0, M.ferrule, '#5b3a26', 0, 0.85, 0);                    // the leather tip
-  band(0, 0.0025, '#3d6fa0', 0, 0.95, 0);                       // blue chalk on its face
+  band(0, 0.0025, '#6e4a33', 0, 0.95, 0);                       // its face: scuffed leather, a little paler (no blue chalk: Jon, 2026-11-29)
   band(M.ferrule, M.shaft, '#f1ead8', 0.6, 0.3, 0);             // ferrule
   band(M.shaft, M.joint, '#e9d3a6', 0.7, 0.35, 0);              // maple shaft
   // faint maple grain on the shaft
