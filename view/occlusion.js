@@ -61,7 +61,10 @@ float occLight( vec3 Lv ) {
   v *= occRod( P, L, dL );
   #endif
   #ifdef OCC_BELOW
-  v *= clamp( 1.0 + occWorld.y / 0.05, 0.0, 1.0 );
+  // below the cloth (a ball in a pocket) less of the lamp gets in; item 108 (Jon, 2026-11-30: "the mini table view
+  // doesnt show the balls in teh pocket"): since item 97 the balls stay in the net, 5 to 14 cm down, and fading to
+  // black made a lone ball at the bottom invisible; the lamp above still shines down through the hole, so never below 0.5
+  v *= mix( 0.5, 1.0, clamp( 1.0 + occWorld.y / 0.05, 0.0, 1.0 ) );
   #endif
   return v;
 }
@@ -84,7 +87,7 @@ float occAmbient( vec3 N ) {
   ao *= 1.0 - 0.5 * max( 0.0, -N.y ) * exp( - max( occWorld.y, 0.0 ) / 0.01 );
   #endif
   #ifdef OCC_BELOW
-  ao *= clamp( 1.0 + occWorld.y / 0.07, 0.02, 1.0 );
+  ao *= clamp( 1.0 + occWorld.y / 0.07, 0.35, 1.0 );   // item 108: was 0.02 (black in the net)
   #endif
   return ao;
 }
