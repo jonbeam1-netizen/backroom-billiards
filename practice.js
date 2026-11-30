@@ -69,7 +69,9 @@ const POWER_HINT = 'Power: move the mouse back to draw the cue · Left click: sh
  * @param {Object} o.hud                 the elements of the HUD (see main.js)
  * @param {() => void} o.onExit
  * @param {'practice'|'match'|'online'} [o.mode]
- * @param {'anywhere'|'behindLine'} [o.foulRule]   match only: where the cue ball may go after a foul
+ * @param {''|'bar'|'tournament'} [o.rules]        local match only (item 84): Bar Rules or Tournament Rules (online: the
+ *                                                  lobby setting); '' or missing: the old foulRule and noHitFoul below
+ * @param {'anywhere'|'behindLine'} [o.foulRule]   match only, without o.rules: where the cue ball may go after a foul
  * @param {boolean} [o.noHitFoul]                   local match only: the cue ball hitting nothing is a foul (online: the lobby setting)
  * @param {boolean} [o.nudge]                       local match only: the T nudge is on (online: the lobby setting; practice: its button)
  * @param {boolean} [o.ballsBack]                   local match only: false keeps balls shot off the table off (item 46; online: the lobby setting)
@@ -219,18 +221,27 @@ export function startPractice(o) {
     savePrev(); view.snapCamera(); view.clearTracks();
     if (isMatch) message = says(state.turn, 'breaks', 'break');
     if (state.phase === 'place') startPlacing();
+    // item 86: the start of a game of a match with the nudge on (a rematch too). Item 84: the game's own nudge record
+    // decides (a Tournament game never has one, whatever opts.nudge says)
+    startNudgeNote(isMatch && opts.nudge === true && !!state.nudge);
   }
   /** A fresh rack. In a match `breaker` says who breaks (the winner of the last game); without it, a coin flip. */
   function rack(breaker) {
     // ?seed=N (test only, practice and the local match): the same rack every time, so pictures can be compared (item 79)
     const testSeed = Number(testQ.get('seed')) >>> 0;
     const opts = { size, seed: testSeed || (Date.now() % 4294967296) >>> 0, mode: isMatch ? 'match' : 'practice' };
-    if (isMatch) { opts.foulRule = o.foulRule || 'anywhere'; opts.noHitFoul = o.noHitFoul === true; if (breaker === 0 || breaker === 1) opts.breaker = breaker; }
+    // item 84: the rule set; an old test address without ?rules= keeps the two old settings
+    const ruleSet = o.rules === 'bar' || o.rules === 'tournament' ? o.rules : '';
+    if (isMatch) {
+      if (ruleSet) opts.rules = ruleSet; else { opts.foulRule = o.foulRule || 'anywhere'; opts.noHitFoul = o.noHitFoul === true; }
+      if (breaker === 0 || breaker === 1) opts.breaker = breaker;
+    }
     // item 42: 3 or 4 players (also practice: the bigger rack; item 75: practice's "Balls on the table: 29"); a rematch on
     // the big table keeps the turn order, the winner breaks
     if (rackPlayers > 2) opts.players = rackPlayers;
     if (isMatch && state && state.order && typeof breaker === 'number' && breaker >= 0) { opts.order = state.order.slice(); opts.breaker = breaker; }
-    if (isMatch ? o.nudge === true : practiceNudge) opts.nudge = true;   // practice: a new rack keeps the button's choice
+    // practice: a new rack keeps the button's choice; item 84: Tournament Rules have no nudge
+    if (isMatch ? o.nudge === true && ruleSet !== 'tournament' : practiceNudge) opts.nudge = true;
     // item 46: balls shot off the table go back on. Practice has no button for it (the row would not fit on one line at
     // 800 px wide), so practice always uses the default, on; the local match: on unless ?offtable=stay
     if (isMatch ? o.ballsBack !== false : true) opts.ballsBack = true;
@@ -331,6 +342,62 @@ export function startPractice(o) {
     if (me === 0) { sync.nudgeAsks.push({ seq: sync.applied, by: 0, dirX: d.dirX, dirZ: d.dirZ }); return true; }
     nudgeStats.asked++;
     return online.send(make.nudgeAsk(sync.game, sync.applied, d.dirX, d.dirZ));
+  }
+  // ---- item 86: the nudge note. A game of a match with the nudge on (online, the local match with ?nudge=1, against
+  // the computer; never practice) starts with a small bubble that says how the nudge works. It shows for
+  // NUDGE_NOTE_SEC seconds of the table being on screen, fades, and is gone; it takes no click and stops nothing.
+  const NUDGE_NOTE = 'Nudges are on: after a shot, press W A S D to shove the table. One nudge each per shot.';
+  const NUDGE_NOTE_HTML = '<b>Nudges are on:</b> after a shot, press <b>W A S D</b> to shove the table. One nudge each per shot.';
+  const NUDGE_NOTE_SEC = 6, NUDGE_NOTE_FADE = 0.6;
+  const nudgeNote = { on: false, t: 0, shows: 0 };   // shows: how many times it was shown (test only)
+  /** Shows the note (a new game with the nudge on) or takes it away (any other new game). */
+  function startNudgeNote(show) {
+    const el = hud.nudgeNote;
+    if (!el) return;
+    if (!show) { if (nudgeNote.on) endNudgeNote(); return; }
+    el.innerHTML = NUDGE_NOTE_HTML;
+    el.classList.remove('fade');
+    el.hidden = false;
+    nudgeNote.on = true; nudgeNote.t = 0; nudgeNote.shows++;
+    bar.key = '';   // lay the screen out again with the note in its place
+  }
+  function endNudgeNote() {
+    const el = hud.nudgeNote;
+    nudgeNote.on = false;
+    if (!el) return;
+    el.hidden = true; el.classList.remove('fade'); el.textContent = '';
+    for (const p of ['left', 'right', 'top', 'bottom', 'maxWidth', 'translate']) el.style[p] = '';
+    hud.hint.style.visibility = '';
+    bar.key = '';
+  }
+  /** Every picture while it shows: the time, then the fade, then gone. @param {number} dt seconds */
+  function tickNudgeNote(dt) {
+    if (!nudgeNote.on) return;
+    nudgeNote.t += dt;
+    if (nudgeNote.t >= NUDGE_NOTE_SEC + NUDGE_NOTE_FADE) endNudgeNote();
+    else if (nudgeNote.t >= NUDGE_NOTE_SEC) hud.nudgeNote.classList.add('fade');
+  }
+  /**
+   * Where the note sits (after each layout). Behind the ball: under the turn line, in the middle. From above nothing may
+   * cover the table: it takes the help line's place in the band under the table (the help line waits under it until the
+   * note is gone).
+   */
+  function placeNudgeNote(W, H, top) {
+    const el = hud.nudgeNote;
+    if (!el || !nudgeNote.on) return;
+    const s = el.style, h = hud.hint.style;
+    for (const p of ['left', 'right', 'top', 'bottom', 'maxWidth', 'translate']) s[p] = '';
+    if (top) {
+      s.left = h.left; s.right = h.right; s.maxWidth = h.maxWidth; s.translate = h.translate;
+      h.visibility = 'hidden';
+      places.note = 'in the help line\'s place under the table';
+    } else {
+      h.visibility = '';
+      const m = hud.matchMsg, mb = m.textContent ? m.getBoundingClientRect() : null;
+      const y = mb && mb.height ? mb.bottom : namesBottom();
+      s.top = Math.round(y + 8) + 'px';
+      places.note = 'under the turn line';
+    }
   }
   /** The speed a pull of 0 to 1 gives the cue ball, with the cue raised `deg` degrees (this player's own cue when left out). */
   function pullToSpeed(pull, deg = elevDeg) {
@@ -639,6 +706,7 @@ export function startPractice(o) {
     // the nudge is only for while the balls roll, so its line shows only then
     const fullHint = nudgeHint ? (hintText ? hintText + ' · ' + nudgeHint : nudgeHint) : hintText;
     showHint(fullHint);
+    tickNudgeNote(dt);   // item 86: the start note's time (the real clock, while the table is on screen)
     layoutHud();   // item 67: only does anything when the window, the view, the table or what is shown changes
 
     view.render({ state, prev, alpha: acc / TICK, dt, dirX, dirZ, elevSin: e.sin, elevCos: e.cos, offX, offY,
@@ -869,7 +937,7 @@ export function startPractice(o) {
   let barContent = '';
   let hudView = null;
   /** Where each thing went (for the checks): the name of the place it took. */
-  const places = { buttons: '', names: '', hint: '', power: '', fine: '', spin: '' };
+  const places = { buttons: '', names: '', hint: '', power: '', fine: '', spin: '', note: '' };
   const LAYOUT_CLASSES = ['above', 'cols', 'bands', 'edges', 'tight', 'compact', 'compact2'];
   /** The text lines of an element as boxes. */
   const textLines = el => { const r = doc.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter(q => q.width > 0.5).map(boxOf); };
@@ -893,11 +961,12 @@ export function startPractice(o) {
     const W = window.innerWidth, H = window.innerHeight, top = view.getMode() === 'top';
     const hintLong = hud.hint.textContent.length > POWER_HINT.length ? hud.hint.textContent : '';
     const key = [W, H, top, isMatch ? BAR.length + ':' + barContent + ':' + labels.map(b => (b ? b.textContent : '')).join(',') + ':' + hud.matchMsg.textContent : '',
-      rowButtons.map(b => (b.hidden ? '-' : b.textContent)).join(','), fineNote ? fineNote.hidden : '', hintLong].join('|');
+      rowButtons.map(b => (b.hidden ? '-' : b.textContent)).join(','), fineNote ? fineNote.hidden : '', hintLong, nudgeNote.on].join('|');
     if (key === bar.key && hudView === view) return;
     bar.key = key; hudView = view;
     clearPlaces();
     if (top) layoutAbove(W, H); else layoutBehind(W, H);
+    placeNudgeNote(W, H, top);   // item 86
   }
   /** Everything back where index.html and hud.css put it (before each layout, and when the table closes). */
   function clearPlaces(keepAbove) {
@@ -1318,6 +1387,7 @@ export function startPractice(o) {
     hud.who.forEach((w, i) => { if (homeHalf[i]) homeHalf[i].appendChild(w); });
     for (let k = 1; k <= FIT_STEPS; k++) hud.matchBar.classList.remove('fit' + k);
     hud.matchMsg.textContent = ''; hud.matchMsg.classList.remove('foul', 'long'); hud.hint.textContent = '';
+    endNudgeNote();   // item 86
     clearPlaces();   // item 69: everything as index.html and hud.css put it (the view behind the ball)
     hud.powerFill.style.height = '0%'; hud.powerFill.classList.remove('lit');
     if (hud.sunk) hud.sunk.forEach(el => { if (el) el.textContent = ''; });
@@ -1694,7 +1764,9 @@ export function startPractice(o) {
       if (!online.up()) return;
       for (let p = 1; p < NAMES.length; p++) if (online.seatUp(p) && !sync.rematch[p] && !isCpu(p)) return;
     }
-    const opts = { size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: online.settings.foulRule, noHitFoul: online.settings.noHitFoul === true, breaker: state.winner };
+    // item 84: the rule set (a match kept from before item 84 got the nearest one from keptMatchSettings)
+    const rs = online.settings.rules === 'tournament' ? 'tournament' : 'bar';
+    const opts = { size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', rules: rs, breaker: state.winner };
     if (bigOnline && state.order) {
       const map = online.rematchSeats(), old = state.order;
       const order = old.filter(p => p < map.length && map[p] >= 0).map(p => map[p]);
@@ -1703,7 +1775,7 @@ export function startPractice(o) {
       opts.order = order; opts.breaker = breaker >= 0 ? breaker : 0;
       if (order.length > 2) opts.players = order.length;
     }
-    if (online.settings.nudge === true) opts.nudge = true;
+    if (online.settings.nudge === true && rs !== 'tournament') opts.nudge = true;
     if (online.settings.ballsBack === true) opts.ballsBack = true;
     if (online.settings.ballSize !== 'normal' && BALL_SIZES.includes(online.settings.ballSize)) opts.ballSize = online.settings.ballSize;   // items 62 and 66
     const game = sync.game + 1;
@@ -1772,7 +1844,7 @@ export function startPractice(o) {
       if (host) online.sendExcept(sender, msg);
       maybeRematch();
     } else if (msg.type === 'nudgeAsk' && host) {
-      // a friend nudged: taken on the next rolling tick of that roll (the rules check the wait and the way), else dropped
+      // a friend nudged: taken on the next rolling tick of that roll (the rules check the way and that it is their first this shot, item 86), else dropped
       if (msg.seq >= sync.applied) sync.nudgeAsks.push({ seq: msg.seq, by: sender, dirX: msg.dirX, dirZ: msg.dirZ });
     } else if (msg.type === 'nudge' && !host && isPlayer(msg.by)) nudgeFromHost({ seq: msg.seq, tick: msg.tick, by: msg.by, dirX: msg.dirX, dirZ: msg.dirZ });
   }
@@ -1822,7 +1894,7 @@ export function startPractice(o) {
   }
 
   if (online) {
-    if (online.resume) { newGame(online.resume.opts); carryOn(online.resume); }
+    if (online.resume) { newGame(online.resume.opts); startNudgeNote(false); carryOn(online.resume); }   // item 86: carrying on is not a start
     else startOnlineGame(online.game, online.opts);
   } else rack();
   showButtons();
@@ -1830,6 +1902,7 @@ export function startPractice(o) {
   // ---- test only (look stage): set up a moment to look at, from the address
   let testFreeze = Number(testQ.get('freeze')) || 0, testClock = 0;
   if (testQ.get('view') === 'top' && allowTop) { view.setMode('top'); showButtons(); }
+  if (testQ.get('testlight')) view.testLight(Number(testQ.get('testlight')) || 2);   // test only: ?testlight=2 lights the pockets up
   if (testQ.get('cam')) view.setDebugCamera(/^[-\d.,]+$/.test(testQ.get('cam')) ? testQ.get('cam').split(',').map(Number) : testQ.get('cam'));
   if (testQ.get('aim')) yaw = Number(testQ.get('aim')) * Math.PI / 180;
   const look = online ? null : testQ.get('look'), put = (id, x, z) => { const b = state.balls[id]; b.x = x; b.z = z; b.y = geom.ballRadius; savePrev(); };
@@ -1889,6 +1962,8 @@ export function startPractice(o) {
     setPull(p) { debugPull = p; },
     /** Test only: true keeps the small view from above away while the balls roll (to measure what it costs). */
     blockMini(on) { view.blockMini(on); },
+    /** Test only: the parts drawn at a point of the picture (x, y from 0 to 1 from the top left), nearest first. */
+    pick(x, y) { return view.pick(x, y); },
     /** Test only: milliseconds to draw the picture as it stands, averaged over n drawings (the graphics card waited for). */
     frameCost(n) { return view.timeFrames(n || 100); },
     /** Test only: switch the picture quality, as the settings screen does. */
@@ -1912,10 +1987,18 @@ export function startPractice(o) {
     nudge(way) { return pressNudge(way || 'up'); },
     /** Practice: the table's nudge button (on true / false). Applied on the next tick. */
     setNudge(on) { if (isMatch) return false; practiceNudge = !!on; pending.push({ type: 'nudgeSetting', on: practiceNudge }); return true; },
-    /** The nudge: on or off, the waits, what this PC did, and every nudge the rules took here ("game:action:tick:player" -> way). */
-    nudgeInfo: () => ({ on: nudgeOn(), next: state.nudge ? state.nudge.next.slice() : null, stats: { ...nudgeStats }, seen: [...nudgesSeen.entries()],
+    /** The nudge: on or off, who has used theirs in this shot (item 86), what this PC did, and every nudge the rules took here ("game:action:tick:player" -> way). */
+    nudgeInfo: () => ({ on: nudgeOn(), used: state.nudge ? (state.nudge.used ? state.nudge.used.slice() : []) : null, stats: { ...nudgeStats }, seen: [...nudgesSeen.entries()],
       ways: { up: view.screenWayToTable('up'), down: view.screenWayToTable('down'), left: view.screenWayToTable('left'), right: view.screenWayToTable('right') },
       jolts: view.info().nudges }),
+    /** Item 86: the start note: shown now, how long so far, how many times it was shown, its text, box and place, and the table's box from above. */
+    nudgeNoteInfo: () => {
+      const el = hud.nudgeNote, r = el && !el.hidden ? el.getBoundingClientRect() : null;
+      return { on: nudgeNote.on, t: nudgeNote.t, shows: nudgeNote.shows, faded: !!el && el.classList.contains('fade'), text: el ? el.textContent : '',
+        expect: NUDGE_NOTE, seconds: NUDGE_NOTE_SEC + NUDGE_NOTE_FADE, box: r ? { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom } : null,
+        pointer: el ? getComputedStyle(el).pointerEvents : '', place: places.note, table: view.getMode() === 'top' ? bar.table : null,
+        hintHidden: hud.hint.style.visibility === 'hidden' };
+    },
     setView(m) { if (m !== 'top' || allowTop) view.setMode(m); showButtons(); return view.getMode(); },
     setAimHelp(name) { if (!online) aimHelp = Math.max(0, AIM_HELP.indexOf(name)); showButtons(); return AIM_HELP[aimHelp]; },
     rack,

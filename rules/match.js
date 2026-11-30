@@ -1,10 +1,11 @@
 // The 8-ball match: actions, what a shot did, and the referee's judgement once the balls stop.
 // The owner's rules in words are at the bottom of types.js. Plain data only, no maths beyond comparisons.
 
-import { makeRack, emptyShot, putCueInHand, spotBalls } from './setup.js';
+import { makeRack, emptyShot, putCueInHand, spotBalls, foulRules } from './setup.js';
 import { strike } from './physics.js';
 import { canPlaceCue } from './contact.js';
 import { partyTarget, partyBallsLeft, judgePartyShot } from './party.js';
+import { newShotNudges } from './nudge.js';
 
 /** @typedef {import('./types.js').GameEvent} GameEvent */
 /** @typedef {import('./types.js').TableGeometry} TableGeometry */
@@ -80,6 +81,7 @@ export function applyMatchAction(state, data, geo, k, a, events) {
     strike(cue, a, geo, k, events);
     state.phase = 'rolling';
     state.shots += 1;
+    newShotNudges(state);   // item 86: every player has their one nudge back for this shot
   } else if (a.type === 'place') {
     if (state.phase !== 'place' || !canPlaceCue(state, data, a.x, a.z)) return;
     cue.where = 'table'; cue.pocket = -1;
@@ -130,14 +132,17 @@ function has(list, v) {
  * The cue ball touching no ball is a foul only when the host's noHitFoul setting is on; when it is off,
  * such a shot is clean (no cushion is needed either: there was no hit). A scratch or the cue ball leaving
  * the table stays a foul either way. The 8 first is fine on the break.
+ * Item 84, Bar Rules (`bar` true): only the scratch and the cue ball leaving the table are fouls.
  * @param {Object} sh  state.shot
  * @param {boolean} isBreak    the shot was the break
  * @param {boolean} noHitFoul  the cue ball touching no ball is a foul
+ * @param {boolean} [bar]      Bar Rules (item 84)
  * @returns {string}
  */
-export function shotFoul(sh, isBreak, noHitFoul) {
+export function shotFoul(sh, isBreak, noHitFoul, bar) {
   if (sh.cuePotted) return 'scratch';
   if (sh.cueOff) return 'cueOffTable';
+  if (bar === true) return '';
   if (sh.firstHit < 0) return noHitFoul ? 'noHit' : '';
   const first = kindOf(sh.firstHit);
   if (sh.target === 'open') { if (first === 'eight' && !isBreak) return 'wrongBall'; }
@@ -177,16 +182,36 @@ export function judgeShot(state, data, geo, k, events) {
     return;
   }
 
-  const foul = shotFoul(sh, wasBreak, state.settings.noHitFoul === true);
+  const fr = foulRules(state.settings);   // item 84: the rule set (or the old two settings)
+  let foul = shotFoul(sh, wasBreak, fr.noHitFoul, fr.bar);
+  const tournament = !!state.settings && state.settings.rules === 'tournament';
+  const step = data.table.spots.spotStep || 0.0005;
 
   // 1b. Balls shot off the table go back on (item 46, the host's setting; never on the break): every numbered ball that
   //     left the table, the 8 too, goes back on the foot spot. It is still a foul (shot.off keeps them), and the 8 off
-  //     the table is then a foul and not the end of the game.
+  //     the table is then a foul and not the end of the game. (Item 84, Bar Rules: a ball off the table is no foul, so
+  //     it simply goes back on and the shot is judged like any other.)
+  //     Item 84, Jon 2026-11-30, the 8 off the table (never the break, which racks again above): Tournament Rules: it
+  //     loses the game, whatever the "balls go back on" setting says. Bar Rules: the 8 always goes back on, also when
+  //     that setting is off. A game without a rule set: as before.
   const back = state.ballsBack === true && !wasBreak && sh.off.length > 0;
-  if (back) spotBalls(state, geo, k, sh.off, data.table.spots.spotStep || 0.0005);
+  if (back) spotBalls(state, geo, k, tournament ? sh.off.filter(id => id !== 8) : sh.off, step);
+  if (fr.bar && eightOff && !back) spotBalls(state, geo, k, [8], step);
+  const eightStays = eightOff && !tournament && (back || fr.bar);
+
+  // 1c. Item 84, Jon 2026-11-30 ("8 ball goes back and its a foul"): Bar Rules, the shooter is on the 8, hits another
+  //     ball first and the 8 drops. In Bar Rules a wrong ball first is no foul, so this would be a win; instead the 8
+  //     goes back on the table and it is a foul (named 'wrongBall'): nobody wins or loses, the other player has the
+  //     cue ball in hand.
+  let eightDownNow = eightDown;
+  if (fr.bar && eightDown && foul === '' && sh.target === 'eight' && sh.firstHit >= 0 && kindOf(sh.firstHit) !== 'eight') {
+    spotBalls(state, geo, k, [8], step);
+    foul = 'wrongBall';
+    eightDownNow = false;
+  }
 
   // 2. The 8 is gone: the game ends. Sunk in any pocket on a clean shot once your group is gone: a win.
-  if (eightDown || (eightOff && !back)) {
+  if (eightDownNow || (eightOff && !eightStays)) {
     let reason = '';
     if (eightOff) reason = 'eightOffTable';
     else if (sh.target !== 'eight') reason = 'eightEarly';
@@ -211,7 +236,7 @@ export function judgeShot(state, data, geo, k, events) {
     state.turn = other;
     state.breakShot = false;
     putCueInHand(state.balls[0]);
-    state.placeBehindLine = state.settings.foulRule === 'behindLine';
+    state.placeBehindLine = fr.behindLine;
     state.phase = 'place';
     events.push({ type: 'turn', player: other });
     return;

@@ -7,7 +7,7 @@
 // Kinds of ball: solids 1 to 7, stripes 9 to 15, white spots 16 to 22, checker 23 to 29, and the 8.
 // With 2 players solids and stripes are in play, with 3 also white spots, with 4 all four kinds.
 
-import { rackFor, emptyShot, putCueInHand, spotBalls } from './setup.js';
+import { rackFor, emptyShot, putCueInHand, spotBalls, foulRules } from './setup.js';
 
 /** @typedef {import('./types.js').GameEvent} GameEvent */
 /** @typedef {import('./types.js').TableGeometry} TableGeometry */
@@ -123,11 +123,13 @@ export function partyBallsLeft(state, player) {
  * @param {boolean} isBreak
  * @param {boolean} noHitFoul
  * @param {string[]} free   the kinds nobody had when the shot was played
+ * @param {boolean} [bar]   Bar Rules (item 84): only the scratch and the cue ball leaving the table are fouls
  * @returns {string}
  */
-export function partyFoul(sh, isBreak, noHitFoul, free) {
+export function partyFoul(sh, isBreak, noHitFoul, free, bar) {
   if (sh.cuePotted) return 'scratch';
   if (sh.cueOff) return 'cueOffTable';
+  if (bar === true) return '';
   if (sh.firstHit < 0) return noHitFoul ? 'noHit' : '';
   const first = kindOfId(sh.firstHit);
   if (!isBreak) {
@@ -170,7 +172,8 @@ export function judgePartyShot(state, data, geo, k, events) {
   }
 
   const free = freeKinds(state);
-  let foul = partyFoul(sh, wasBreak, state.settings.noHitFoul === true, free);
+  const fr = foulRules(state.settings);   // item 84: the rule set (or the old two settings)
+  let foul = partyFoul(sh, wasBreak, fr.noHitFoul, free, fr.bar);
 
   // 2. The 8 sunk on a clean shot once your kind is gone: you win, the game ends here.
   if (eightDown && sh.target === 'eight' && foul === '') {
@@ -200,7 +203,7 @@ export function judgePartyShot(state, data, geo, k, events) {
     state.turn = next;
     state.breakShot = false;
     putCueInHand(state.balls[0]);
-    state.placeBehindLine = state.settings.foulRule === 'behindLine';
+    state.placeBehindLine = fr.behindLine;
     state.phase = 'place';
     events.push({ type: 'turn', player: next });
     return;

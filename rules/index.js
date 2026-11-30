@@ -8,7 +8,7 @@ import { canPlaceCue, firstContact } from './contact.js';
 import { hashState, cloneState } from './hash.js';
 import { previewShot } from './preview.js';
 import { applyMatchAction, recordShot, judgeShot, shooterTarget, ballsLeft } from './match.js';
-import { applyNudge, applyNudgeSetting, canNudge } from './nudge.js';
+import { applyNudge, applyNudgeSetting, canNudge, newShotNudges } from './nudge.js';
 import { skipTurn } from './party.js';
 
 export { spotBalls };
@@ -31,7 +31,8 @@ const SETTLE_CAP_TICKS = 60 * 600;
  * In a match (mode 'match') the rules of match.js apply: the 8-ball rules, and the referee's
  * events in the tick the balls settle.
  * 'nudge' (item 41, rules/nudge.js) in both modes: only while the nudge is on, a shot is in play and that
- * player's wait is over; everything it causes is part of the shot in play. 'nudgeSetting': practice only.
+ * player has not nudged yet in this shot (item 86: one each per shot, back with every new shot); everything it
+ * causes is part of the shot in play. 'nudgeSetting': practice only.
  * 'skip' (item 42 stage 3, rules/party.js skipTurn): the big table only; the player to play is passed over.
  * The actions of one tick are applied in the order given, before the balls move.
  * @param {GameState} state
@@ -100,6 +101,7 @@ function applyAction(state, data, geo, k, a, events) {
     strike(cue, a, geo, k, events);
     state.phase = 'rolling';
     state.shots += 1;
+    newShotNudges(state);   // item 86: the nudge is back for this shot
   } else if (a.type === 'place' && state.phase === 'place' && canPlaceCue(state, data, a.x, a.z)) {
     cue.where = 'table'; cue.pocket = -1;
     cue.x = a.x; cue.y = k.R; cue.z = a.z;
@@ -115,7 +117,7 @@ function applyAction(state, data, geo, k, a, events) {
  * nudge, or two players' nudges) are applied together in that one tick, in the recorded order.
  * The record's actions must be in tick order.
  * @param {{table:Object, physics:Object}} data
- * @param {{opts:{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:string, noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, ballSize?:string}, shots:{tick:number, action:Action}[]}} record
+ * @param {{opts:{size?:string, seed?:number, mode?:'practice'|'match', rules?:string, foulRule?:string, noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, ballSize?:string}, shots:{tick:number, action:Action}[]}} record
  * @returns {{hash:string, state:GameState}}
  */
 export function runReplay(data, record) {

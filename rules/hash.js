@@ -25,6 +25,8 @@ export function cloneState(state) {
     const s = /** @type {any} */ (state), o = /** @type {any} */ (out);
     // noHitFoul: a match kept from before the setting existed has none; missing means false (the default)
     o.settings = { foulRule: s.settings.foulRule, noHitFoul: s.settings.noHitFoul === true };
+    // item 84: the rule set, only on a state that has one
+    if (typeof s.settings.rules === 'string') o.settings.rules = s.settings.rules;
     o.turn = s.turn;
     o.breaker = s.breaker;
     o.breakShot = s.breakShot;
@@ -42,7 +44,14 @@ export function cloneState(state) {
   }
   // the nudge (item 41): only on a state that has it switched on
   const n = /** @type {any} */ (state).nudge;
-  if (n) /** @type {any} */ (out).nudge = { next: n.next.slice() };   // 2 waits, or one per player on the big table
+  if (n) {
+    // item 86: one 0/1 per player (2, or one per player on the big table): has that player nudged in this shot.
+    // A record saved before item 86 has `next` (the old waits) instead; it is copied as it is.
+    const c = {};
+    if (n.used) /** @type {any} */ (c).used = n.used.slice();
+    if (n.next) /** @type {any} */ (c).next = n.next.slice();
+    /** @type {any} */ (out).nudge = c;
+  }
   // the big table (item 42): only on a state that has it
   const s2 = /** @type {any} */ (state), o2 = /** @type {any} */ (out);
   if (s2.players) o2.players = s2.players;
@@ -104,6 +113,9 @@ export function hashState(state) {
     const s = /** @type {any} */ (state);
     addString(s.settings.foulRule);
     addNumber(s.settings.noHitFoul === true ? 1 : 0);   // missing (a match kept from before the setting) counts as false
+    // Item 84: the rule set ('bar' or 'tournament'), only on a state that has one: a state without it (every game, test
+    // and kept match from before item 84) hashes exactly as before.
+    if (typeof s.settings.rules === 'string') { addString('rules'); addString(s.settings.rules); }
     addNumber(s.turn);
     addNumber(s.breaker);
     addNumber(s.breakShot ? 1 : 0);
@@ -127,10 +139,11 @@ export function hashState(state) {
   // saved match from before item 41) hashes exactly as before.
   const n = /** @type {any} */ (state).nudge;
   if (n) {
+    // item 86: who has used their one nudge in this shot, one 0/1 per player (the big table's 3rd and 4th player
+    // too, item 42). A record from before item 86 (`next`, no `used`) counts as nobody has nudged yet.
     addString('nudge');
-    addNumber(n.next[0]);
-    addNumber(n.next[1]);
-    for (let i = 2; i < n.next.length; i++) addNumber(n.next[i]);   // the big table's 3rd and 4th player (item 42)
+    const count = n.used ? n.used.length : (n.next ? n.next.length : 2);
+    for (let i = 0; i < count; i++) addNumber(n.used && n.used[i] === 1 ? 1 : 0);
   }
   // The big table (item 42), only on a state that has it: every other state hashes exactly as before item 42.
   const s2 = /** @type {any} */ (state);

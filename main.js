@@ -3,6 +3,7 @@ import { GAME_NAME, PLAYTEST, PLAYTEST_DATE } from './version.js';
 import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES, BALL_WEAR_CHOICES, PRACTICE_RACK_CHOICES } from './save.js';
 import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds } from './audio/audio.js';
 import { startTitleScene } from './view/titleScene.js';
+import { preloadTableStyle } from './view/tableStyle.js';
 import { createInput, bindPageButton } from './input/input.js';
 import { createOnline } from './online.js';
 import { createSettingsScreen } from './settingsScreen.js';
@@ -200,7 +201,8 @@ function loadData() {
     const get = name => fetch(new URL('./data/' + name + '.json', import.meta.url)).then(r => { if (!r.ok) throw new Error(name + '.json: ' + r.status); return r.json(); });
     // data/ball-colours.json (item 55): the colour-blind ball colours; without it the balls keep their normal colours
     const sets = get('ball-colours').catch(e => { console.error(e); return null; });
-    dataPromise = Promise.all([get('table'), get('physics'), get('controls'), get('audio'), get('net'), get('tracks'), get('bot'), sets])
+    // item 78: the table's style and its pictures load before the table is first drawn (today's table if they cannot)
+    dataPromise = Promise.all([get('table'), get('physics'), get('controls'), get('audio'), get('net'), get('tracks'), get('bot'), sets, preloadTableStyle()])
       .then(([table, physics, controls, audio, net, tracks, bot, colourSets]) => { ballSets = colourSets; return { table, physics, controls, audio, net, tracks, bot }; });
   }
   return dataPromise;
@@ -249,16 +251,19 @@ async function openPractice(mode, link, vsCpu) {
       tableSize: mode === 'practice' ? practiceTable : '',        // item 65: the practice table's size ('' : the default; ?size= for tests)
       practiceRack: mode === 'practice' ? settings.practiceRack : 15,   // item 75: 15 or 29 balls on the practice table (kept while the page is open)
       mode, online: link, bot, vsCpu: mode === 'match' && vsCpu ? vsCpu : undefined,
-      // the local match: ?foul=line, ?nohit=foul, ?nudge=1, ?offtable=stay (online: the lobby settings; "Play the computer": its panel)
-      foulRule: vsCpu ? vsCpu.settings.foulRule : query.get('foul') === 'line' ? 'behindLine' : 'anywhere',
-      noHitFoul: vsCpu ? vsCpu.settings.noHitFoul === true : query.get('nohit') === 'foul',   // the cue ball hitting nothing is a foul
+      // the local match: ?rules=bar|tournament (item 84), ?nudge=1, ?offtable=stay (online: the lobby settings; "Play the
+      // computer": its panel). Without ?rules= the old test addresses ?foul=line and ?nohit=foul still work (the rules then
+      // play by those two old settings, as before item 84).
+      rules: vsCpu ? vsCpu.settings.rules : ['bar', 'tournament'].includes(query.get('rules')) ? query.get('rules') : '',
+      foulRule: query.get('foul') === 'line' ? 'behindLine' : 'anywhere',
+      noHitFoul: query.get('nohit') === 'foul',   // the cue ball hitting nothing is a foul
       nudge: vsCpu ? vsCpu.settings.nudge === true : query.get('nudge') === '1',           // the nudge (practice: its button)
       ballsBack: vsCpu ? vsCpu.settings.ballsBack !== false : query.get('offtable') !== 'stay',   // balls shot off the table go back on (item 46)
       // item 42 stage 1, a hidden test mode: ?match=1&players=2|3|4&size=12 is the big table for 2 to 4 players at this PC
       // (3 or 4 players use the 12-foot table unless ?size= names another, item 75); ?practice=1&players=3|4 racks the
       // bigger kite to practise on
       players: ['3', '4'].includes(query.get('players')) ? Number(query.get('players')) : 2,
-      hud: { matchBar: $('matchBar'), matchMsg: $('matchMsg'), overPanel: $('overPanel'), overText: $('overText'), overWhy: $('overWhy'),
+      hud: { matchBar: $('matchBar'), matchMsg: $('matchMsg'), nudgeNote: $('nudgeNote'), overPanel: $('overPanel'), overText: $('overText'), overWhy: $('overWhy'),
         overWait: $('overWait'), rematchBtn: $('rematchBtn'),
         who: [$('who0'), $('who1'), $('who2'), $('who3')], grp: [$('grp0'), $('grp1'), $('grp2'), $('grp3')], sunk: [$('sunk0'), $('sunk1'), $('sunk2'), $('sunk3')], rackBtn: $('rackBtn'),
         hint: $('hint'), power: $('power'), powerFill: $('powerFill'), aimHelpBtn: $('aimHelpBtn'), viewBtn: $('viewBtn'), nudgeBtn: $('nudgeBtn'),

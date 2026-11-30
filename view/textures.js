@@ -9,7 +9,7 @@ export function makeRandom(seed) {
 }
 
 /** Smooth value noise that wraps every px cells across and py cells down. Returns 0 to 1. */
-function makeNoise(seed, px, py = px) {
+export function makeNoise(seed, px, py = px) {
   const rnd = makeRandom(seed), g = new Float32Array(px * py);
   for (let i = 0; i < g.length; i++) g[i] = rnd();
   return function (x, y) {
@@ -45,7 +45,7 @@ const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** Distance from (x, z) to the segment a-b. */
-function segDist(x, z, ax, az, bx, bz) {
+export function segDist(x, z, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
   const t = l2 > 0 ? clamp01(((x - ax) * dx + (z - az) * dz) / l2) : 0;
   return Math.hypot(x - ax - dx * t, z - az - dz * t);

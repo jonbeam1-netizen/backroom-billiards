@@ -173,6 +173,20 @@
 #hud.above #matchMsg b { font-size: 14px; }
 #hud.above #matchMsg::before { width: 9px; height: 9px; }
 
+/* ---------------------------------------------------------------- item 86: the nudge note */
+/* a game with the nudge on starts with a small bubble in the turn line's style: behind the ball under the turn line,
+   from above in the help line's place in the band under the table (never over the table). practice.js shows it, fades
+   it after a few seconds and hides it; it never takes a click */
+#nudgeNote { position: absolute; left: 50%; top: 140px; translate: -50% 0; width: max-content; max-width: min(520px, calc(100% - 24px));
+  padding: 5px 14px; border-radius: 14px; pointer-events: none; text-align: center;
+  font: 600 13px/1.3 var(--c-sans); color: var(--c-bone); text-shadow: 0 1px 1px rgba(0,0,0,.8);
+  background: var(--h-pill); box-shadow: 0 0 0 1px rgba(214,176,108,.5), 0 4px 10px rgba(0,0,0,.5);
+  opacity: 1; transition: opacity .6s ease; }
+#nudgeNote.fade { opacity: 0; }
+#nudgeNote b { color: var(--c-gold-hi); }
+#hud.above #nudgeNote { top: auto; bottom: 4px; translate: none; border-radius: 7px; padding: 4px 12px; text-align: left; font-size: 12px;
+  box-shadow: 0 0 0 1px rgba(226,190,118,.65), 0 0 0 2px rgba(20,8,4,.85), 0 3px 8px rgba(0,0,0,.5); }
+
 /* ---------------------------------------------------------------- the help line */
 #hint { position: absolute; left: 50%; bottom: 6px; translate: -50% 0; width: max-content; max-width: calc(100% - 24px); pointer-events: none;
   padding: 5px 14px; border-radius: 13px; text-align: center; font: 500 12px/1.35 var(--c-sans); color: var(--c-bone-2);

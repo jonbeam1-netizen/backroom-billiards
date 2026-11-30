@@ -4,6 +4,8 @@ import * as THREE from '../lib/three.module.min.js';
 import { buildTableModel, buildBallModel, buildCueModel, ballMap, freeUnusedBallMaps, FELT_COLOURS, QUALITY } from './models.js';
 import { lookForGame, makeRandom } from './textures.js';
 import { createOcclusion } from './occlusion.js';
+import { loadedTableStyle } from './tableStyle.js';
+import { buildStyledTableModel } from './tableStyled.js';
 
 /**
  * Item 79: the worn look of the balls, from data/table.json ballWear: the strength it names in "use", or `asked`
@@ -136,7 +138,11 @@ export function createStage(renderer, geom, table, opts) {
     if (old.cue) { scene.remove(old.cue); old.cue.userData.dispose(); }
     if (old.ghost) { scene.remove(old.ghost); old.ghost.material.dispose(); }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
-    tableModel = buildTableModel(geom, table, FELT_COLOURS[feltName], { quality: q, occlusion: occ, marks: opts.marks });
+    // item 78: the table's style, when one other than today's is loaded (view/tableStyle.js); else today's table
+    const style = loadedTableStyle();
+    tableModel = style
+      ? buildStyledTableModel(geom, table, FELT_COLOURS[feltName], style, { quality: q, occlusion: occ, marks: opts.marks })
+      : buildTableModel(geom, table, FELT_COLOURS[feltName], { quality: q, occlusion: occ, marks: opts.marks });
     scene.add(tableModel.group);
     cue = buildCueModel(opts.cueLength, { quality: q });
     cue.visible = false;
@@ -172,6 +178,8 @@ export function createStage(renderer, geom, table, opts) {
     get cue() { return cue; },
     get ghost() { return ghost; },
     get quality() { return q.name; },
+    /** Item 78: the table's style in use ('old': today's table). */
+    get tableStyle() { const s = loadedTableStyle(); return s ? s.name : 'old'; },
     /** Item 79: the worn look's strength in use ('off' when none). */
     get wear() { return wear ? wear.name : 'off'; },
     get felt() { return feltName; },

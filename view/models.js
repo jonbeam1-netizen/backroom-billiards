@@ -29,7 +29,7 @@ function cached(key, make) { if (!texCache.has(key)) texCache.set(key, make()); 
 // ---------------------------------------------------------------- small geometry helpers
 
 /** Join geometries that have the same attributes into one (one draw call). */
-function mergeGeometries(list) {
+export function mergeGeometries(list) {
   const geos = list.map(g => (g.index ? g.toNonIndexed() : g));
   const names = Object.keys(geos[0].attributes);
   const out = new THREE.BufferGeometry();
@@ -44,7 +44,7 @@ function mergeGeometries(list) {
 }
 
 /** Give a geometry a vertex colour from its height: a lit top fading to black below (things fade into the dark). */
-function heightShade(geo, yTop, yBottom, top, bottom) {
+export function heightShade(geo, yTop, yBottom, top, bottom) {
   const p = geo.attributes.position, c = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     const t = Math.max(0, Math.min(1, (yTop - p.getY(i)) / (yTop - yBottom)));
@@ -57,14 +57,14 @@ function heightShade(geo, yTop, yBottom, top, bottom) {
 function whiteColours(geo) { return heightShade(geo, 1, 0, 1, 1); }
 
 /** Points along an arc in the flat (x, z) plane. */
-function arc(cx, cz, r, a0, a1, step = 0.004) {
+export function arc(cx, cz, r, a0, a1, step = 0.004) {
   const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * r / step)), pts = [];
   for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; pts.push([cx + r * Math.cos(a), cz + r * Math.sin(a)]); }
   return pts;
 }
 
 /** Extrude a flat outline, given as world (x, z) points, upward between y0 and y1 with rounded edges. */
-function slab(pts, y0, y1, bevel, segs = 3, curveSegs = 6) {
+export function slab(pts, y0, y1, bevel, segs = 3, curveSegs = 6) {
   const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
   const geo = new THREE.ExtrudeGeometry(shape, { depth: y1 - y0 - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: segs, curveSegments: curveSegs });
   geo.rotateX(-Math.PI / 2);
@@ -77,7 +77,7 @@ function slab(pts, y0, y1, bevel, segs = 3, curveSegs = 6) {
  * as shape points (x, -z).
  * @returns {THREE.Vector2[]}
  */
-function bedOutline(geom, grow, lip) {
+export function bedOutline(geom, grow, lip) {
   const ix = geom.halfW + grow, iz = geom.halfL + grow, pts = [], N = 720;
   for (let i = 0; i < N; i++) {
     const th = (i / N) * Math.PI * 2, ux = Math.cos(th), uz = Math.sin(th);
@@ -92,7 +92,7 @@ function bedOutline(geom, grow, lip) {
 }
 
 /** Keep only the side walls of an extruded outline (drop its flat top and bottom). */
-function sidesOnly(geo) {
+export function sidesOnly(geo) {
   const side = geo.groups.find(g => g.materialIndex === 1);
   const out = new THREE.BufferGeometry();
   for (const n of Object.keys(geo.attributes)) {
@@ -109,7 +109,7 @@ function sidesOnly(geo) {
  * One strip of cushion between two pockets: the real profile (undercut face, rounded nose at the rules' nose
  * height, top rising to the rail), ends cut along the pocket jaws, all covered in cloth.
  */
-function cushionGeometry(seg, table, pk, noseAt, railAt) {
+export function cushionGeometry(seg, table, pk, noseAt, railAt) {
   const d = table.cushion.depth, hN0 = table.cushion.noseHeight, hT0 = table.cushion.railTopHeight;
   // item 62: with smaller balls the rules' nose sits lower (geom.noseHeight); the rubber below it is squeezed down with
   // it and the face above it stretched up to the same rail top, so the ball meets the drawn nose where the rules meet it.
@@ -187,7 +187,7 @@ function cushionGeometry(seg, table, pk, noseAt, railAt) {
 }
 
 /** A surface of revolution round a vertical axis at (cx, cz), from angle a0 to a1, through profile points [radius, y]. */
-function revolve(cx, cz, prof, a0, a1, segs, uvScale = 1) {
+export function revolve(cx, cz, prof, a0, a1, segs, uvScale = 1) {
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= segs; i++) {
     const a = a0 + (a1 - a0) * i / segs, c = Math.cos(a), s = Math.sin(a);
@@ -212,7 +212,7 @@ function revolve(cx, cz, prof, a0, a1, segs, uvScale = 1) {
 }
 
 /** The angles (in the flat plane round (cx, cz)) where a circle of radius r lies outside the cushion box. */
-function outsideArc(cx, cz, r, bx, bz) {
+export function outsideArc(cx, cz, r, bx, bz) {
   const out = a => Math.abs(cx + r * Math.cos(a)) > bx + 1e-6 || Math.abs(cz + r * Math.sin(a)) > bz + 1e-6;
   // the middle of the outside part points away from the table's centre
   const mid = Math.atan2(cz, cx);
@@ -234,7 +234,7 @@ function outsideArc(cx, cz, r, bx, bz) {
  * @param {THREE.Material} felt
  * @param {{uniforms:{feltMarks:{value:THREE.Texture}, feltMarkColour:{value:THREE.Color}}}} marks
  */
-function patchFeltMarks(felt, marks) {
+export function patchFeltMarks(felt, marks) {
   const before = felt.onBeforeCompile, key = felt.customProgramCacheKey();
   felt.onBeforeCompile = (shader, r) => {
     before.call(felt, shader, r);

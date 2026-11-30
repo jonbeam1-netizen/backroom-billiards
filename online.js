@@ -24,10 +24,9 @@ const MAX_FRIENDS = 3;
  */
 export const LABEL = {
   aimHelp: v => 'Aim help: ' + v,
-  foulRule: v => 'After a foul: ' + (v === 'behindLine' ? 'behind the line' : 'cue ball anywhere'),
+  rules: v => 'Rules: ' + (v === 'tournament' ? 'Tournament Rules' : 'Bar Rules'),   // item 84 (replaced foulRule and noHitFoul)
   size: v => 'Table: ' + v + '-foot',   // item 75: every table takes 2 to 4 players, so it no longer says so
   allowTop: v => 'View from above: ' + (v ? 'allowed' : 'off'),
-  noHitFoul: v => 'Cue ball hits nothing: ' + (v ? 'foul' : 'no foul'),
   nudge: v => 'Nudge (W A S D): ' + (v ? 'on' : 'off'),
   ballsBack: v => 'Balls shot off the table: ' + (v ? 'go back on' : 'stay off'),
   ballSize: v => 'Balls: ' + v,   // item 62: normal, small or tiny; item 66: big or huge
@@ -398,7 +397,8 @@ export function createOnline(o) {
     // the players are the people in the lobby now: seats of friends who are not connected are given up
     const players = net.lock();
     if (players < 2) return;
-    const opts = { size: settings.size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', foulRule: settings.foulRule, noHitFoul: settings.noHitFoul === true, nudge: settings.nudge === true, ballsBack: settings.ballsBack === true };
+    // item 84: the rule set; Tournament Rules have no nudge (cleanSettings already keeps it off, createGame does too)
+    const opts = { size: settings.size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', rules: settings.rules, nudge: settings.nudge === true && settings.rules !== 'tournament', ballsBack: settings.ballsBack === true };
     if (players > 2) opts.players = players;   // item 75: 3 or 4 players on any table
     if (settings.ballSize !== 'normal') opts.ballSize = settings.ballSize;   // item 62: only when not normal, like the game state
     net.send(make.start(1, opts, settings));
@@ -646,6 +646,9 @@ export function createOnline(o) {
         // item 69: each seat's words in one line (its accessible name, written by drawSeat from what the seat shows)
         lobbySlots: screen === 'lobby' ? slots.filter(el => el && !el.hidden).map(el => el.getAttribute('aria-label') || '') : [],
         note: ui.note.textContent, tableLine: tableLine(),
+        // item 84: the cards shown now (the Nudge card hides under Tournament Rules) and the rule set the Rules card shows
+        cardsShown: Object.keys(settingBoxes).filter(n => cards.shown(n)),
+        rulesShown: cards.plate('rules') === undefined ? '' : LABEL.rules(cards.plate('rules')),
         roster: { seats: roster.seats.slice(), skipping: roster.skipping.slice(), waitFor: roster.waitFor },
         startEnabled: !ui.startBtn.disabled && !ui.startBtn.hidden, resumeOffered: !ui.resumeBtn.hidden && !ui.titlePanel.hidden ? resumeName().textContent : '' }),
       saved: () => o.savedMatch(),

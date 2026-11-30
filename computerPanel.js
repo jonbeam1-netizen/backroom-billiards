@@ -94,8 +94,10 @@ export function createComputerPanel(o) {
        */
       shown: () => ({ open: !ui.panel.hidden, settings: { ...settings }, computers: count(),
         seats: ui.seats.filter(el => el && !el.hidden && !el.classList.contains('open')).map(el => el.querySelector('.sname').textContent),
-        plates: ['aimHelp', 'foulRule', 'size', 'allowTop', 'noHitFoul', 'nudge', 'ballsBack', 'ballSize'].map(n => { const v = cards.plate(n); return v === undefined ? '' : LABEL[n](v); })
+        // item 84: the Rules card replaced the two foul cards; the Nudge card's plate is '' while it is hidden (Tournament Rules)
+        plates: ['aimHelp', 'rules', 'size', 'allowTop', 'nudge', 'ballsBack', 'ballSize'].map(n => { const v = cards.plate(n); return v === undefined || !cards.shown(n) ? '' : LABEL[n](v); })
           .concat(['Computer players: ' + (Number((countTiles.find(b => b.getAttribute('aria-pressed') === 'true') || { dataset: { v: 0 } }).dataset.v))]),
+        cardsShown: Object.keys(cards.boxes).filter(n => cards.shown(n)),   // item 84
         lockedSeats: ui.seats.filter(el => el && el.classList.contains('locked')).length,
         lockedCounts: countTiles.filter(b => b.disabled).length }),
     },

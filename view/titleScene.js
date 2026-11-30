@@ -3,6 +3,7 @@
 import * as THREE from '../lib/three.module.min.js';
 import { createStage } from './stage.js';
 import { buildTable, createGame } from '../rules/index.js';
+import { preloadTableStyle } from './tableStyle.js';
 
 /**
  * Starts drawing on the given canvas.
@@ -31,7 +32,8 @@ export function startTitleScene(canvas, opts = {}) {
 
   // the same numbers the game uses
   const get = name => fetch(new URL('../data/' + name + '.json', import.meta.url)).then(r => r.json());
-  Promise.all([get('table'), get('physics'), get('controls')]).then(([table, physics, controls]) => {
+  // item 78: the table's style is loaded before the first picture (today's table if it cannot be)
+  Promise.all([get('table'), get('physics'), get('controls'), preloadTableStyle()]).then(([table, physics, controls]) => {
     if (!running) return;
     const data = { table, physics };
     geom = buildTable(data, table.defaultSize);

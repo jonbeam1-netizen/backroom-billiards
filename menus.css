@@ -390,6 +390,8 @@ html { font-size: 15px; }
 .club .cnote { display: flex; align-items: center; gap: .4rem; font-size: max(12px, .8rem); line-height: 1.3; color: var(--c-muted); }
 .club .cnote svg { width: .8rem; height: .8rem; color: var(--c-gold); flex: none; }
 .club .cnote[hidden] { display: none; }
+/* item 84: a card that is not offered now (the Nudge card under Tournament Rules) */
+.club .card[hidden] { display: none; }
 
 /* "Play the computer": the left column */
 #cpuPanel .mh1 { font-size: 2.3rem; }

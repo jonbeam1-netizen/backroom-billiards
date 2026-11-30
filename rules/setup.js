@@ -48,7 +48,10 @@ export function makeBall(id, x, y, z) {
  * the normal one) gives the state `ballSize`, and the whole game is played with balls that size. Any other value,
  * or none, is the normal ball: the state has no such field and is made, plays and hashes exactly as before item 62.
  * @param {{table:Object, physics:Object}} data
- * @param {{size?:string, seed?:number, mode?:'practice'|'match', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, players?:number, order?:number[], ballSize?:string}} opts
+ * The rule set (item 84): a match with opts.rules 'bar' or 'tournament' plays by Bar Rules or Tournament Rules
+ * (state.settings.rules, see matchSettings); Tournament Rules have no nudge. Without opts.rules the old two settings
+ * foulRule and noHitFoul are used, exactly as before item 84.
+ * @param {{size?:string, seed?:number, mode?:'practice'|'match', rules?:'bar'|'tournament', foulRule?:'anywhere'|'behindLine', noHitFoul?:boolean, nudge?:boolean, ballsBack?:boolean, breaker?:number, players?:number, order?:number[], ballSize?:string}} opts
  * @returns {GameState}
  */
 export function createGame(data, opts) {
@@ -69,7 +72,8 @@ export function createGame(data, opts) {
   state.balls = rackFor(state, data, geo, k);
   if (party) setUpParty(state, o, players);
   else if (o.mode === 'match') setUpMatch(state, o);
-  if (o.nudge === true) /** @type {any} */ (state).nudge = newNudge(party ? players : 2);
+  // item 84: a match with Tournament Rules has no nudge, whatever opts.nudge says
+  if (o.nudge === true && !(o.mode === 'match' && o.rules === 'tournament')) /** @type {any} */ (state).nudge = newNudge(party ? players : 2);
   if (o.ballsBack === true) /** @type {any} */ (state).ballsBack = true;
   return state;
 }
@@ -97,13 +101,13 @@ export function rackFor(state, data, geo, k) {
  * opts.order when it lists every player once; otherwise it is drawn by the seeded generator (after the rack). The
  * breaker is opts.breaker when it is one of the players (a rematch: the winner), else the first in the order.
  * @param {Object} state  a fresh GameState with its rack (mutated into a PartyState)
- * @param {{foulRule?:string, noHitFoul?:boolean, breaker?:number, order?:number[]}} o
+ * @param {{rules?:string, foulRule?:string, noHitFoul?:boolean, breaker?:number, order?:number[]}} o
  * @param {number} n  2, 3 or 4 players
  */
 function setUpParty(state, o, n) {
   const s = /** @type {any} */ (state);
   s.mode = 'match';
-  s.settings = { foulRule: o.foulRule === 'behindLine' ? 'behindLine' : 'anywhere', noHitFoul: o.noHitFoul === true };
+  s.settings = matchSettings(o);   // item 84: the rule set, or the old two settings
   s.players = n;
   let order = [];
   if (isOrder(o.order, n)) order = o.order.slice();
@@ -183,14 +187,54 @@ export function spotBalls(state, geo, k, ids, step) {
 }
 
 /**
+ * Item 84: the two rule sets the host chooses between, 'bar' (Bar Rules) and 'tournament' (Tournament Rules).
+ * @param {*} r
+ * @returns {boolean}
+ */
+export function isRuleSet(r) { return r === 'bar' || r === 'tournament'; }
+
+/**
+ * A match's state.settings from the createGame opts. Item 84: with opts.rules 'bar' or 'tournament' the settings
+ * carry `rules`, and foulRule and noHitFoul are what that rule set means (Bar: anywhere, no; Tournament: behind the
+ * line, yes), so anything that reads them still gets the right answer. Without opts.rules (every game, test and kept
+ * match from before item 84) the settings are the old two, exactly as before, and the state hashes as before.
+ * @param {{rules?:string, foulRule?:string, noHitFoul?:boolean}} o
+ * @returns {{foulRule:string, noHitFoul:boolean, rules?:string}}
+ */
+export function matchSettings(o) {
+  if (isRuleSet(o.rules)) {
+    const t = o.rules === 'tournament';
+    return { foulRule: t ? 'behindLine' : 'anywhere', noHitFoul: t, rules: o.rules };
+  }
+  return { foulRule: o.foulRule === 'behindLine' ? 'behindLine' : 'anywhere', noHitFoul: o.noHitFoul === true };
+}
+
+/**
+ * Item 84: what the match's rule set says about fouls, from state.settings.
+ * - rules 'bar' (Bar Rules): only a scratch and the cue ball leaving the table are fouls; after a foul the cue ball
+ *   goes anywhere.
+ * - rules 'tournament' (Tournament Rules): every foul (as noHitFoul on); after a foul the cue ball goes behind the line.
+ * - no `rules` (every game, test and kept match from before item 84): the old two settings, foulRule and noHitFoul,
+ *   exactly as before.
+ * @param {{rules?:string, foulRule?:string, noHitFoul?:boolean}} settings
+ * @returns {{bar:boolean, noHitFoul:boolean, behindLine:boolean}}
+ */
+export function foulRules(settings) {
+  const s = settings || {};
+  if (s.rules === 'bar') return { bar: true, noHitFoul: false, behindLine: false };
+  if (s.rules === 'tournament') return { bar: false, noHitFoul: true, behindLine: true };
+  return { bar: false, noHitFoul: s.noHitFoul === true, behindLine: s.foulRule === 'behindLine' };
+}
+
+/**
  * The extra fields of a match, and the cue ball in hand for the breaker.
  * @param {Object} state  a fresh GameState (mutated into a MatchState)
- * @param {{foulRule?:string, noHitFoul?:boolean, breaker?:number}} o
+ * @param {{rules?:string, foulRule?:string, noHitFoul?:boolean, breaker?:number}} o
  */
 function setUpMatch(state, o) {
   const s = /** @type {any} */ (state);
   s.mode = 'match';
-  s.settings = { foulRule: o.foulRule === 'behindLine' ? 'behindLine' : 'anywhere', noHitFoul: o.noHitFoul === true };
+  s.settings = matchSettings(o);   // item 84: the rule set, or the old two settings
   let breaker = 0;
   if (o.breaker === 0 || o.breaker === 1) breaker = o.breaker;
   else breaker = random(state) < 0.5 ? 0 : 1;

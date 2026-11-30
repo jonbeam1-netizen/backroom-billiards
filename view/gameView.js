@@ -1,6 +1,7 @@
 // Draws the table, the balls, the cue and the aim help. It reads the game state and never changes it.
 import * as THREE from '../lib/three.module.min.js';
 import { createStage } from './stage.js';
+import { loadedTableStyle } from './tableStyle.js';
 import { createTracks } from './tracks.js';
 
 /**
@@ -162,7 +163,10 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   // ball keeps its height and distance (they frame the table, not the ball), and the cue keeps its size.
   const R = geom.ballRadius || data.table.ball.radius, cam = controls.camera, T = data.table;
   const ballShare = R / data.table.ball.radius;
-  const hw = geom.halfW, hl = geom.halfL, ox = geom.outerHalfW, oz = geom.outerHalfL;
+  // the table's outer edge AS DRAWN: a style may draw the wood wider than the rules' rail (item 78, rails.extraWidth);
+  // everything below (cameras, the fit from above, the small view, the layout's boxes) is about the picture
+  const drawnExtra = (() => { const st = loadedTableStyle(); const c = st && (st.cfg || st.style || st); return (c && c.rails && c.rails.extraWidth) || 0; })();
+  const hw = geom.halfW, hl = geom.halfL, ox = geom.outerHalfW + drawnExtra, oz = geom.outerHalfL + drawnExtra;
   // hN: the normal cushion's nose, for lifting the cue over the rail (a lower nose is never higher, so it stays safe);
   // item 66: a bigger ball's nose and rail top are higher (geom), and then those are used
   const depth = T.cushion.depth, hN = Math.max(T.cushion.noseHeight, geom.noseHeight || 0), hT = Math.max(T.cushion.railTopHeight, geom.railTopHeight || 0);
@@ -618,6 +622,14 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     setMiniSize(name) { if (['small', 'medium', 'large', 'off'].includes(name) && name !== miniSize) { miniSize = name; if (name === 'off') miniFade = 0; resize(); } },
     /** Test only: true keeps the small view from above away (to measure what it costs). */
     blockMini(on) { miniBlocked = !!on; },
+    /** Test only: flood the table with even light of this strength, to look into the pockets (never used in a game). */
+    testLight(v) { scene.add(new THREE.AmbientLight(0xffffff, v || 2)); },
+    /** Test only: what is drawn at a point of the picture (x, y from 0 to 1, from the top left): the parts under it, nearest first. */
+    pick(x, y) {
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
+      return rc.intersectObjects(scene.children, true).slice(0, 6).map(h => ({ name: h.object.name || (h.object.parent && h.object.parent.name) || '?', d: +h.distance.toFixed(4), at: [+h.point.x.toFixed(4), +h.point.y.toFixed(4), +h.point.z.toFixed(4)] }));
+    },
     /**
      * Test only: what drawing the picture as it stands costs. Draws it `n` times (after a few to warm up) and waits for
      * the graphics card to finish; returns milliseconds per picture.
@@ -916,7 +928,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     },
 
     info() {
-      return { quality: stage.quality, felt: stage.felt, ballLook: stage.look, ballWear: stage.wear, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
+      return { quality: stage.quality, felt: stage.felt, tableStyle: stage.tableStyle, ballLook: stage.look, ballWear: stage.wear, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },

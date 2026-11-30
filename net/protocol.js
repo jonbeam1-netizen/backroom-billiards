@@ -12,7 +12,7 @@
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 10;  // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+export const PROTOCOL = 12;  // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
                              // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
                              // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack;
                              // 6: up to four players on the 12-foot table (item 42 stage 3): welcome carries the seat, new
@@ -25,6 +25,11 @@ export const PROTOCOL = 10;  // 2: the lobby settings and the createGame opts ca
                              // 10: 3 and 4 players on every table (item 75): the lobby takes up to three friends on
                              //     every size, start opts carry players 3 or 4 on any size, and a rack that would not
                              //     fit moves up the table (the start state of such games is new)
+                             // 11: one nudge per player per shot (item 86): the rules' nudge record is new (state.nudge.used
+                             //     instead of the wait between nudges), so the state and its hash differ; no message changed shape
+                             // 12: Bar Rules and Tournament Rules (item 84): the settings and createGame opts carry rules
+                             //     ('bar' or 'tournament') instead of foulRule and noHitFoul; the state's settings carry
+                             //     rules (and its hash); Tournament Rules force the nudge off
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;
@@ -57,40 +62,43 @@ export function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
  * The host's choices in the lobby.
  * @typedef {Object} MatchSettings
  * @property {'short'|'full'|'none'} aimHelp
- * @property {'anywhere'|'behindLine'} foulRule   where the cue ball goes after a foul
+ * @property {'bar'|'tournament'} rules           item 84: Bar Rules (only sinking the cue ball or shooting it off the
+ *                                                table is a foul; cue ball anywhere after it) or Tournament Rules (every
+ *                                                foul; cue ball behind the line after it; no nudge). Default: bar.
+ *                                                It replaced the two settings foulRule and noHitFoul.
  * @property {'7'|'8'|'9'|'12'} size              table size in feet; every size takes 2 to 4 players (item 75)
  * @property {boolean} allowTop                   the view from above may be used (placing the cue ball always uses it)
- * @property {boolean} noHitFoul                  the cue ball touching no ball is a foul (default: not a foul)
- * @property {boolean} nudge                      the nudge joke (W A S D while the balls roll) works in this match (default: off)
- * @property {boolean} ballsBack                  balls shot off the table go back on the foot spot, still a foul (default: on; item 46)
+ * @property {boolean} nudge                      the nudge joke (W A S D while the balls roll) works in this match (default: off;
+ *                                                item 84: always off with Tournament Rules)
+ * @property {boolean} ballsBack                  balls shot off the table go back on the foot spot (default: on; item 46)
  * @property {'normal'|'small'|'tiny'|'big'|'huge'} ballSize   the size of the balls, just for fun (default: normal; item 62; big and huge item 66)
  */
 export const SETTING_CHOICES = {
   aimHelp: ['short', 'full', 'none'],
-  foulRule: ['anywhere', 'behindLine'],
+  rules: ['bar', 'tournament'],
   size: ['9', '8', '7', '12'],
   allowTop: [true, false],
-  noHitFoul: [false, true],
   nudge: [false, true],
   ballsBack: [true, false],
   ballSize: ['normal', 'small', 'tiny', 'big', 'huge'],
 };
 /** @returns {MatchSettings} */
-export function defaultSettings() { return { aimHelp: 'short', foulRule: 'anywhere', size: '9', allowTop: true, noHitFoul: false, nudge: false, ballsBack: true, ballSize: 'normal' }; }
+export function defaultSettings() { return { aimHelp: 'short', rules: 'bar', size: '9', allowTop: true, nudge: false, ballsBack: true, ballSize: 'normal' }; }
 /**
- * Settings from a message or a save, with anything odd replaced by the default.
+ * Settings from a message or a save, with anything odd replaced by the default. Item 84: the nudge is always off with
+ * Tournament Rules; foulRule and noHitFoul (the two settings before item 84) are dropped.
  * @param {any} s
  * @returns {MatchSettings}
  */
 export function cleanSettings(s) {
   const d = defaultSettings(), o = s && typeof s === 'object' ? s : {};
+  const rules = SETTING_CHOICES.rules.includes(o.rules) ? o.rules : d.rules;
   return {
     aimHelp: SETTING_CHOICES.aimHelp.includes(o.aimHelp) ? o.aimHelp : d.aimHelp,
-    foulRule: SETTING_CHOICES.foulRule.includes(o.foulRule) ? o.foulRule : d.foulRule,
+    rules,
     size: SETTING_CHOICES.size.includes(String(o.size)) ? String(o.size) : d.size,
     allowTop: typeof o.allowTop === 'boolean' ? o.allowTop : d.allowTop,
-    noHitFoul: typeof o.noHitFoul === 'boolean' ? o.noHitFoul : d.noHitFoul,   // missing in a match kept from before: the default
-    nudge: typeof o.nudge === 'boolean' ? o.nudge : d.nudge,                   // missing in a match kept from before: off
+    nudge: rules === 'tournament' ? false : typeof o.nudge === 'boolean' ? o.nudge : d.nudge,   // missing in a match kept from before: off
     ballsBack: typeof o.ballsBack === 'boolean' ? o.ballsBack : d.ballsBack,
     ballSize: SETTING_CHOICES.ballSize.includes(o.ballSize) ? o.ballSize : d.ballSize,   // missing in a match kept from before: normal
   };
@@ -98,12 +106,17 @@ export function cleanSettings(s) {
 /**
  * The settings of a match the host kept (saved), cleaned. A match kept from before item 46 has no ballsBack: it was
  * played with balls staying off the table, so it carries on that way (off), not with today's default.
+ * Item 84: a match kept from before the rule sets has foulRule and noHitFoul instead of `rules`. The game itself carries
+ * on by its own saved state (the old two settings are in it); for the lobby and a rematch it gets the nearest rule set:
+ * Tournament Rules when its cue ball went behind the line after a foul and the nudge was off, Bar Rules otherwise.
  * @param {any} s
  * @returns {MatchSettings}
  */
 export function keptMatchSettings(s) {
   const o = s && typeof s === 'object' ? s : {};
-  return cleanSettings(typeof o.ballsBack === 'boolean' ? o : { ...o, ballsBack: false });
+  let k = typeof o.ballsBack === 'boolean' ? o : { ...o, ballsBack: false };
+  if (!SETTING_CHOICES.rules.includes(k.rules)) k = { ...k, rules: k.foulRule === 'behindLine' && k.nudge !== true ? 'tournament' : 'bar' };
+  return cleanSettings(k);
 }
 
 // ---------------------------------------------------------------- the messages

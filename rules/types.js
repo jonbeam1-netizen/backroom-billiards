@@ -47,7 +47,11 @@
  * and in a match alike; it is copied by cloneState and hashed only when present, so a state without it hashes
  * exactly as before item 41.
  * @typedef {Object} NudgeState
- * @property {number[]} next   per player (0, 1; practice uses 0): the first tick at which that player may nudge again
+ * @property {number[]} used   item 86: per player (0, 1; on the big table 0 to players - 1; practice uses 0): 1 once that
+ *                               player has nudged in the shot in play, 0 otherwise. All 0 again the moment a new shot
+ *                               is struck. (A state saved before item 86 has `next`, the old waits, instead: it counts as
+ *                               nobody has nudged yet, and the first nudge or shot gives it `used`.)
+ * @property {number[]} [next]  only on a state saved before item 86 (see `used`)
  */
 
 /**
@@ -61,7 +65,8 @@
  * @property {number} player   the player passed over (must be the one to play)
  *
  * @typedef {Object} NudgeAction   shove the table (item 41, W A S D during a roll). Ignored unless state.nudge exists,
- *           the phase is 'rolling' (a shot is in play), the tick has reached state.nudge.next[by] and (dirX, dirZ) is
+ *           the phase is 'rolling' (a shot is in play), player `by` has not nudged yet in this shot (state.nudge.used[by],
+ *           item 86: one nudge each per shot) and (dirX, dirZ) is
  *           exactly one of (1,0), (-1,0), (0,1), (0,-1). Never a foul by itself.
  * @property {'nudge'} type
  * @property {0|1} by        who nudged: 0 host / player 1 / practice, 1 friend / player 2
@@ -160,19 +165,33 @@
 //   group is gone; sinking it on a shot that is a foul (for example the cue ball drops too); the 8
 //   leaving the table (except on the break). If you foul on the 8 shot and the 8 stays up, it is only a foul.
 // - The nudge (HANDOFF item 41, W A S D, host setting, off by default; createGame opts.nudge): either player may nudge
-//   while a shot is in play (from the strike until the balls rest), each with their own wait. A nudge is never a
+//   while a shot is in play (from the strike until the balls rest), once each per shot (item 86: the shooter and the
+//   waiting players alike; it comes back with every new shot, and a second nudge in the same shot does nothing). A nudge is never a
 //   foul. Everything it causes belongs to the shot in play and is judged with it by the rules above, for the
 //   shooter, whoever nudged: a ball it drops counts as sunk by the shot, the 8 follows the 8 rules, the cue ball
 //   dropping is the shooter's scratch. Contacts it causes count like any other contact of the shot: if it pushes
 //   the cue ball into a ball (or a ball into the cue ball) before the cue ball has hit anything, that ball is the
 //   shot's first hit; a cushion it causes after the first hit counts as "a ball reached a cushion".
+// - The rule set (HANDOFF item 84, host setting `rules`, one choice in the lobby that replaced the two settings
+//   foulRule and noHitFoul): 'bar' (Bar Rules) or 'tournament' (Tournament Rules).
+//   Bar Rules: the only fouls are the cue ball dropping (scratch) and the cue ball leaving the table. Hitting the
+//   wrong ball first, hitting nothing, a ball leaving the table and no cushion after the hit are not fouls: the shot
+//   is judged as a clean one. After a foul the cue ball goes anywhere. The nudge may be on.
+//   Tournament Rules: every foul above (as with noHitFoul on); after a foul the cue ball goes behind the line. No
+//   called shots (nothing to call; players call by voice on their honour). No nudge: a Tournament game never has the
+//   nudge record, whatever opts.nudge says.
+//   Everything else (the break, the 8, groups, winning) is the same under both. A state without `rules` (every game,
+//   test and kept match from before item 84) plays by foulRule and noHitFoul as before, and hashes as before.
 
 /**
  * The host's choices for a match.
  * @typedef {Object} MatchSettings
- * @property {'anywhere'|'behindLine'} foulRule   where the cue ball may be put after a foul
+ * @property {'anywhere'|'behindLine'} foulRule   where the cue ball may be put after a foul (item 84: with `rules`,
+ *           what the rule set means: Bar 'anywhere', Tournament 'behindLine')
  * @property {boolean} noHitFoul   the cue ball touching no ball is a foul (default false). A state kept
  *           from before this setting existed may lack it: missing counts as false (also in the hash).
+ *           (Item 84: with `rules`, Bar false, Tournament true.)
+ * @property {'bar'|'tournament'} [rules]   item 84: the rule set; missing on a state from before item 84
  */
 
 /**
@@ -197,8 +216,8 @@
 
 /**
  * createGame options for a match:
- *   { size, seed, mode: 'match', foulRule: 'anywhere'|'behindLine', noHitFoul?: boolean, breaker?: 0|1 }
- * noHitFoul is false unless it is exactly true.
+ *   { size, seed, mode: 'match', rules?: 'bar'|'tournament', foulRule: 'anywhere'|'behindLine', noHitFoul?: boolean, breaker?: 0|1 }
+ * noHitFoul is false unless it is exactly true. Item 84: with `rules`, foulRule and noHitFoul are not read.
  * Without `breaker` the first break is a coin flip from the seed.
  *
  * A match has no extra actions of its own: 'place', 'shoot' and 'nudge' as in practice ('nudgeSetting' is ignored). (The 'call' action for the 8's
@@ -262,7 +281,7 @@
 //   ballsBack setting) goes back on the foot spot or the nearest free place behind it (spotBalls); it is a foul
 //   ('eightEarly' when nothing else was) and nobody is ever out. Other balls off the table: as ballsBack says.
 // - The first player to sink their seven and then the 8 on a clean shot wins; the game ends there.
-// - The nudge: one wait per player (state.nudge.next has `players` entries); by is 0 to players - 1.
+// - The nudge: one nudge per player per shot (state.nudge.used has `players` entries); by is 0 to players - 1.
 
 /**
  * Extra fields on a big table state. Present only on such a state (and `players` on a practice game with a big
