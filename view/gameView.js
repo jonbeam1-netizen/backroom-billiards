@@ -613,6 +613,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
           // the event's way is the balls'; the table jumps the way nudgeCfg.jerk says (-1: the other way)
           const j = nudgeCfg.jerk === 1 ? 1 : -1;
           jolt = { t: 0, dx: j * (e.dirX || 0), dz: j * (e.dirZ || 0) }; joltCount++;
+          stage.nudgeChalk(e.dirX || 0, e.dirZ || 0);   // item 88: the chalk cubes slide a little in their holders
         }
       }
     },
@@ -818,6 +819,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (f.ghost) { ghost.position.set(f.ghost.x, R, f.ghost.z); ghost.material.color.setHex(f.ghost.ok ? 0xffffff : 0xff6a5a); }
 
       // camera
+      stage.stepChalk(f.dt);   // item 88: the chalk cubes in their holders
       if (mode !== 'top' || debugCam) setOffset(camera, 0, 0, 0, 0);   // the view offset is only for the view from above
       if (debugCam && debugCamera()) {
         // test only
@@ -932,7 +934,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },
-        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: drops.size, nudges: joltCount, jolt: joltNow,
+        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: drops.size, nudges: joltCount, jolt: joltNow, chalk: stage.chalkInfo(),
         aim: { shown: aimShown, pieces: [cuePath, cueAfterPath, targetPath].map(m => (m.visible ? m.userData.pieces || 1 : 0)),lines: [cueLine, targetLine, glanceLine, ring].map(m => (m.visible ? [m.position.x, m.position.z, m.scale.x, m.rotation.z].map(n => Math.round(n * 1e6) / 1e6) : null)) },
         camera: [camera.position.x, camera.position.y, camera.position.z] };
     },

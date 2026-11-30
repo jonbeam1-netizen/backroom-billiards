@@ -723,6 +723,8 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
   // real dish worn into it and a thin torn paper wrapper painted on. Each holder is its own (scratches, where the chalk
   // is, how it lies, how worn it is). Drawing only. Our own wrapper (no real maker's name). No blue chalk (Jon).
   const chalkBrass = [];
+  /** Item 88: the chalk cubes, each its own mesh, with where it lies in its cup and how it is moving (drawing only). */
+  const chalkMoves = [];
   if (chalkCups.length) {
     const K = cfg.chalk, n = chalkCups.length, insides = [], chalks = [];
     for (const c of chalkCups) {
@@ -756,16 +758,32 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
         chalkBrass.push(t);
       }
       // the chalk
-      chalks.push(chalkCube(c, n, yf));
+      {
+        // item 88: each cube is its own mesh, built round its own middle, so a nudge can slide and turn it in its cup
+        const g = chalkCube(c, n, yf), bx = c.x + c.chalkAt[0], bz = c.z + c.chalkAt[1];
+        g.translate(-bx, 0, -bz);
+        // how far its middle may go from the cup's middle: the cup's flat floor less the cube's own footprint (taken
+        // generously, as a circle round the cube), so no part of it ever climbs the wall or leaves the cup
+        const foot = c.cube * 0.66, inset = c.rim + c.slope + c.bend;
+        const maxX = Math.max(Math.abs(c.chalkAt[0]), c.width / 2 - inset - foot), maxZ = Math.max(Math.abs(c.chalkAt[1]), c.length / 2 - inset - foot);
+        chalks.push({ g, cx: c.x, cz: c.z, x: c.chalkAt[0], z: c.chalkAt[1], maxX, maxZ });
+      }
     }
     const insideTex = keep(chalkFloorTexture(K, chalkCups)); insideTex.colorSpace = THREE.SRGBColorSpace; insideTex.anisotropy = q.anisotropy;
     const insideMat = keep(new THREE.MeshStandardMaterial({ map: insideTex, roughness: 0.42, metalness: 0.5, envMapIntensity: 1.3 }));
     const chalkTex = keep(chalkAtlas(K, chalkCups)); chalkTex.colorSpace = THREE.SRGBColorSpace; chalkTex.anisotropy = q.anisotropy;
     const chalkMat = keep(new THREE.MeshStandardMaterial({ map: chalkTex, roughness: 0.95, metalness: 0, emissive: 0xffffff, emissiveMap: chalkTex, emissiveIntensity: K.ownLight }));
-    for (const [list, mat, name] of [[insides, insideMat, 'chalkCupInsides'], [chalks, chalkMat, 'chalk']]) {
-      const m = new THREE.Mesh(keep(mergeGeometries(list)), mat);
-      m.name = name;
+    {
+      const m = new THREE.Mesh(keep(mergeGeometries(insides)), insideMat);
+      m.name = 'chalkCupInsides';
       group.add(m);
+    }
+    for (const ch of chalks) {
+      const m = new THREE.Mesh(keep(ch.g), chalkMat);
+      m.name = 'chalk';
+      m.position.set(ch.cx + ch.x, 0, ch.cz + ch.z);
+      group.add(m);
+      chalkMoves.push({ mesh: m, cx: ch.cx, cz: ch.cz, x: ch.x, z: ch.z, maxX: ch.maxX, maxZ: ch.maxZ, vx: 0, vz: 0, yaw: 0, w: 0 });
     }
   }
 
@@ -837,6 +855,46 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
       cushionFelt.color.copy(c).multiplyScalar(F.cushion);
       for (const m of [felt, cushionFelt]) if (m.sheenColor) m.sheenColor.copy(sheenOf(c));
     },
+    /**
+     * Item 88 (Jon, 2026-11-30: "make the chalk cubes physics based so when you nudge they move around in the holder",
+     * "i want them to move a little it can be client side", "make sure they dont fall out"). Drawing only, each player
+     * their own: a nudge the way (dirX, dirZ) the balls were kicked gives each cube a small shove that way.
+     */
+    nudgeChalk(dirX, dirZ) {
+      const S = (cfg.chalk && cfg.chalk.slide) || {};
+      const speed = S.speed === undefined ? 0.16 : S.speed, spin = S.spin === undefined ? 2 : S.spin;
+      for (const m of chalkMoves) {
+        const k = speed * (0.6 + 0.4 * Math.random()), side = (Math.random() - 0.5) * 0.5 * k;
+        m.vx += dirX * k - dirZ * side;
+        m.vz += dirZ * k + dirX * side;
+        m.w += (Math.random() - 0.5) * 2 * spin;
+      }
+    },
+    /**
+     * Item 88: moves the chalk cubes on by dt seconds: they slide on the cup's brass floor, slow down, turn a little and
+     * tap softly off the cup's walls. A cube's middle is kept inside its cup's floor at every step and its height never
+     * changes, so it cannot climb out or fall out.
+     */
+    stepChalk(dt) {
+      const S = (cfg.chalk && cfg.chalk.slide) || {};
+      const slow = S.slow === undefined ? 2.2 : S.slow, bounce = S.bounce === undefined ? 0.3 : S.bounce;
+      const h = Math.min(Math.max(dt || 0, 0), 0.05);
+      for (const m of chalkMoves) {
+        if (m.vx === 0 && m.vz === 0 && m.w === 0) continue;
+        m.x += m.vx * h; m.z += m.vz * h;
+        if (m.x > m.maxX) { m.x = m.maxX; m.vx = -Math.abs(m.vx) * bounce; } else if (m.x < -m.maxX) { m.x = -m.maxX; m.vx = Math.abs(m.vx) * bounce; }
+        if (m.z > m.maxZ) { m.z = m.maxZ; m.vz = -Math.abs(m.vz) * bounce; } else if (m.z < -m.maxZ) { m.z = -m.maxZ; m.vz = Math.abs(m.vz) * bounce; }
+        const sp = Math.hypot(m.vx, m.vz), cut = slow * h;
+        if (sp <= cut) { m.vx = 0; m.vz = 0; } else { m.vx *= (sp - cut) / sp; m.vz *= (sp - cut) / sp; }
+        m.yaw += m.w * h;
+        m.w *= Math.exp(-7 * h);
+        if (Math.abs(m.w) < 0.03 || sp <= cut) m.w = 0;
+        m.mesh.position.set(m.cx + m.x, 0, m.cz + m.z);
+        m.mesh.rotation.y = m.yaw;
+      }
+    },
+    /** Test only: where each chalk cube lies in its cup (metres from the cup's middle), its limits, and whether it moves. */
+    chalkInfo() { return chalkMoves.map(m => ({ x: m.x, z: m.z, maxX: m.maxX, maxZ: m.maxZ, yaw: m.yaw, moving: m.vx !== 0 || m.vz !== 0 || m.w !== 0 })); },
     dispose() { for (const x of disposables) x.dispose(); },
   };
 }

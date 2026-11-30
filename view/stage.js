@@ -189,6 +189,12 @@ export function createStage(renderer, geom, table, opts) {
       if (!nq || nq === q) return;
       q = nq; build();
     },
+    /** Item 88: a nudge shoves the chalk cubes in their holders (a table look that has them; drawing only). */
+    nudgeChalk(dirX, dirZ) { if (tableModel && tableModel.nudgeChalk) tableModel.nudgeChalk(dirX, dirZ); },
+    /** Item 88: moves the chalk cubes on by dt seconds. */
+    stepChalk(dt) { if (tableModel && tableModel.stepChalk) tableModel.stepChalk(dt); },
+    /** Test only: where the chalk cubes lie in their holders. */
+    chalkInfo() { return tableModel && tableModel.chalkInfo ? tableModel.chalkInfo() : []; },
     /** @param {'green'|'blue'|'red'} name */
     setFelt(name) {
       if (FELT_COLOURS[name] === undefined || name === feltName) return;
