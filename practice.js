@@ -594,7 +594,12 @@ export function startPractice(o) {
     const free = online ? myTurnFree() : !cpuLocal;
     input.setMode(!free ? 'watch' : state.phase === 'aim' ? (fromAbove ? 'point' : 'aim') : state.phase === 'place' ? 'place' : 'off');
     // while the balls roll, behind the ball, the mouse looks around (both players online); it never touches the aim
-    input.setLook(state.phase === 'rolling' && !fromAbove && !testQ.get('cam'));
+    // item 91: while it is another player's turn (a friend online, or the computer) the view stands at the side of the
+    // table; from there the mouse, held down and moved, looks around. The view from above stays the match's own choice.
+    const othersTurn = isMatch && state.phase !== 'over' && (online ? (me >= 0 && state.turn !== me) : cpuLocal);
+    const watching = othersTurn && !fromAbove && !testQ.get('cam');
+    input.setWatchLook(watching);
+    input.setLook(state.phase === 'rolling' && !fromAbove && !testQ.get('cam') && !watching);
     const canSkip = !!online && catchUp;
     input.setSkip(canSkip);
     const inp = input.poll(dt);
@@ -693,7 +698,7 @@ export function startPractice(o) {
     const nudgeHint = nudgeOn() && state.phase === 'rolling' ? 'W A S D: nudge the table' : '';
     const hintText = state.phase === 'rolling' && inp.looking
       ? (inp.lookCaptured ? 'Mouse: look around' : 'Mouse left, right or below the middle: look around') + peekHint
-      : !free ? waiting + (waiting && state.phase === 'aim' ? peekHint : '')
+      : !free ? (watching ? (waiting ? waiting + ' · ' : '') + 'Hold the left mouse button and move: look around' : waiting + (waiting && state.phase === 'aim' ? peekHint : ''))
       : state.phase === 'place'
         ? 'Cue ball in hand' + (state.placeBehindLine ? ' behind the line' : '') + ': move it with the mouse, click to put it down'
         : aiming
@@ -711,7 +716,7 @@ export function startPractice(o) {
 
     view.render({ state, prev, alpha: acc / TICK, dt, dirX, dirZ, elevSin: e.sin, elevCos: e.cos, offX, offY,
       pull, aimHelp: AIM_HELP[aimHelp], contact, preview, ghost: state.phase === 'place' ? shownGhost : null,
-      peek: inp.peek, lookDelta: inp.lookDelta + testLook.yaw, lookDown: inp.lookDown + testLook.down });
+      peek: inp.peek, lookDelta: inp.lookDelta + testLook.yaw, lookDown: inp.lookDown + testLook.down, watch: watching });
     testLook.yaw = 0; testLook.down = 0;
   }
 

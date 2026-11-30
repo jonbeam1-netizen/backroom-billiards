@@ -200,6 +200,9 @@ export function createInput(target, controls) {
   let peek = false;            // the spacebar is held
   let skipOn = false;          // item 49: the table says the other player's shots are waiting: the spacebar skips them (setSkip)
   let look = false;            // looking around while the balls roll (setLook)
+  // item 91: while it is another player's turn the view stands at the side of the table; holding the left mouse
+  // button on the table and moving the mouse turns and tilts it (no captured mouse, so the buttons stay in reach)
+  let watchLook = false, watchDrag = false, watchPx = 0, watchPy = 0;
   let lookPx = 0;              // captured mouse: sideways movement since the last poll, pixels
   let lookPy = 0;              // and toward the player (down the screen), pixels: tilts the view down (item 43)
   let lookCurX = -1;           // free cursor: where it is over the table, or -1
@@ -301,6 +304,7 @@ export function createInput(target, controls) {
   target.addEventListener('mousedown', e => {
     // looking around: a left click on the table captures the mouse again (the browser wants a click for that)
     if (look && e.button === 0 && !captured()) { lookRefused = false; captureLook(); }
+    if (watchLook && e.button === 0) { watchDrag = true; e.preventDefault(); }
     if (mode === 'off' || mode === 'watch') return;
     if (e.button === 0) {
       // a left click on the table: idle -> power on; power -> shoot; aiming -> back to idle (from above without
@@ -339,7 +343,9 @@ export function createInput(target, controls) {
     e.preventDefault();
     elevDelta += (e.deltaY < 0 ? 1 : -1) * controls.cue.wheelStepDeg;   // wheel up raises the butt of the cue
   }, { passive: false });
+  window.addEventListener('mouseup', e => { if (e.button === 0) watchDrag = false; });
   window.addEventListener('mousemove', e => {
+    if (watchDrag) { if (e.buttons & 1) { watchPx += e.movementX || 0; watchPy += e.movementY || 0; } else watchDrag = false; }
     if (look) {
       // looking around: the captured mouse turns the view by its movement; the free cursor works as a stick
       // once it has been moved a little (see poll)
@@ -472,6 +478,12 @@ export function createInput(target, controls) {
      */
     setLook(on) { setLook(on); },
     /**
+     * Item 91: looking around from the standing spot while it is another player's turn: on, the left mouse button held
+     * on the table and moved turns the view (lookDelta, lookDown); the mouse is never captured for it.
+     * @param {boolean} on
+     */
+    setWatchLook(on) { watchLook = !!on && !paused && tableOn; if (!watchLook) { watchDrag = false; watchPx = 0; watchPy = 0; } },
+    /**
      * Item 49: online, the other player's shots are waiting to be played (after this tab was hidden). While on, the
      * spacebar gives the action `skip` (in `pressed`, once per press) instead of the peek.
      * @param {boolean} on
@@ -585,6 +597,8 @@ export function createInput(target, controls) {
       }
       // looking around: a turn of the view only (aim sensitivity applies, fine aim does not)
       let lookDelta = 0, lookDown = 0;
+      if (watchLook) { lookDelta += watchPx * lookCfg.radPerPixel * aimSpeed; lookDown += watchPy * lookCfg.radPerPixel * aimSpeed; }
+      watchPx = 0; watchPy = 0;
       if (look) {
         lookDelta += lookPx * lookCfg.radPerPixel * aimSpeed;
         lookDown += lookPy * lookCfg.radPerPixel * aimSpeed;   // item 43: the mouse toward you tilts the view down
@@ -609,7 +623,7 @@ export function createInput(target, controls) {
         power: powerState(), idle: idleState(), clickToPower: cueMode() && idleHere(),
         pointerX, pointerY, confirm, pressed,
         spinSet, spinDX, spinDY, elevSet, elevDelta,
-        peek: peek && tableOn && !paused, lookDelta, lookDown, looking: look, lookCaptured: look && captured(),
+        peek: peek && tableOn && !paused, lookDelta, lookDown, looking: look, lookCaptured: look && captured(), watching: watchLook, watchDragging: watchDrag,
       };
       aim = 0; shoot = null; confirm = false; pressed = [];
       spinSet = null; spinDX = 0; spinDY = 0; elevSet = null; elevDelta = 0;

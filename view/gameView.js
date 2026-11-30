@@ -218,6 +218,12 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const camBase = new THREE.Vector3(), lookAt = new THREE.Vector3();
   const peekCfg = cam.peek || { rise: 0, over: 0, lookAhead: 0, seconds: 0.3 };
   let lookYaw = 0;                       // how far the view is turned from the aim, radians (positive = right)
+  // item 90: after the shot the look fades in and the camera backs away a little; item 91: the standing view while waiting
+  const afterCfg = cam.afterShot || { seconds: 0, lookStart: 1, back: 0, up: 0, backSeconds: 1 };
+  const watchCfg = cam.watch || { side: 1, height: 0.85, back: 0.25, backPerLength: 0.45, lookAcross: -0.05, follow: 2.4, maxTurnDeg: 110 };
+  let rollT = 0, backE = 0;              // seconds this player's shot has been rolling; how far the camera has backed away (0 to 1)
+  let wasWatch = false, needHome = false, sinceWatch = 99;   // the standing view: on in the last picture; go back behind the ball; seconds since it ended
+  const smooth01 = t => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
   let lookTilt = 0;                      // how far the view is tilted down from where it looks, radians (item 43; never up)
   const downCfg = (cam.look && cam.look.down) || { feet: 0.15, maxDeg: 30 };
   let peekX = 0, peekV = 0;              // how far into the peek (0 to 1) and how fast it is moving
@@ -830,7 +836,16 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         camera.up.set(0, 1, 0);
         // the camera only moves while there is something to aim; during the roll it stays where it was
         // (it may be turned in place by the player, and lifted by the peek, below)
-        if (aiming || snap) {
+        const watch = !!f.watch;
+        if (watch !== wasWatch) { lookYaw = 0; lookTilt = 0; if (!watch) { needHome = true; sinceWatch = 0; } wasWatch = watch; }
+        if (!watch) sinceWatch += f.dt;
+        if (watch) {
+          // item 91: another player's turn: stand at the middle of a long side, at a person's eye height, looking down at the table
+          const sd = watchCfg.side < 0 ? -1 : 1;
+          wantPos.set(sd * (geom.outerHalfW + watchCfg.back + watchCfg.backPerLength * geom.outerHalfL), watchCfg.height, 0);
+          wantLook.set(sd * watchCfg.lookAcross, 0, 0);
+        } else if (aiming || snap || needHome) {
+          if (aiming) needHome = false;
           const bx = cb.where === 'table' ? cbm.position.x : 0, bz = cb.where === 'table' ? cbm.position.z : geom.lineZ;
           // with the butt of the cue raised (or lifted over a rail), the camera rises too, so you look down over the cue and not into it
           let cueHere = R + (cam.aimBack + 0.1) * (lifted.sin / Math.max(0.2, lifted.cos));
@@ -841,26 +856,36 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
           wantPos.set(bx - f.dirX * cam.aimBack, cam.followCue ? Math.max(cam.aimHeight, cueHere + cam.aboveCue) : cam.aimHeight, bz - f.dirZ * cam.aimBack);
           wantLook.set(bx + f.dirX * cam.aimLookAhead, 0, bz + f.dirZ * cam.aimLookAhead);
         }
-        const k = snap ? 1 : 1 - Math.exp(-f.dt * cam.follow);
+        // the walk to the side of the table and back is a slower glide than the small moves behind the ball
+        const k = snap ? 1 : 1 - Math.exp(-f.dt * (watch || sinceWatch < 1.6 ? Math.min(cam.follow, watchCfg.follow) : cam.follow));
+        // item 90: this player's own shot is rolling: the look fades in, the camera eases back
+        const myRoll = st.phase === 'rolling' && !watch;
+        rollT = myRoll ? rollT + f.dt : 0;
+        const lookEase = !myRoll || afterCfg.seconds <= 0 ? 1 : afterCfg.lookStart + (1 - afterCfg.lookStart) * smooth01(rollT / afterCfg.seconds);
+        if (snap) backE = 0; else if (myRoll) backE = smooth01(rollT / Math.max(0.1, afterCfg.backSeconds)); else backE *= 1 - k;
         camBase.lerp(wantPos, k);
         look.lerp(wantLook, k);
         // look around (item 33): while the balls roll the mouse turns the view in place; afterwards it glides back
         // to the aim at the same speed as the camera glides back behind the cue ball. Never touches the aim itself.
         if (snap) lookYaw = 0;
-        else if (st.phase === 'rolling') lookYaw += f.lookDelta || 0;
+        else if (watch) { const m = watchCfg.maxTurnDeg * Math.PI / 180; lookYaw = Math.max(-m, Math.min(m, lookYaw + (f.lookDelta || 0))); }
+        else if (st.phase === 'rolling') lookYaw += (f.lookDelta || 0) * lookEase;
         else lookYaw *= 1 - k;
         lookYaw -= Math.round(lookYaw / (2 * Math.PI)) * 2 * Math.PI;
         const fx = look.x - camBase.x, fz = look.z - camBase.z, c = Math.cos(lookYaw), s = Math.sin(lookYaw);
         const rx = fx * c - fz * s, rz = fx * s + fz * c, rl = Math.hypot(rx, rz) || 1, ux = rx / rl, uz = rz / rl;
         // peek (item 34): up and a little over toward where the view looks, eased in and out
         const e = Math.max(0, Math.min(1, peekX));
-        camera.position.set(camBase.x + ux * peekCfg.over * e, camBase.y + peekCfg.rise * e, camBase.z + uz * peekCfg.over * e);
+        // item 90: backed away along the way the camera looks before any turn, and a touch higher
+        const fl = Math.hypot(fx, fz) || 1, bk = afterCfg.back * backE;
+        camera.position.set(camBase.x + ux * peekCfg.over * e - fx / fl * bk, camBase.y + peekCfg.rise * e + afterCfg.up * backE, camBase.z + uz * peekCfg.over * e - fz / fl * bk);
         lookAt.set(camBase.x + rx + ux * peekCfg.lookAhead * e, look.y, camBase.z + rz + uz * peekCfg.lookAhead * e);
         // look down (item 43): while the balls roll the mouse toward you tilts the view down, only down, and only so far
         // that the bottom of the picture reaches the felt downCfg.feet metres in front of the spot under the camera
         // (a ball at the camera's feet); it glides back with the turn when the balls stop
         if (snap) lookTilt = 0;
-        else if (st.phase === 'rolling') lookTilt += f.lookDown || 0;
+        else if (watch) lookTilt += f.lookDown || 0;
+        else if (st.phase === 'rolling') lookTilt += (f.lookDown || 0) * lookEase;
         else lookTilt *= 1 - k;
         {
           const dx = lookAt.x - camera.position.x, dy = lookAt.y - camera.position.y, dz = lookAt.z - camera.position.z;
@@ -879,7 +904,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       // the peek eases toward held (1) or let go (0) like a critically damped spring: smooth both ways, no snap,
       // and letting go halfway turns it round without a jolt
       {
-        const target = f.peek && mode === 'aim' && !debugCam ? 1 : 0;
+        const target = f.peek && mode === 'aim' && !debugCam && !f.watch ? 1 : 0;   // no peek from the standing view (item 91)
         if (mode !== 'aim') { peekX = 0; peekV = 0; }
         else {
           const w = 4.74 / Math.max(0.05, peekCfg.seconds || 0.3);   // about 95 % of the way after `seconds`
@@ -910,7 +935,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (jx || jz) { camera.position.x -= jx; camera.position.z -= jz; camera.updateMatrixWorld(); }
 
       // the small view from above: only while the balls roll and the main view is behind the ball
-      const wantMini = mode === 'aim' && !debugCam && st.phase === 'rolling' && mini.w > 0 && !miniBlocked && miniSize !== 'off';
+      const wantMini = mode === 'aim' && !debugCam && !f.watch && st.phase === 'rolling' && mini.w > 0 && !miniBlocked && miniSize !== 'off';
       miniFade = wantMini ? Math.min(1, miniFade + f.dt / Math.max(0.01, mc.fadeIn)) : Math.max(0, miniFade - f.dt / Math.max(0.01, mc.fadeOut));
       if (!miniWarm && frames >= 2) { drawMiniPicture(); miniWarm = true; }   // build its shaders now, not on the first shot
       if (miniFade > 0) {
@@ -934,7 +959,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },
-        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: drops.size, nudges: joltCount, jolt: joltNow, chalk: stage.chalkInfo(),
+        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: drops.size, nudges: joltCount, jolt: joltNow, watch: wasWatch, backedAway: backE, rollSeconds: rollT, chalk: stage.chalkInfo(),
         aim: { shown: aimShown, pieces: [cuePath, cueAfterPath, targetPath].map(m => (m.visible ? m.userData.pieces || 1 : 0)),lines: [cueLine, targetLine, glanceLine, ring].map(m => (m.visible ? [m.position.x, m.position.z, m.scale.x, m.rotation.z].map(n => Math.round(n * 1e6) / 1e6) : null)) },
         camera: [camera.position.x, camera.position.y, camera.position.z] };
     },
