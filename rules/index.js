@@ -7,7 +7,7 @@ import { getConst, simulateTick, allAtRest, strike } from './physics.js';
 import { canPlaceCue, firstContact } from './contact.js';
 import { hashState, cloneState } from './hash.js';
 import { previewShot } from './preview.js';
-import { applyMatchAction, recordShot, judgeShot, shooterTarget, ballsLeft } from './match.js';
+import { applyMatchAction, recordShot, judgeShot, shooterTarget, ballsLeft, outOnRail } from './match.js';
 import { applyNudge, applyNudgeSetting, canNudge, newShotNudges } from './nudge.js';
 import { skipTurn } from './party.js';
 
@@ -60,6 +60,9 @@ export function step(state, data, actions) {
       simulateTick(state, geo, k, events);
       recordShot(m, events, from);
       if (allAtRest(state)) {
+        const fromRail = events.length;
+        outOnRail(m, geo, k, events);   // item 98: a ball lying on a rail is out
+        recordShot(m, events, fromRail);
         events.push({ type: 'settled' });
         judgeShot(m, data, geo, k, events);
       }
@@ -71,6 +74,7 @@ export function step(state, data, actions) {
   if (state.phase === 'rolling') {
     simulateTick(state, geo, k, events);
     if (allAtRest(state)) {
+      outOnRail(state, geo, k, events);   // item 98: a numbered ball lying on a rail is out (practice keeps the cue ball there)
       events.push({ type: 'settled' });
       // practice with balls shot off the table going back on (item 46): every numbered ball that left goes back
       if (/** @type {any} */ (state).ballsBack === true) {

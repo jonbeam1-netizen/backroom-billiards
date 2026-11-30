@@ -35,6 +35,8 @@ export const BALL_WEAR_CHOICES = ['strong', 'old', 'beat-up'];
 /** Item 75: how many balls the practice table racks: 15, or 29 (the 4 player rack). */
 export const PRACTICE_RACK_CHOICES = [15, 29];
 export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
+/** Item 102 (Jon, 2026-11-30): the mouse travel for a full-power pull, pixels ("default of 180px min:160 max:210"). */
+export const POWER_PULL_MIN = 160, POWER_PULL_MAX = 210, POWER_PULL_DEFAULT = 180;
 
 /**
  * @typedef {Object} Settings
@@ -42,6 +44,7 @@ export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
  * @property {boolean} muted
  * @property {number} aimSpeed   aim sensitivity, a multiplier on the turning rates in data/controls.json (0.25 to 3)
  * @property {boolean} fineAim   fine aim always on (without holding Shift)
+ * @property {number} powerPull   item 102: mouse travel for a full-power pull, pixels (160 to 210)
  * @property {'low'|'medium'|'high'} quality   picture quality
  * @property {'green'|'blue'|'red'} felt       felt colour (this player only, never sent)
  * @property {'small'|'medium'|'large'|'off'} miniSize   the small view from above while the balls roll (item 45; this player only)
@@ -55,7 +58,7 @@ export const AIM_SPEED_MIN = 0.25, AIM_SPEED_MAX = 3;
 
 /** @returns {Settings} */
 export function defaultSettings() {
-  return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, quality: 'high', felt: 'green', miniSize: 'medium',
+  return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, powerPull: POWER_PULL_DEFAULT, quality: 'high', felt: 'green', miniSize: 'medium',
     solids: 'classic', stripes: 'classic', ballColours: 'normal', ballWear: 'strong', practiceRack: 15, online: null };
 }
 
@@ -79,6 +82,7 @@ export function loadSettings() {
       if (typeof raw.muted === 'boolean') s.muted = raw.muted;
       if (typeof raw.aimSpeed === 'number' && raw.aimSpeed >= AIM_SPEED_MIN && raw.aimSpeed <= AIM_SPEED_MAX) s.aimSpeed = raw.aimSpeed;
       if (typeof raw.fineAim === 'boolean') s.fineAim = raw.fineAim;
+      if (typeof raw.powerPull === 'number' && raw.powerPull >= POWER_PULL_MIN && raw.powerPull <= POWER_PULL_MAX) s.powerPull = Math.round(raw.powerPull);
       if (QUALITY_CHOICES.includes(raw.quality)) s.quality = raw.quality;
       if (FELT_CHOICES.includes(raw.felt)) s.felt = raw.felt;
       if (MINI_CHOICES.includes(raw.miniSize)) s.miniSize = raw.miniSize;

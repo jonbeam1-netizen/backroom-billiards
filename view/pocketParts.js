@@ -553,7 +553,9 @@ export function pocketParts(geom, table, o) {
     for (const m of [q => q, mirror]) for (const cell of cells) {
       const q4 = cell.map(q => place(m(q)));
       for (const t of [[0, 1, 2], [0, 2, 3]]) {
-        let [A, B, D] = t.map(k => [q4[k][0], hT - 0.0004, q4[k][1]]);
+        // item 96: 0.2 mm above the cushion's back edge (hT + 0.0004, item 89), so no strip of the cushion's dark back face
+        // stands above it (it was at hT - 0.0004: 0.8 mm of that face showed black from behind the rail)
+        let [A, B, D] = t.map(k => [q4[k][0], hT + 0.0006, q4[k][1]]);
         if ((B[2] - A[2]) * (D[0] - A[0]) - (B[0] - A[0]) * (D[2] - A[2]) < 0) [B, D] = [D, B];   // facing up
         for (const P of [A, B, D]) { pos.push(...P); nor.push(0, 1, 0); uv.push(P[0], P[2]); col.push(1, 1, 1); }
       }

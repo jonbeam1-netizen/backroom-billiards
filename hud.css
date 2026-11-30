@@ -315,7 +315,7 @@
 /* the frame round the small view from above (item 32): none (Jon, item 70); its place and size come from
    view/gameView.js (data/controls.json camera.mini). The picture itself is drawn into the canvas under it. */
 #miniFrame { position: absolute; left: 12px; bottom: 52px; width: 0; height: 0; pointer-events: none; visibility: hidden; opacity: 0;
-  border: 0 solid transparent; border-radius: 3px; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
+  border: 0 solid transparent; border-radius: 3px; box-shadow: none; }   /* item 101: no square shadow, the corners stay see-through */
 
 /* ---------------------------------------------------------------- the end of a game */
 #overPanel { position: absolute; left: 0; right: 0; top: var(--overTop, 100px); bottom: 10px; display: grid; place-items: center; pointer-events: none; }

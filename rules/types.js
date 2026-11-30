@@ -105,6 +105,7 @@
  * @property {number} [ball]    the ball it happened to
  * @property {number} [other]   the second ball (ballBall)
  * @property {number} [pocket]  index into TableGeometry.pockets (pocket)
+ * @property {boolean} [rail]  offTable only (item 98): the ball did not fly off, it was lying on top of a rail when everything stopped
  * @property {number} [speed]
  * @property {number} [x] @property {number} [y] @property {number} [z]   where it happened
  */

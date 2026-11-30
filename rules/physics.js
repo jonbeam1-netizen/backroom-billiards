@@ -655,6 +655,21 @@ export function simulateTick(state, geo, k, events) {
 }
 
 /**
+ * Item 98 (Jon, 2026-11-30): the balls lying on top of a rail (not on the felt) while they are on the table. Asked
+ * once everything has stopped; see outOnRail in match.js for what happens to them.
+ * @param {GameState} state @param {TableGeometry} geo @param {PhysicsConst} k
+ * @returns {number[]} their indexes in state.balls, in order
+ */
+export function ballsOnRail(state, geo, k) {
+  const out = [];
+  for (let i = 0; i < state.balls.length; i++) {
+    const b = state.balls[i];
+    if (b.where === 'table' && supportHeight(geo, b.x, b.z) > 0 && b.y > k.R + geo.railTopHeight * 0.5) out.push(i);
+  }
+  return out;
+}
+
+/**
  * True when no ball on the table is moving.
  * @param {GameState} state
  * @returns {boolean}

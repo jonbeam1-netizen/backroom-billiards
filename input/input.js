@@ -165,6 +165,8 @@ export function createInput(target, controls) {
   let paused = false;          // a panel (settings) is open over the table: the table takes no mouse or keys
   // the settings screen: aim sensitivity (a multiplier on every turning rate) and fine aim kept on without Shift
   let aimSpeed = 1, fineLock = false;
+  // item 102: the mouse travel for a full-power pull (the settings screen's Power pull; controls.json until it is set)
+  let pullFull = controls.power.pullPixels;
   let handSpeed = 0, handT = 0;   // item 63: the hand's smoothed speed while aiming (mouse steps a second) and the last event's time
   /** @type {((on:boolean) => void)|null} */
   let onFineToggle = null;
@@ -318,7 +320,7 @@ export function createInput(target, controls) {
         powerOn = true; pullPx = 0;               // item 53: the first left click turns the power on; it never shoots
         capturePower();                           // item 56: and locks the mouse (this click is the gesture the browser wants)
       } else if (powerState()) {
-        const share = pullPx / controls.power.pullPixels;
+        const share = pullPx / pullFull;
         if (share >= controls.power.minPullToShoot) {
           shoot = { pull: Math.min(1, share) }; pullPx = 0; powerOn = false;
           if (captured() && lockFor === 'power') { handOver = true; staleFor = 0; }   // item 56: kept for the look around
@@ -366,7 +368,7 @@ export function createInput(target, controls) {
     // power state: moving the mouse back along the cue draws it back, forward eases it off (no button held);
     // idle (item 53): moving the mouse does nothing to the cue
     if (powerState()) {
-      if (e.target === target) pullPx = Math.max(0, Math.min(controls.power.pullPixels, pullPx - (dx * axisX + dy * axisY)));
+      if (e.target === target) pullPx = Math.max(0, Math.min(pullFull, pullPx - (dx * axisX + dy * axisY)));
     } else if (mode === 'aim' && wanted && captured()) aim += dx * controls.aim.radPerPixel * turnFactor() * handFactor(dx, e.timeStamp);
   });
   /**
@@ -491,13 +493,15 @@ export function createInput(target, controls) {
     setSkip(on) { skipOn = !!on; if (skipOn) peek = false; },
     /** Aim sensitivity: a multiplier on every turning rate (captured mouse, free-cursor stick, arrow keys). @param {number} k */
     setAimSpeed(k) { aimSpeed = Number.isFinite(k) && k > 0 ? k : 1; },
+    /** Item 102: the mouse travel for a full-power pull, pixels (the settings screen's Power pull). @param {number} px */
+    setPowerPull(px) { if (Number.isFinite(px) && px > 0) { pullPx = pullPx * px / pullFull; pullFull = px; } },
     /** Fine aim kept on without holding Shift. @param {boolean} on */
     setFineAim(on) { fineLock = !!on; },
     fineAim: () => fineLock,
     /** Called when the F key switches fine aim at the table. @param {(on:boolean) => void} fn */
     onFineAim(fn) { onFineToggle = fn; },
     /** For window.GAME.debug: the turning rates in use now, and what makes them. */
-    aimRates: () => ({ mouse: rate('mouse'), key: rate('key'), stick: rate('stick'), aimSpeed, fineLock, shift: fine, paused, mode }),
+    aimRates: () => ({ mouse: rate('mouse'), key: rate('key'), stick: rate('stick'), aimSpeed, fineLock, shift: fine, paused, mode, pullPixels: pullFull }),
     /** For window.GAME.debug (item 53): the click state at the cue now: 'idle', 'power', 'aiming', or the mode when not at the cue. */
     cueState: () => (!cueMode() ? mode : wanted ? 'aiming' : powerState() ? 'power' : 'idle'),
     /**
@@ -614,11 +618,18 @@ export function createInput(target, controls) {
         }
       }
       lookPx = 0; lookPy = 0;
+      // item 105 (Jon, 2026-11-30: "hard lock the camera sensitivity ... not slow but not insane speed"): looking around
+      // never turns or tilts faster than look.maxDegPerSec, however fast the mouse is (the aim is not capped)
+      const lookCap = (lookCfg.maxDegPerSec || 0) * Math.PI / 180 * dt;
+      if (lookCap > 0) {
+        lookDelta = Math.max(-lookCap, Math.min(lookCap, lookDelta));
+        lookDown = Math.max(-lookCap, Math.min(lookCap, lookDown));
+      }
       const cueNow = cueMode() && !paused;
       const spinUsedNow = cueNow && (spinUp || spinDown || spinLeft || spinRight || spinDragging || elevDelta !== 0 || spinSet !== null || elevSet !== null);
       const f = {
         spinHover: cueNow && spinHover && !!spinBoxEl, spinUsed: spinUsedNow,
-        aimDelta: aim, pull: pullPx / controls.power.pullPixels, holding, shoot,
+        aimDelta: aim, pull: pullPx / pullFull, holding, shoot,
         aiming: aimOn(), free: stick, pointing: mode === 'point' && wanted,
         power: powerState(), idle: idleState(), clickToPower: cueMode() && idleHere(),
         pointerX, pointerY, confirm, pressed,

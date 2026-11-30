@@ -582,6 +582,11 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
       // now starts under the bed's edge, and is shaded like the bed's cloth is there (it was brighter: a green hairline).
       const prof = [[p.r + dr + 0.0016, -0.0014], [p.r + dr, -0.0002], [p.r + dr * 0.55, -0.0009], [p.r + dr * 0.22, -0.0028], [p.r - 0.0002, -0.0055], [p.r - 0.001, -0.0095], [p.r - 0.001, -0.013]];
       const g = revolve(p.x, p.z, prof, 0, Math.PI * 2, 128, 1);
+      // item 99: revolve() faces this roll down and outward, so seen from above it was not drawn at all and the dark
+      // throat behind it showed as a dark rim between the cloth and the net; turned the right way round here
+      const ix = g.index.array;
+      for (let t = 0; t < ix.length; t += 3) { const s = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = s; }
+      g.computeVertexNormals();
       heightShade(g, 0, -0.0095, 0.7, 0.3);
       parts.push(g.toNonIndexed());
     }

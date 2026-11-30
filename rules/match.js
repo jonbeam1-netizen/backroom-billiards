@@ -2,7 +2,7 @@
 // The owner's rules in words are at the bottom of types.js. Plain data only, no maths beyond comparisons.
 
 import { makeRack, emptyShot, putCueInHand, spotBalls, foulRules } from './setup.js';
-import { strike } from './physics.js';
+import { strike, ballsOnRail } from './physics.js';
 import { canPlaceCue } from './contact.js';
 import { partyTarget, partyBallsLeft, judgePartyShot } from './party.js';
 import { newShotNudges } from './nudge.js';
@@ -90,6 +90,28 @@ export function applyMatchAction(state, data, geo, k, a, events) {
     cue.moving = false;
     state.placeBehindLine = false;
     state.phase = 'aim';
+  }
+}
+
+/**
+ * Item 98 (Jon, 2026-11-30): "if a ball gets stuck on the outer rail of the table it should be out, unless its the cue
+ * ball it should still be in play for bar rules, it should be a foul for tournament though". Called once everything
+ * has stopped, before the shot is judged: a ball lying on top of a rail leaves the table with an 'offTable' event
+ * (rail: true), so it is judged exactly as a ball that flew off (Jon: "same as off the table"). The cue ball stays
+ * where it lies, and is played from the rail, in Bar Rules and in practice; in every other game it is out as well
+ * (a foul, the cue ball in hand).
+ * @param {Object} state @param {TableGeometry} geo @param {PhysicsConst} k @param {GameEvent[]} events
+ */
+export function outOnRail(state, geo, k, events) {
+  const ids = ballsOnRail(state, geo, k);
+  if (!ids.length) return;
+  const keepCue = state.mode !== 'match' || foulRules(state.settings).bar === true;
+  for (let n = 0; n < ids.length; n++) {
+    const i = ids[n];
+    if (i === 0 && keepCue) continue;
+    const b = state.balls[i];
+    b.where = 'off'; b.moving = false;
+    events.push({ type: 'offTable', ball: i, speed: 0, x: b.x, y: b.y, z: b.z, rail: true });
   }
 }
 

@@ -27,6 +27,7 @@ import * as rules from './rules/index.js';
 import { buildTable, createGame, step, firstContact, previewShot, canPlaceCue, hashState, cloneState, runReplay } from './rules/index.js';
 import { shortLines } from './rules/preview.js';
 import { createGameView } from './view/gameView.js';
+import { createConfetti } from './view/confetti.js';
 import { playEvents } from './audio/audio.js';
 import { make } from './net/protocol.js';
 import { ballPaint, lookForGame } from './view/textures.js';
@@ -179,6 +180,9 @@ export function startPractice(o) {
   let ballLook = picture.balls || null;
   const makeView = () => createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize, ballCount, ballLook });
   let view = makeView();
+  // item 106: gold confetti for a win on this screen, behind every button and card (last in #hud, z-index -1)
+  const CONFETTI = { low: 350, medium: 550, high: 800 };
+  const confetti = createConfetti(/** @type {HTMLElement} */ (document.getElementById('hud')), { count: CONFETTI[view.info().quality] || 550 });
   input.setTable(true);
   let prev = new Float32Array(ballCount * 3);
   const phys = data.physics;
@@ -750,7 +754,9 @@ export function startPractice(o) {
         // item 69: the same words, the name in gold
         hud.overWhy.innerHTML = withNames(esc(why === 'eight' ? NAMES[state.winner] + ' ' + ENDS.eight : NAMES[1 - state.winner] + ' ' + (ENDS[why] || why)));
         input.release();
-      }
+        // item 106: gold confetti on the winner's screen (one PC for everyone: on every win)
+        if (me < 0 || state.winner === me) { confetti.setCount(CONFETTI[view.info().quality] || 550); confetti.start(); }
+      } else confetti.stop();
     }
     if (online && over) {
       if (!bigOnline) {
@@ -1399,6 +1405,7 @@ export function startPractice(o) {
     running = false;
     input.setMode('off'); input.setTable(false); input.release();
     view.dispose();
+    confetti.dispose();   // item 106
     delete window.GAME.debug.practice;
   }
 
@@ -1988,6 +1995,10 @@ export function startPractice(o) {
     /** Test only: move the cue ball in hand as the mouse would. */
     moveGhost(x, z) { if (ghost) { ghost.x = x; ghost.z = z; ghost.ok = canPlaceCue(state, data, x, z); } return ghost; },
     message: () => message,
+    /** Item 106, test only: start the gold confetti now (as on a win), and what is falling. */
+    confetti() { confetti.start(); return confetti.info(); },
+    confettiInfo: () => confetti.info(),
+    confettiHold() { confetti.hold(); return confetti.info(); },
     /** The nudge (item 41): as if W A S D ('up', 'down', 'left', 'right') were pressed now. False when it does nothing. */
     nudge(way) { return pressNudge(way || 'up'); },
     /** Practice: the table's nudge button (on true / false). Applied on the next tick. */

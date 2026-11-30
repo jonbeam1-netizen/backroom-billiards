@@ -27,7 +27,7 @@
 import { buildTable } from './table.js';
 import { getConst, simulateTick, allAtRest } from './physics.js';
 import { cloneState } from './hash.js';
-import { applyMatchAction, recordShot, judgeShot, shooterTarget } from './match.js';
+import { applyMatchAction, recordShot, judgeShot, shooterTarget, outOnRail } from './match.js';
 import { canPlaceCue } from './contact.js';
 import { kindOfId, freeKinds } from './party.js';
 import { nextRandom } from './rng.js';
@@ -133,6 +133,9 @@ export function thinkBot(job, data, cfg, ticks) {
       simulateTick(st, geo, k, ev);
       recordShot(st, ev, 0);
       if (allAtRest(st)) {
+        const fromRail = ev.length;
+        outOnRail(st, geo, k, ev);   // item 98, as rules/index.js step()
+        recordShot(st, ev, fromRail);
         ev.push({ type: 'settled' });
         judgeShot(st, data, geo, k, ev);
         for (const e of ev) if (e.type === 'foul' || e.type === 'turn' || e.type === 'gameOver' || e.type === 'rerack') sim.events.push(e);

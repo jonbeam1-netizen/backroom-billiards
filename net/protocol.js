@@ -12,7 +12,7 @@
 //                             nudgeAsk, nudge (the nudge, item 41)
 
 /** Raised when a message changes shape; both sides must have the same one (the play-test number is checked too). */
-export const PROTOCOL = 12;  // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
+export const PROTOCOL = 13;  // 2: the lobby settings and the createGame opts carry noHitFoul; 3: no 'call' action (the 8 needs no called pocket);
                              // 4: the nudge (item 41): the settings and createGame opts carry nudge, new messages nudgeAsk and nudge;
                              // 5: balls shot off the table go back on (item 46): the settings and createGame opts carry ballsBack;
                              // 6: up to four players on the 12-foot table (item 42 stage 3): welcome carries the seat, new
@@ -30,6 +30,8 @@ export const PROTOCOL = 12;  // 2: the lobby settings and the createGame opts ca
                              // 12: Bar Rules and Tournament Rules (item 84): the settings and createGame opts carry rules
                              //     ('bar' or 'tournament') instead of foulRule and noHitFoul; the state's settings carry
                              //     rules (and its hash); Tournament Rules force the nudge off
+                             // 13: a ball lying on a rail when everything stops is out (item 98; the cue ball stays in Bar
+                             //     Rules): the same shot can end differently, so the two PCs must have the same rules
 
 /** Join codes: 4 characters, no look-alikes (no I, L, O, 0, 1). */
 export const CODE_LENGTH = 4;

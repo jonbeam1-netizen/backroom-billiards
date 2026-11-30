@@ -310,9 +310,18 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   /** Draw the table from above into the small picture. */
   function drawMiniPicture() {
     occ.uniforms.occInvView.value = miniCam.matrixWorld;   // the soft shadows find the lamps through the camera drawing
+    // Jon: "get rid of the black pointed corners on teh mini-map"; he picked "Round the corners" (2026-11-30). The
+    // picture is drawn on a see-through ground with the floor hidden, so only the table shows: the small view's edge is
+    // the table's own rounded edge, and the main view shows past its corners instead of black
+    const floor = scene.getObjectByName('floor'), floorWas = floor ? floor.visible : false;
+    if (floor) floor.visible = false;
+    renderer.getClearColor(clearTmp); const clearA = renderer.getClearAlpha();
+    renderer.setClearColor(0x000000, 0);
     renderer.setRenderTarget(miniRT);
     renderer.render(scene, miniCam);
     renderer.setRenderTarget(null);
+    renderer.setClearColor(clearTmp, clearA);
+    if (floor) floor.visible = floorWas;
     occ.uniforms.occInvView.value = camera.matrixWorld;
   }
   /** Lay the small picture over its corner, this much faded in (0 to 1). */
@@ -328,7 +337,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     renderer.setViewport(0, 0, size.x, size.y);
     renderer.autoClear = auto;
   }
-  const vTmp2 = new THREE.Vector2();
+  const vTmp2 = new THREE.Vector2(), clearTmp = new THREE.Color();
 
   function resize() {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
@@ -429,49 +438,181 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     occ.setCue(px, py, pz, px - tx * cueLen, py - ty * cueLen, pz - tz * cueLen, 0.0064, 0.0148);
   }
 
-  // ---------------------------------------------------------------- a ball dropping into a pocket
+  // ---------------------------------------------------------------- a ball dropping into a pocket, and staying there
+  // Item 97 (Jon, 2026-11-30): "i want the balls to stay inside the pocket instead of disappearing". A sunk ball drops
+  // in, settles in the pocket's net (or the old cup) on top of the balls already there, and stays until the next rack.
+  // As many as fit below the opening: when a settled ball's top is higher than PILE.top, the oldest ball in that pocket
+  // goes away and the rest settle again (a huge ball that cannot sit below the opening goes away itself). The pocket's
+  // look is not changed (Jon: "i like how the pockets look right now though so dont change that"). Drawing only: the
+  // rules know just which pocket a ball is in, and two PCs may pile them a little differently.
+  const PILE = {
+    top: -0.012,        // metres: the highest a settled ball's top may be (under the cloth's rolled edge)
+    bounce: 0.25,       // how much a ball bounces back off the net or another ball
+    slide: 5,           // how fast sliding along the net dies (per second)
+    air: 1.2,           // how fast all movement below the cloth dies (per second)
+    sleepSpeed: 0.03,   // m/s: slower than this ...
+    sleepSec: 0.2,      // ... for this long, and the ball lies still
+    maxSec: 4,          // a ball lies still at the latest this long after it was sunk
+    knock: 0.25,        // m/s: a ball landing on a still one this fast wakes it
+  };
+  // the inside of each pocket, as a line of (distance from the pocket's middle, height) from the cloth down to the middle
+  const wallShape = (() => {
+    const st = loadedTableStyle(), c = st && (st.cfg || st.style || st);
+    return c && c.net && c.net.profile ? c.net.profile : [[0.95, -0.075], [0.9, -0.13], [0, -0.135]];
+  })();
+  const walls = geom.pockets.map(pk => {
+    const w = [[pk.r - 0.002, 0]];
+    for (const [k, y] of wallShape) w.push([pk.r * k, y]);
+    const last = w[w.length - 1];
+    if (last[0] > 0) w.push([0, last[1]]);
+    return w;
+  });
+  let dropCount = 0;
 
   function startDrop(e) {
     const pk = geom.pockets[e.pocket], lv = lastVel[e.ball], m = stage.balls[e.ball];
     let vx = lv.x, vz = lv.z, sp = Math.hypot(vx, vz);
     const speed = Math.min(4, Math.max(e.speed || 0, 0.3));
     if (sp < 0.05) { vx = pk.x - e.x; vz = pk.z - e.z; sp = Math.hypot(vx, vz) || 1; }
-    drops.set(e.ball, { pk, x: e.x, y: Math.max(e.y, R * 0.6), z: e.z, vx: vx / sp * speed, vy: Math.min(0, lv.y), vz: vz / sp * speed,
-      t: 0, q: m.quaternion.clone(), done: false });
+    drops.set(e.ball, { pk, pi: e.pocket, x: e.x, y: Math.max(e.y, R * 0.6), z: e.z, vx: vx / sp * speed, vy: Math.min(0, lv.y), vz: vz / sp * speed,
+      t: 0, q: m.quaternion.clone(), still: 0, asleep: false, gone: false, order: ++dropCount, fast: false });
   }
-  function stepDrop(d, dt) {
-    const pk = d.pk, Rc = pk.r + 0.004, h = 1 / 240;
-    let n = Math.ceil(dt / h);
-    while (n-- > 0 && !d.done) {
-      d.t += h;
-      d.vy -= 9.81 * h;
-      d.x += d.vx * h; d.y += d.vy * h; d.z += d.vz * h;
-      const rx = d.x - pk.x, rz = d.z - pk.z, dist = Math.hypot(rx, rz) || 1e-6, ux = rx / dist, uz = rz / dist;
-      const wallSide = Math.abs(pk.x + ux * Rc) > hw + depth || Math.abs(pk.z + uz * Rc) > hl + depth;
-      const vr = d.vx * ux + d.vz * uz;
-      if (d.y < 0) {
-        const max = pk.r - R * 1.02;   // inside the cup
-        if (dist > max) { d.x = pk.x + ux * max; d.z = pk.z + uz * max; if (vr > 0) { d.vx -= 1.3 * vr * ux; d.vz -= 1.3 * vr * uz; d.vx *= 0.8; d.vz *= 0.8; } }
-      } else if (wallSide && d.y < hT + R) {
-        const max = Rc - 0.003 - R;    // against the liner in the rail's cut
-        if (dist > max) { d.x = pk.x + ux * max; d.z = pk.z + uz * max; if (vr > 0) { d.vx -= 1.25 * vr * ux; d.vz -= 1.25 * vr * uz; d.vx *= 0.75; d.vz *= 0.75; } }
-      } else if (dist >= pk.r) {
-        if (d.y < R) { d.y = R; if (d.vy < 0) d.vy = 0; }   // still on the cloth
-      } else {
-        // tipping over the cloth's edge: the ball rolls round the hole's rim
-        const er = dist - pk.r, ey = d.y, l = Math.hypot(er, ey);
-        if (l < R && l > 1e-9) {
-          const nr = er / l, ny = ey / l;
-          const nd = pk.r + nr * R; d.x = pk.x + ux * nd; d.z = pk.z + uz * nd; d.y = ny * R;
-          const vn = vr * nr + d.vy * ny;
-          if (vn < 0) { d.vx -= vn * nr * ux; d.vz -= vn * nr * uz; d.vy -= vn * ny; }
-        }
+  /** A ball that is in a pocket with no drop seen (a skipped part, a rejoin): put in and settled at once. @param {number} i @param {number} pi */
+  function restIn(i, pi) {
+    const pk = geom.pockets[pi], m = stage.balls[i], a = i * 2.4;
+    drops.set(i, { pk, pi, x: pk.x + Math.cos(a) * 0.006, y: -0.02, z: pk.z + Math.sin(a) * 0.006, vx: 0, vy: 0, vz: 0,
+      t: 0, q: m.quaternion.clone(), still: 0, asleep: false, gone: false, order: ++dropCount, fast: true, placed: true });   // placed: no drop was seen (info().drops counts only real drops)
+  }
+  /** A ball left its pocket (back on the table, or taken in hand): the others in that pocket settle again. @param {number} i */
+  function forget(i) {
+    const d = drops.get(i);
+    if (!d) return;
+    drops.delete(i);
+    if (!d.gone) wakePocket(d.pi);
+  }
+  /** @param {number} pi */
+  function wakePocket(pi) {
+    drops.forEach(d => { if (d.pi === pi && !d.gone) { d.asleep = false; d.still = 0; d.t = Math.min(d.t, PILE.maxSec - 1.5); } });
+  }
+
+  /** One small step of one ball: falling, the rim, the liner in the rail's cut, the net. @param {any} d @param {number} h */
+  function stepBall(d, h) {
+    const pk = d.pk, Rc = pk.r + 0.004;
+    d.t += h;
+    d.vy -= 9.81 * h;
+    d.x += d.vx * h; d.y += d.vy * h; d.z += d.vz * h;
+    const rx = d.x - pk.x, rz = d.z - pk.z, dist = Math.hypot(rx, rz) || 1e-6, ux = rx / dist, uz = rz / dist;
+    const wallSide = Math.abs(pk.x + ux * Rc) > hw + depth || Math.abs(pk.z + uz * Rc) > hl + depth;
+    const vr = d.vx * ux + d.vz * uz;
+    if (d.y < 0) {
+      netWall(d, walls[d.pi], h);
+      const k = Math.max(0, 1 - PILE.air * h); d.vx *= k; d.vy *= k; d.vz *= k;
+    } else if (wallSide && d.y < hT + R) {
+      const max = Rc - 0.003 - R;    // against the liner in the rail's cut
+      if (dist > max) { d.x = pk.x + ux * max; d.z = pk.z + uz * max; if (vr > 0) { d.vx -= 1.25 * vr * ux; d.vz -= 1.25 * vr * uz; d.vx *= 0.75; d.vz *= 0.75; } }
+    } else if (dist >= pk.r) {
+      if (d.y < R) { d.y = R; if (d.vy < 0) d.vy = 0; }   // still on the cloth
+    } else {
+      // tipping over the cloth's edge: the ball rolls round the hole's rim
+      const er = dist - pk.r, ey = d.y, l = Math.hypot(er, ey);
+      if (l < R && l > 1e-9) {
+        const nr = er / l, ny = ey / l;
+        const nd = pk.r + nr * R; d.x = pk.x + ux * nd; d.z = pk.z + uz * nd; d.y = ny * R;
+        const vn = vr * nr + d.vy * ny;
+        if (vn < 0) { d.vx -= vn * nr * ux; d.vz -= vn * nr * uz; d.vy -= vn * ny; }
       }
-      // it keeps turning the way it rolled
-      const wx = d.vz / R, wz = -d.vx / R, w = Math.hypot(wx, wz);
-      if (w > 1e-6) { qTmp.setFromAxisAngle(vTmp.set(wx / w, 0, wz / w), w * h); d.q.premultiply(qTmp); }
-      if (d.y < -0.075 || d.t > 1.5) d.done = true;
     }
+  }
+  /**
+   * Keeps a ball inside the pocket's net: the net is a line turned round the pocket's middle, so its nearest point
+   * lies in the upright plane through the ball's centre; each piece of the line pushes the ball back in.
+   * @param {any} d @param {number[][]} wall @param {number} h  the step (0: only push, no slowing)
+   */
+  function netWall(d, wall, h) {
+    const pk = d.pk, rx = d.x - pk.x, rz = d.z - pk.z, dist = Math.hypot(rx, rz);
+    const ux = dist > 1e-6 ? rx / dist : 1, uz = dist > 1e-6 ? rz / dist : 0;
+    let cr = dist, cy = d.y, nr = 0, ny = 0, hit = false;
+    for (let s = 0; s < wall.length - 1; s++) {
+      const ar = wall[s][0], ay = wall[s][1], dr = wall[s + 1][0] - ar, dy = wall[s + 1][1] - ay, L2 = dr * dr + dy * dy;
+      if (L2 < 1e-12) continue;
+      let t = ((cr - ar) * dr + (cy - ay) * dy) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const pr = ar + dr * t, py = ay + dy * t, L = Math.sqrt(L2), inr = dy / L, iny = -dr / L;   // inr, iny: toward the inside
+      const vr = cr - pr, vy = cy - py, l = Math.hypot(vr, vy), side = vr * inr + vy * iny;
+      if (l > 2 * R || (side >= 0 && l >= R)) continue;
+      let mr = inr, my = iny;
+      if (side >= 0 && l > 1e-9) { mr = vr / l; my = vy / l; }
+      cr = pr + mr * R; cy = py + my * R; nr = mr; ny = my; hit = true;
+    }
+    if (!hit) return;
+    d.x = pk.x + ux * Math.max(0, cr); d.z = pk.z + uz * Math.max(0, cr); d.y = cy;
+    const nx = nr * ux, nz = nr * uz, vn = d.vx * nx + d.vy * ny + d.vz * nz;
+    if (vn < 0) { const j = (1 + PILE.bounce) * vn; d.vx -= j * nx; d.vy -= j * ny; d.vz -= j * nz; }
+    const k = Math.max(0, 1 - PILE.slide * h); d.vx *= k; d.vz *= k; if (d.vy > 0) d.vy *= k;
+  }
+  /** Two balls in one pocket: pushed apart; a still ball holds unless it is knocked. @param {any} a @param {any} b */
+  function ballPair(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz), m = 2 * R;
+    if (l >= m) return;
+    const nx = l > 1e-9 ? dx / l : 0, ny = l > 1e-9 ? dy / l : 1, nz = l > 1e-9 ? dz / l : 0, over = m - l;
+    const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;   // below 0: closing
+    if (a.asleep && !b.asleep && -rel > PILE.knock) { a.asleep = false; a.still = 0; }
+    if (b.asleep && !a.asleep && -rel > PILE.knock) { b.asleep = false; b.still = 0; }
+    const wa = a.asleep ? 0 : b.asleep ? 1 : 0.5, wb = 1 - wa;
+    a.x -= nx * over * wa; a.y -= ny * over * wa; a.z -= nz * over * wa;
+    b.x += nx * over * wb; b.y += ny * over * wb; b.z += nz * over * wb;
+    if (rel < 0) {
+      const j = (1 + PILE.bounce) * rel;
+      if (!a.asleep) { const s = b.asleep ? 1 : 0.5; a.vx += j * s * nx; a.vy += j * s * ny; a.vz += j * s * nz; }
+      if (!b.asleep) { const s = a.asleep ? 1 : 0.5; b.vx -= j * s * nx; b.vy -= j * s * ny; b.vz -= j * s * nz; }
+    }
+  }
+  /**
+   * Moves every ball in one pocket on by dt; when they all lie still, a pocket that is too full loses its oldest ball.
+   * @param {any[]} group  the balls in the pocket, oldest first @param {number} dt
+   */
+  function stepPocket(group, dt) {
+    const h = 1 / 240;
+    let n = Math.ceil(dt / h);
+    while (n-- > 0) {
+      let awake = false;
+      for (const d of group) if (!d.gone && !d.asleep) { stepBall(d, h); awake = true; }
+      if (!awake) return;
+      for (let p = 0; p < 2; p++) {
+        for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+          const a = group[i], b = group[j];
+          if (!a.gone && !b.gone && (!a.asleep || !b.asleep) && a.y < 0 && b.y < 0) ballPair(a, b);
+        }
+        for (const d of group) if (!d.gone && !d.asleep && d.y < 0) netWall(d, walls[d.pi], 0);
+      }
+      for (const d of group) {
+        if (d.gone || d.asleep) continue;
+        // it keeps turning the way it moves
+        const wx = d.vz / R, wz = -d.vx / R, w = Math.hypot(wx, wz);
+        if (w > 1e-6) { qTmp.setFromAxisAngle(vTmp.set(wx / w, 0, wz / w), w * h); d.q.premultiply(qTmp); }
+        const sp = Math.hypot(d.vx, d.vy, d.vz);
+        d.still = d.y < 0 && sp < PILE.sleepSpeed ? d.still + h : 0;
+        if (d.still > PILE.sleepSec || d.t > PILE.maxSec) { d.asleep = true; d.vx = d.vy = d.vz = 0; }
+      }
+      if (group.every(d => d.gone || d.asleep)) trimPocket(group);
+    }
+  }
+  /** The pocket is too full: its oldest ball goes away and the rest settle again. @param {any[]} group */
+  function trimPocket(group) {
+    const live = group.filter(d => !d.gone);
+    if (!live.some(d => d.y + R > PILE.top)) return;
+    live[0].gone = true;
+    for (const d of live) { d.asleep = false; d.still = 0; d.t = Math.min(d.t, PILE.maxSec - 1.5); }
+  }
+  /** Every pocket's balls, on by dt; a ball put in without a drop is settled at once. @param {number} dt */
+  function stepPockets(dt) {
+    /** @type {Map<number, any[]>} */
+    const groups = new Map();
+    drops.forEach(d => { if (!groups.has(d.pi)) groups.set(d.pi, []); groups.get(d.pi).push(d); });
+    groups.forEach(group => {
+      group.sort((a, b) => a.order - b.order);
+      if (group.some(d => d.fast)) { for (const d of group) d.fast = false; stepPocket(group, PILE.maxSec * 4); }
+      else stepPocket(group, dt);
+    });
   }
 
   // ---------------------------------------------------------------- test-only cameras
@@ -750,18 +891,25 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         const b = st.balls[i], m = balls[i];
         if (!b) { m.visible = false; occ.setBall(i, 0, 0, 0, 0); continue; }
         if (b.where === 'table') {
-          drops.delete(i);
+          forget(i);
           m.visible = true;
           m.position.set(p[i * 3] + (b.x - p[i * 3]) * a, p[i * 3 + 1] + (b.y - p[i * 3 + 1]) * a, p[i * 3 + 2] + (b.z - p[i * 3 + 2]) * a);
           m.quaternion.set(b.qx || 0, b.qy || 0, b.qz || 0, b.qw === undefined ? 1 : b.qw).multiply(m.userData.base);
           lastVel[i].x = b.vx; lastVel[i].y = b.vy; lastVel[i].z = b.vz;
-        } else {
-          const d = b.where === 'potted' ? drops.get(i) : null;
-          if (d && !d.done) {
-            stepDrop(d, f.dt);
-            m.visible = !d.done;
-            m.position.set(d.x, d.y, d.z); m.quaternion.copy(d.q);
-          } else m.visible = false;
+        } else if (b.where === 'potted' && b.pocket >= 0 && geom.pockets[b.pocket] && !(i === 0 && f.ghost)) {
+          // item 97: in a pocket (the cue ball leaves it once it is taken in hand)
+          const d = drops.get(i);
+          if (!d || d.pi !== b.pocket) { forget(i); restIn(i, b.pocket); }
+        } else forget(i);
+      }
+      stepPockets(f.dt);
+      for (let i = 0; i < NB; i++) {
+        const b = st.balls[i], m = balls[i];
+        if (!b) continue;
+        if (b.where !== 'table') {
+          const d = drops.get(i);
+          m.visible = !!d && !d.gone;
+          if (m.visible) { m.position.set(d.x, d.y, d.z); m.quaternion.copy(d.q); }
         }
         if (m.visible) occ.setBall(i, m.position.x, m.position.y, m.position.z, R); else occ.setBall(i, 0, 0, 0, 0);
       }
@@ -872,6 +1020,22 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         else if (st.phase === 'rolling') lookYaw += (f.lookDelta || 0) * lookEase;
         else lookYaw *= 1 - k;
         lookYaw -= Math.round(lookYaw / (2 * Math.PI)) * 2 * Math.PI;
+        // item 100 (Jon, 2026-11-30, "Keep the table in view"): from beside the table (the camera outside its outer edge)
+        // the turn while the balls roll stops when the middle of the picture would leave the table; over the table it is free
+        if (!snap && !watch && st.phase === 'rolling') {
+          const gx = look.x - camBase.x, gz = look.z - camBase.z, gl = Math.hypot(gx, gz) || 1, bk = afterCfg.back * backE;
+          const px = camBase.x - gx / gl * bk, pz = camBase.z - gz / gl * bk;
+          if (Math.abs(px) > ox || Math.abs(pz) > oz) {
+            const base = Math.atan2(gz, gx);
+            let lo = Infinity, hi = -Infinity;
+            for (const [cx, cz] of [[ox, oz], [-ox, oz], [-ox, -oz], [ox, -oz]]) {
+              let d = Math.atan2(cz - pz, cx - px) - base;
+              d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+              lo = Math.min(lo, d); hi = Math.max(hi, d);
+            }
+            if (hi - lo < Math.PI) lookYaw = Math.max(lo, Math.min(hi, lookYaw));
+          }
+        }
         const fx = look.x - camBase.x, fz = look.z - camBase.z, c = Math.cos(lookYaw), s = Math.sin(lookYaw);
         const rx = fx * c - fz * s, rz = fx * s + fz * c, rl = Math.hypot(rx, rz) || 1, ux = rx / rl, uz = rz / rl;
         // peek (item 34): up and a little over toward where the view looks, eased in and out
@@ -890,7 +1054,22 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         {
           const dx = lookAt.x - camera.position.x, dy = lookAt.y - camera.position.y, dz = lookAt.z - camera.position.z;
           const hl2 = Math.hypot(dx, dz) || 1e-6, p0 = Math.atan2(-dy, hl2), half = (cam.aimFov * Math.PI / 180) / 2;
-          const most = Math.max(0, Math.min(downCfg.maxDeg * Math.PI / 180, Math.atan2(camera.position.y, Math.max(0.001, downCfg.feet)) - (p0 + half)));
+          let most = Math.max(0, Math.min(downCfg.maxDeg * Math.PI / 180, Math.atan2(camera.position.y, Math.max(0.001, downCfg.feet)) - (p0 + half)));
+          // item 100 (Jon, 2026-11-30: "just dont let me do this like there is no point for me to be able to look down
+          // here", "i want the rail in view still"): the bottom of the picture never runs past the table's outer edge
+          // (as drawn, with the rail), so from the rail the view stops with the rail in view and never shows the dark under it
+          {
+            const ux = dx / hl2, uz = dz / hl2, px = camera.position.x, pz = camera.position.z, edge = downCfg.edge || 0;
+            const bx = ox + edge, bz = oz + edge;
+            let enter = 0, inside = true;
+            for (const [p, u, b] of [[px, ux, bx], [pz, uz, bz]]) {
+              if (Math.abs(p) <= b) continue;
+              if (p * u >= 0) { inside = false; break; }        // outside this side and looking away from the table
+              enter = Math.max(enter, (Math.abs(p) - b) / Math.abs(u));
+            }
+            if (!inside) most = 0;
+            else if (enter > 0) most = Math.max(0, Math.min(most, Math.atan2(camera.position.y - hT, enter) - (p0 + half)));
+          }
           lookTilt = Math.max(0, Math.min(most, lookTilt));
           if (lookTilt > 1e-6) {
             const p = p0 + lookTilt, L = Math.hypot(hl2, dy);
@@ -959,7 +1138,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },
-        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: drops.size, nudges: joltCount, jolt: joltNow, watch: wasWatch, backedAway: backE, rollSeconds: rollT, chalk: stage.chalkInfo(),
+        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: [...drops.values()].filter(d => !d.placed).length, pile: [...drops].map(([i, d]) => ({ ball: i, pocket: d.pi, x: +d.x.toFixed(4), y: +d.y.toFixed(4), z: +d.z.toFixed(4), gone: d.gone, still: d.asleep })), nudges: joltCount, jolt: joltNow, watch: wasWatch, backedAway: backE, rollSeconds: rollT, chalk: stage.chalkInfo(),
         aim: { shown: aimShown, pieces: [cuePath, cueAfterPath, targetPath].map(m => (m.visible ? m.userData.pieces || 1 : 0)),lines: [cueLine, targetLine, glanceLine, ring].map(m => (m.visible ? [m.position.x, m.position.z, m.scale.x, m.rotation.z].map(n => Math.round(n * 1e6) / 1e6) : null)) },
         camera: [camera.position.x, camera.position.y, camera.position.z] };
     },

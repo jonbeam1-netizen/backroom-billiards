@@ -85,6 +85,7 @@ function changeSetting(name, value) {
   if (name === 'volume') { settings.volume = Math.max(0, Math.min(1, Number(value) || 0)); setVolume(settings.volume); }
   else if (name === 'muted') { settings.muted = !!value; setMuted(settings.muted); showMute(); }
   else if (name === 'aimSpeed') { settings.aimSpeed = value; if (input) input.setAimSpeed(value); }
+  else if (name === 'powerPull') { settings.powerPull = value; if (input) input.setPowerPull(value); }   // item 102
   else if (name === 'fineAim') { settings.fineAim = !!value; if (input) input.setFineAim(settings.fineAim); showFineNote(); }
   else if (name === 'quality' && QUALITY_CHOICES.includes(value)) {
     settings.quality = value; forced.quality = null;
@@ -127,7 +128,7 @@ showFineNote();
 const settingsScreen = createSettingsScreen({
   ui: {
     layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundChoice: $('soundChoice'), soundNote: $('soundNote'),
-    aimSlider: $('aimSlider'), aimVal: $('aimVal'), aimTick: $('aimTick'), fineChoice: $('fineChoice'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
+    aimSlider: $('aimSlider'), aimVal: $('aimVal'), aimTick: $('aimTick'), powerSlider: $('powerSlider'), powerVal: $('powerVal'), fineChoice: $('fineChoice'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
     miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
     solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), wearChoice: $('wearChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
     practicePart: [$('tableCard'), $('tableChoice'), $('ballsCard'), $('ballsChoice'), $('rackCard'), $('rackChoice')], ballsChoice: $('ballsChoice'),
@@ -135,7 +136,7 @@ const settingsScreen = createSettingsScreen({
     rackChoice: $('rackChoice'),     // item 75
     tabs: $('settingsTabs'), panes: [...document.querySelectorAll('#settingsPanel .spane')],   // item 69: the sections as tabs
   },
-  get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim,
+  get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim, powerPull: settings.powerPull,
     ...look(), ...ballChoices(), lookFromAddress: !!(forced.quality || forced.felt),
     // item 62: the "Practice table" part shows only while the practice table is open
     practiceOpen: !!(liveTable && liveTable.isPractice() && liveTable.running()), practiceBalls: liveTable && liveTable.isPractice() ? liveTable.ballSize() : practiceBalls,
@@ -241,6 +242,7 @@ async function openPractice(mode, link, vsCpu) {
       input.bindElevation(/** @type {HTMLInputElement} */ ($('elevSlider')));
       input.bindSpinReset($('spinReset'));   // back to the centre of the ball and the lowest cue angle
       input.setAimSpeed(settings.aimSpeed);
+      input.setPowerPull(settings.powerPull);   // item 102
       input.setFineAim(settings.fineAim);
       input.onFineAim(on => { changeSetting('fineAim', on); settingsScreen.draw(); });   // the F key at the table
     }

@@ -2,7 +2,7 @@
 // change on to main.js at once (main.js applies it and saves it). Nothing here is sent to the other player.
 // All mouse and keyboard handling goes through input/input.js.
 import { bindPageButton, bindSlider, bindPageKey, bindHover } from './input/input.js';
-import { AIM_SPEED_MIN, AIM_SPEED_MAX } from './save.js';
+import { AIM_SPEED_MIN, AIM_SPEED_MAX, POWER_PULL_MIN, POWER_PULL_MAX } from './save.js';
 import { icon } from './menuCards.js';
 
 // The aim sensitivity slider runs 0 to 100 on a curve (each step is the same share faster), so 1x sits near the
@@ -25,6 +25,7 @@ export function aimSpeedToSlider(v) {
  * @property {boolean} forcedMute   ?mute=1: sound is off for this run whatever the switch says
  * @property {number} aimSpeed
  * @property {boolean} fineAim
+ * @property {number} [powerPull]   item 102: mouse travel for a full-power pull, pixels
  * @property {string} quality       in use now (the address may have set it for this run)
  * @property {string} felt
  * @property {string} miniSize     the small view from above while the balls roll (item 45)
@@ -53,6 +54,9 @@ export function createSettingsScreen(o) {
   const aimS = /** @type {HTMLInputElement} */ (ui.aimSlider);
   bindSlider(vol, v => { o.set('volume', Math.max(0, Math.min(100, v)) / 100); draw(); });
   bindSlider(aimS, t => { o.set('aimSpeed', sliderToAimSpeed(t)); draw(); });
+  // item 102: Power pull, the mouse travel for a full-power shot, in pixels (the slider holds the pixels itself)
+  const powS = /** @type {HTMLInputElement|null} */ (ui.powerSlider || null);
+  if (powS) bindSlider(powS, v => { o.set('powerPull', Math.max(POWER_PULL_MIN, Math.min(POWER_PULL_MAX, Math.round(v / 5) * 5))); draw(); });
   // item 69: Sound and Fine aim are two-choice switches ("on" / "off"); a click on a choice sets it
   for (const b of ui.soundChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('muted', b.dataset.v === 'off'); draw(); });
   for (const b of ui.fineChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('fineAim', b.dataset.v === 'on'); draw(); });
@@ -73,7 +77,7 @@ export function createSettingsScreen(o) {
     if (tab === 'practice' && !s.practiceOpen) tab = 'sound';
     const sums = {
       sound: Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice),
-      aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice),
+      aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice) + (s.powerPull ? ' · pull ' + s.powerPull + ' px' : ''),
       picture: word(ui.qualityChoice) + ' · ' + word(ui.feltChoice) + ' felt',
       // item 79: "normal colors · classic · old" (the wear only when it is not the default, light)
       balls: word(ui.coloursChoice) + ' colors · ' + (s.solids === 'classic' && s.stripes === 'classic' ? 'classic' : word(ui.solidsChoice) + ', ' + word(ui.stripesChoice))
@@ -143,7 +147,8 @@ export function createSettingsScreen(o) {
     if (document.activeElement !== aimS) aimS.value = String(aimSpeedToSlider(s.aimSpeed));
     ui.aimVal.textContent = s.aimSpeed.toFixed(2) + 'x';
     for (const b of ui.fineChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.v === 'on') === !!s.fineAim));
-    fill(vol); fill(aimS);
+    if (powS && s.powerPull) { if (document.activeElement !== powS) powS.value = String(s.powerPull); if (ui.powerVal) ui.powerVal.textContent = s.powerPull + ' px'; }
+    fill(vol); fill(aimS); if (powS) fill(powS);
     for (const b of ui.qualityChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.quality));
     for (const b of ui.feltChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.felt));
     for (const b of ui.miniChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.miniSize));
@@ -182,7 +187,7 @@ export function createSettingsScreen(o) {
     shown: () => ({
       // item 69: sound and fineAim are the words on the chosen choice of each switch ('on' or 'off')
       open, volume: ui.volVal.textContent, volumeSlider: Number(vol.value), sound: word(ui.soundChoice), soundDisabled: /** @type {HTMLFieldSetElement} */ (ui.soundChoice).disabled,
-      soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), fineAim: word(ui.fineChoice), tab,
+      soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), power: ui.powerVal ? ui.powerVal.textContent : '', powerSlider: powS ? Number(powS.value) : -1, fineAim: word(ui.fineChoice), tab,
       quality: [...ui.qualityChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       felt: [...ui.feltChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       miniSize: [...ui.miniChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
