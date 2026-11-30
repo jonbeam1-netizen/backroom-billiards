@@ -517,9 +517,9 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
   const ns = new THREE.Vector2(F.normal, F.normal);
   const felt = keep(new Felt({ color: 0xffffff, roughness: F.roughness, metalness: 0, map: feltTex, normalMap: bedDetail, normalScale: ns, ...feltProps }));
   const cushionFelt = keep(new Felt({ color: fc.clone().multiplyScalar(F.cushion), vertexColors: true, roughness: F.roughness, metalness: 0, map: tx.white, normalMap: cushDetail, normalScale: ns, ...feltProps,
-    // the cushion's cloth lies a hair above the rail's rounded edge it covers (0.2 mm): drawn in front of it, so no line of
-    // wood or of cloth flickers through along the join (Jon, 2026-11-29: "this faint green line peaking through")
-    polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -3 }));
+    // (item 89: no draw-order pull any more; it changed with the camera's angle, so lines came and went while the camera
+    // moved. The cushion's back edge now really lies 0.4 mm above the rail it meets: roundedCushion in pocketParts.js)
+  }));
   if (occ) {
     occ.patch(felt, { balls: true, cue: true, ambient: true });
     occ.patch(cushionFelt, { balls: true, cue: true, ambient: true });
@@ -541,9 +541,8 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
   const leatherN = keep(tx.leatherNormal.clone()); leatherN.repeat.set(1 / 0.06, 1 / 0.06); leatherN.needsUpdate = true;
   const leatherC = keep(tx.leatherColour.clone()); leatherC.repeat.set(1 / 0.06, 1 / 0.06); leatherC.needsUpdate = true;
   const liner = keep(new THREE.MeshStandardMaterial({ map: leatherC, roughness: L.roughness, normalMap: leatherN, normalScale: new THREE.Vector2(L.normal, L.normal), vertexColors: true, side: THREE.DoubleSide,
-    // the cushion's cloth is drawn a little in front of where it is (see cushionFelt); the leather that lies on the cushion's
-    // end is drawn in front by more, so no line of cloth shows through it (Jon, 2026-11-29: "i see a green line peaking through")
-    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
+    // (item 89: no draw-order pull; the leather is drawn where it really is)
+  }));
   const Mt = cfg.metal;
   // The brass. A pure mirror metal only shows the room, and the room is dark: it came out black from the play camera
   // (Jon, 2026-11-29: "in play view the brass is just black"). So it is part metal (Mt.metalness), which keeps its own

@@ -233,7 +233,7 @@ export function roundedCushion(seg, table, pk, noseAt, railAt, tipR, tipSide = 0
   const sideA = isSide(seg.ax, seg.az), sideB = isSide(seg.bx, seg.bz);
   const ra = sideA ? pk.sideJawRun : pk.cornerJawRun, rb = sideB ? pk.sideJawRun : pk.cornerJawRun;
   const prof = [[d, 0, 1], [0.014, 0, 1], [0.0055, H(0.02), 0], [0.0016, H(0.031), 0], [0, hN, 0], [0.0012, H(hN0 + 0.0022), 0],
-    [0.0045, H(hN0 + 0.004), 0], [0.012, H(hT0 - 0.0008), 0], [0.03, H(hT0 - 0.0002), 0], [d, hT, 1]];
+    [0.0045, H(hN0 + 0.004), 0], [0.012, H(hT0 - 0.0008), 0], [0.03, H(hT0 - 0.0002), 0], [d, hT + 0.0004, 1]];   // item 89: the back edge 0.4 mm above the rail
   const n = prof.length, nx = seg.nx, nz = seg.nz;
   const A = k => [seg.ax - nx * prof[k][0] - tx * ra * prof[k][0] / d, prof[k][1], seg.az - nz * prof[k][0] - tz * ra * prof[k][0] / d];
   const B = k => [seg.bx - nx * prof[k][0] + tx * rb * prof[k][0] / d, prof[k][1], seg.bz - nz * prof[k][0] + tz * rb * prof[k][0] / d];
@@ -261,7 +261,12 @@ export function roundedCushion(seg, table, pk, noseAt, railAt, tipR, tipSide = 0
   const STEPS = 10;
   /** The point at profile point k of end e, s steps round its rounding (0: where the face starts to round; STEPS: on the facing). */
   const station = (e, k, s) => {
-    const P = e.at(k), S = [P[0] + e.t[0] * e.td, P[2] + e.t[1] * e.td], E = [P[0] + e.j[0] * e.td, P[2] + e.j[1] * e.td];
+    const P = e.at(k);
+    // item 89: at the back (the rail side, depth d) the end face stops at the cushion's real back corner. Shifted back
+    // along the jaw by the rounding like the rest, it ran about 10 mm on into the rail at the corner pockets and showed
+    // as a green strip past the leather wall once that wall stood close to the end face.
+    if (prof[k][0] >= d - 1e-9) return [P[0], P[1], P[2]];
+    const S = [P[0] + e.t[0] * e.td, P[2] + e.t[1] * e.td], E = [P[0] + e.j[0] * e.td, P[2] + e.j[1] * e.td];
     const C = [P[0] + e.mid[0] * e.cd, P[2] + e.mid[1] * e.cd];
     const a0 = ang(sub(S, C)), a = a0 + turn(a0, ang(sub(E, C))) * s / STEPS;
     return [C[0] + e.r * Math.cos(a), P[1], C[1] + e.r * Math.sin(a)];
@@ -395,7 +400,7 @@ export function pocketParts(geom, table, o) {
         let [off, y] = lipProfile[k];
         if (k >= 4) {
           // the lip's lower edge and the liner: flush with the end face at the corner (a hair in front of it)
-          off = -0.0036 + (off + 0.0036) * g;   // 3.6 mm in front of the end face: at 1.8 the cushion's back corner showed through as a thin green line
+          off = -0.0005 + (off + 0.0005) * g;   // item 89: 0.5 mm in front of the end face (it was 3.6, a dark upright wall at each cushion end; at 1.8 the cushion's back corner had shown through as a green line while the draw-order pulls were in)
           // at the roll's end its pocket-side edge closes in with the rest (it stayed straight: a pointed, leaf-shaped tip)
           if (past < 0) off = oMid + (off - oMid) * Math.max(0.05, dome);
           // the deep last point is only for the cushion ends (the bag's side); round the back of the pocket the liner
@@ -523,13 +528,30 @@ export function pocketParts(geom, table, o) {
   // towards teh brass to cover that hole"): a round piece of the cushion's cloth just under the rail top's height,
   // inside the turn the opening's edge makes there, so it lies wholly under the brass's corner and the lip's brass side
   // and never on the pocket's side of the lip. Whatever opens between brass and leather there shows cloth.
-  const feltPatch = (path, place, mirror, back) => {
+  const feltPatch = (path, place, mirror, back, trim) => {
     const pos = [], nor = [], uv = [], col = [], y = hT - 0.0012, R = Math.max(0.004, path.turnR - 0.0008), N = 20;
     // and a strip right behind the cushion's back edge, over its last 3 cm before the back corner, at the cushion's
     // own height: the brass's edge slants away from the cushion there toward the leather, and the triangle it left open
     // showed the rail's wood below (measured with pick; Jon's "two little blips")
-    for (const m of [q => q, mirror]) {
-      const q4 = [[back[0] - 0.001, back[1] - 0.03], [back[0] + 0.018, back[1] - 0.03], [back[0] + 0.018, back[1] + 0.002], [back[0] - 0.001, back[1] + 0.002]].map(q => place(m(q)));
+    // Item 94: at the side pockets (trim) the strip's pocket-side edge follows the opening's edge, 0.5 mm behind it; a
+    // plain square reached 8 mm past that edge there and showed as a green speck under the leather roll's end.
+    const p0 = back[0] - 0.001, p1 = back[0] + 0.018, qLo = back[1] - 0.03, qHi = back[1] + 0.002;
+    const half = path.pts.slice(0, path.pts.length >> 1);
+    const edgeQ = p => {   // the opening edge's q where it crosses p (the first crossing), or none
+      for (let i = 0; i + 1 < half.length; i++) {
+        const a = half[i].p, b = half[i + 1].p;
+        if ((a[0] - p) * (b[0] - p) <= 0 && a[0] !== b[0]) return a[1] + (b[1] - a[1]) * (p - a[0]) / (b[0] - a[0]);
+      }
+      return Infinity;
+    };
+    const cols = trim ? 16 : 1, cells = [];
+    for (let i = 0; i < cols; i++) {
+      const pa = p0 + (p1 - p0) * i / cols, pb = p0 + (p1 - p0) * (i + 1) / cols;
+      const ta = trim ? Math.min(qHi, edgeQ(pa) - 0.0005) : qHi, tb = trim ? Math.min(qHi, edgeQ(pb) - 0.0005) : qHi;
+      if (ta > qLo + 0.0005 && tb > qLo + 0.0005) cells.push([[pa, qLo], [pb, qLo], [pb, tb], [pa, ta]]);
+    }
+    for (const m of [q => q, mirror]) for (const cell of cells) {
+      const q4 = cell.map(q => place(m(q)));
       for (const t of [[0, 1, 2], [0, 2, 3]]) {
         let [A, B, D] = t.map(k => [q4[k][0], hT - 0.0004, q4[k][1]]);
         if ((B[2] - A[2]) * (D[0] - A[0]) - (B[0] - A[0]) * (D[2] - A[2]) < 0) [B, D] = [D, B];   // facing up
@@ -561,9 +583,9 @@ export function pocketParts(geom, table, o) {
     const flat = g.toNonIndexed(); flat.deleteAttribute('uv');
     return flat;
   };
-  const put = (path, loop, radius, keepIt, place, pins, mirror, back) => {
+  const put = (path, loop, radius, keepIt, place, pins, mirror, back, trim) => {
     leather.push(sweepLeather(path, place));
-    felt.push(feltPatch(path, place, mirror, back));
+    felt.push(feltPatch(path, place, mirror, back, trim));
     // a plate is thin: its edge goes just into the wood (o.plateDeep), not down the rail's whole side, where it showed
     // as a tall band of brass on the table's outside (Jon, 2026-11-29)
     for (const g of castingGeometry(loop.map(x => ({ p: place(x.p), kind: x.kind })), radius, top, o.plateDeep ? hT - o.plateDeep : bottom, hT - 0.004)) brass.push(g);
@@ -583,6 +605,6 @@ export function pocketParts(geom, table, o) {
     return [[PL.reach - e, -PL.half + e], [PL.reach - e, PL.half - e], [A + e, -PL.half + e], [A + e, PL.half - e]];
   })();
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) put(cPath, cornerLoop, radiusC, cKeep, ([p, q]) => [sx * (ca + p), sz * (cb + q)], cPins, cMirror, cBack);
-  for (const sx of [-1, 1]) put(sPath, sideLoop, radiusS, sKeep, ([p, q]) => [sx * (sa + p), q], sPins, sMirror, sBack);
+  for (const sx of [-1, 1]) put(sPath, sideLoop, radiusS, sKeep, ([p, q]) => [sx * (sa + p), q], sPins, sMirror, sBack, true);
   return { leather, brass, shadow, felt, cornerLoop, sideLoop, cPath, sPath };
 }
