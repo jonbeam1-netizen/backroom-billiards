@@ -42,6 +42,7 @@ export const POWER_PULL_MIN = 160, POWER_PULL_MAX = 210, POWER_PULL_DEFAULT = 18
  * @typedef {Object} Settings
  * @property {number} volume  0 to 1
  * @property {boolean} muted
+ * @property {boolean} music   item 111: the menu music on the title screen on or off
  * @property {number} aimSpeed   aim sensitivity, a multiplier on the turning rates in data/controls.json (0.25 to 3)
  * @property {boolean} fineAim   fine aim always on (without holding Shift)
  * @property {number} powerPull   item 102: mouse travel for a full-power pull, pixels (160 to 210)
@@ -58,7 +59,7 @@ export const POWER_PULL_MIN = 160, POWER_PULL_MAX = 210, POWER_PULL_DEFAULT = 18
 
 /** @returns {Settings} */
 export function defaultSettings() {
-  return { volume: 0.8, muted: false, aimSpeed: 1, fineAim: false, powerPull: POWER_PULL_DEFAULT, quality: 'high', felt: 'green', miniSize: 'medium',
+  return { volume: 0.8, muted: false, music: true, aimSpeed: 1, fineAim: false, powerPull: POWER_PULL_DEFAULT, quality: 'high', felt: 'green', miniSize: 'medium',
     solids: 'classic', stripes: 'classic', ballColours: 'normal', ballWear: 'strong', practiceRack: 15, online: null };
 }
 
@@ -80,6 +81,7 @@ export function loadSettings() {
     if (raw && typeof raw === 'object') {
       if (typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1) s.volume = raw.volume;
       if (typeof raw.muted === 'boolean') s.muted = raw.muted;
+      if (typeof raw.music === 'boolean') s.music = raw.music;
       if (typeof raw.aimSpeed === 'number' && raw.aimSpeed >= AIM_SPEED_MIN && raw.aimSpeed <= AIM_SPEED_MAX) s.aimSpeed = raw.aimSpeed;
       if (typeof raw.fineAim === 'boolean') s.fineAim = raw.fineAim;
       if (typeof raw.powerPull === 'number' && raw.powerPull >= POWER_PULL_MIN && raw.powerPull <= POWER_PULL_MAX) s.powerPull = Math.round(raw.powerPull);

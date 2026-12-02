@@ -85,7 +85,7 @@ export const SETTING_CHOICES = {
   ballSize: ['normal', 'small', 'tiny', 'big', 'huge'],
 };
 /** @returns {MatchSettings} */
-export function defaultSettings() { return { aimHelp: 'short', rules: 'bar', size: '9', allowTop: true, nudge: false, ballsBack: true, ballSize: 'normal' }; }
+export function defaultSettings() { return { aimHelp: 'full', rules: 'bar', size: '9', allowTop: true, nudge: false, ballsBack: true, ballSize: 'normal' }; }
 /**
  * Settings from a message or a save, with anything odd replaced by the default. Item 84: the nudge is always off with
  * Tournament Rules; foulRule and noHitFoul (the two settings before item 84) are dropped.

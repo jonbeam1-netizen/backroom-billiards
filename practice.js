@@ -28,7 +28,7 @@ import { buildTable, createGame, step, firstContact, previewShot, canPlaceCue, h
 import { shortLines } from './rules/preview.js';
 import { createGameView } from './view/gameView.js';
 import { createConfetti } from './view/confetti.js';
-import { playEvents } from './audio/audio.js';
+import { playEvents, updateRolling, stopRolling, playWin, stopWin, playRack, setListener } from './audio/audio.js';
 import { make } from './net/protocol.js';
 import { ballPaint, lookForGame } from './view/textures.js';
 
@@ -193,7 +193,23 @@ export function startPractice(o) {
   let record = { opts: null, shots: [] };
   let gameNo = 0;              // games started on this table (the computer player's turn is known by it)
   let yaw = 0;                 // 0 aims down the table toward the rack; positive turns right
-  let aimHelp = online ? Math.max(0, AIM_HELP.indexOf(online.settings.aimHelp)) : vsCpu ? Math.max(0, AIM_HELP.indexOf(cpuSettings.aimHelp)) : 0;
+  let aimHelp = online ? Math.max(0, AIM_HELP.indexOf(online.settings.aimHelp)) : vsCpu ? Math.max(0, AIM_HELP.indexOf(cpuSettings.aimHelp)) : AIM_HELP.indexOf('full');   // Jon (2026-12-02): full by default
+  // Item 18 (Jon, 2026-12-02: "if the host select full aim we should be able to select short or none still"): in a match
+  // the host's (or the Play the computer panel's) aim help is the most a player may have; each player can pick less for
+  // themselves with the Aim help button. It only changes what this PC draws, never the shot.
+  const AIM_LEVEL = { none: 0, short: 1, full: 2 };
+  /** @returns {string[]} the aim help choices this player may pick, in the button's order */
+  function aimHelpChoices() {
+    const cap = online ? online.settings.aimHelp : vsCpu ? cpuSettings.aimHelp : 'full';
+    const top = AIM_LEVEL[cap] === undefined ? 2 : AIM_LEVEL[cap];
+    return AIM_HELP.filter(n => AIM_LEVEL[n] <= top);
+  }
+  /** @param {number} i the aim help now (index into AIM_HELP) @returns {number} the next one this player may pick */
+  function nextAimHelp(i) {
+    const ok = aimHelpChoices();
+    for (let k = 1; k <= AIM_HELP.length; k++) { const n = AIM_HELP[(i + k) % AIM_HELP.length]; if (ok.includes(n)) return AIM_HELP.indexOf(n); }
+    return i;
+  }
   let acc = 0, last = 0, running = true;
   /** @type {import('./rules/types.js').Action[]} */
   let pending = [];
@@ -229,8 +245,12 @@ export function startPractice(o) {
     // decides (a Tournament game never has one, whatever opts.nudge says)
     startNudgeNote(isMatch && opts.nudge === true && !!state.nudge);
   }
+  // item 22: practice racks again by itself once every numbered ball is down; seconds left until then (0 = not waiting)
+  let autoRackIn = 0;
   /** A fresh rack. In a match `breaker` says who breaks (the winner of the last game); without it, a coin flip. */
   function rack(breaker) {
+    autoRackIn = 0;
+    view.stopRackAnim();   // a rack without the show (a match, a new table) never keeps an old show going
     // ?seed=N (test only, practice and the local match): the same rack every time, so pictures can be compared (item 79)
     const testSeed = Number(testQ.get('seed')) >>> 0;
     const opts = { size, seed: testSeed || (Date.now() % 4294967296) >>> 0, mode: isMatch ? 'match' : 'practice' };
@@ -251,6 +271,15 @@ export function startPractice(o) {
     if (isMatch ? o.ballsBack !== false : true) opts.ballsBack = true;
     if (ballSize !== 'normal') opts.ballSize = ballSize;   // item 62
     newGame(opts);
+  }
+  /**
+   * Practice racks again (the auto rack of item 22, the R key, the Rack button): the rack as always, then the wooden
+   * triangle's show round it (Jon, 2026-12-02; drawing only, the rules' state is the same with or without it). No shot
+   * can be taken until it has lifted away; pressed again during it, the show starts over round the new rack.
+   */
+  function rerackPractice() {
+    rack();
+    if (!isMatch && view.playRackAnim(state.balls)) playRack(controls.rackAnim.drop.sec);   // item 28: its rattle
   }
   /**
    * Item 62, the practice table only: balls of another size. The table and its balls are drawn again for that size
@@ -567,6 +596,8 @@ export function startPractice(o) {
     }
     for (const e of events) {
       if (e.type === 'settled' && state.phase === 'place') startPlacing();
+      // item 22: the last numbered ball has gone (potted; balls shot off come back on): a short pause, then a new rack
+      if (e.type === 'settled' && !isMatch && state.balls.every(b => b.id === 0 || b.where !== 'table')) autoRackIn = controls.practice.autoRackSec;
     }
   }
   /** One tick of the rules with these actions. Returns the tick's events. */
@@ -596,7 +627,10 @@ export function startPractice(o) {
     // this player may act now (item 26: never on a computer player's turn at this PC)
     const cpuLocal = !online && isMatch && isCpu(state.turn) && state.phase !== 'over';
     const free = online ? myTurnFree() : !cpuLocal;
-    input.setMode(!free ? 'watch' : state.phase === 'aim' ? (fromAbove ? 'point' : 'aim') : state.phase === 'place' ? 'place' : 'off');
+    // the practice rack's wooden triangle is being shown: the cue rests until it has lifted away ('watch': the mouse does
+    // nothing on the table, the named keys and buttons still work, so R starts the show over and V switches the view)
+    const racking = !isMatch && view.racking();
+    input.setMode(!free || racking ? 'watch' : state.phase === 'aim' ? (fromAbove ? 'point' : 'aim') : state.phase === 'place' ? 'place' : 'off');
     // while the balls roll, behind the ball, the mouse looks around (both players online); it never touches the aim
     // item 91: while it is another player's turn (a friend online, or the computer) the view stands at the side of the
     // table; from there the mouse, held down and moved, looks around. The view from above stays the match's own choice.
@@ -611,15 +645,15 @@ export function startPractice(o) {
       if (name === 'skip') { if (canSkip) skipWaiting(); continue; }
       if (name === 'rematch' && isMatch && state.phase === 'over') { if (online) pressRematch(); else rack(state.winner); continue; }
       if (name === 'switchView' && !ghost && allowTop && !(online && state.phase === 'place')) { view.setMode(view.getMode() === 'top' ? 'aim' : 'top'); showButtons(); }
-      else if (name === 'aimHelp' && !online && !vsCpu) { aimHelp = (aimHelp + 1) % AIM_HELP.length; showButtons(); }
-      else if (name === 'rack' && !isMatch) rack();
+      else if (name === 'aimHelp') { aimHelp = nextAimHelp(aimHelp); showButtons(); }
+      else if (name === 'rack' && !isMatch) rerackPractice();
       else if (name.startsWith('nudge:')) pressNudge(/** @type {any} */ (name.slice(6)));
       else if (name === 'nudgeSetting' && !isMatch) { practiceNudge = !practiceNudge; pending.push({ type: 'nudgeSetting', on: practiceNudge }); }
       else if (name === 'exit') { if (online) online.leave(); stop(); o.onExit(); return; }
     }
 
     let pull = 0;
-    if (free && state.phase === 'aim') {
+    if (free && !racking && state.phase === 'aim') {
       yaw += inp.aimDelta; pull = debugPull >= 0 ? debugPull : inp.pull;
       const cb = state.balls[0];
       if (inp.pointing && inp.pointerX >= 0) {
@@ -652,6 +686,7 @@ export function startPractice(o) {
 
     // item 26: a computer player's turn: the host's PC (or this PC, playing the computer) thinks and shoots for it
     if (isMatch && (!online || me === 0)) cpuTurn(dt);
+    if (autoRackIn > 0 && (autoRackIn -= dt) <= 0) rerackPractice();   // item 22
     if (online) { onlineTicks(simDt); if (me === 0 && bigOnline) awayCheck(); }
     else {
       acc += vsCpu ? simDt : dt;   // ?speed=N (test only) also runs a game against the computer N times faster
@@ -672,7 +707,7 @@ export function startPractice(o) {
       dirX = Math.sin(s.yaw); dirZ = -Math.cos(s.yaw); e = elevOf(s.elevDeg); offX = s.offX; offY = s.offY; pull = s.pull;
       shownGhost = s.ghost; shownYaw = s.yaw; shownDeg = s.elevDeg;
     } else if (online && free) sendAim(pull);
-    const aiming = state.phase === 'aim';
+    const aiming = state.phase === 'aim' && !racking;
     // Item 60: the short and the full aim help both draw the real paths from the look-ahead, every shot (no plain-shot
     // straight lines any more). Online, while another player shoots, the look-ahead runs on the newest cue values that
     // player sent (the very numbers the shooter's own lines come from, so every PC draws the same lines); the drawn cue
@@ -718,14 +753,17 @@ export function startPractice(o) {
     tickNudgeNote(dt);   // item 86: the start note's time (the real clock, while the table is on screen)
     layoutHud();   // item 67: only does anything when the window, the view, the table or what is shown changes
 
+    if (skipping) stopRolling(); else updateRolling(state.balls, geom.ballRadius, 1, geom.railTopHeight);   // item 113: the rolling sound follows the balls
     view.render({ state, prev, alpha: acc / TICK, dt, dirX, dirZ, elevSin: e.sin, elevCos: e.cos, offX, offY,
       pull, aimHelp: AIM_HELP[aimHelp], contact, preview, ghost: state.phase === 'place' ? shownGhost : null,
       peek: inp.peek, lookDelta: inp.lookDelta + testLook.yaw, lookDown: inp.lookDown + testLook.down, watch: watching });
     testLook.yaw = 0; testLook.down = 0;
+    setListener(view.cameraPose());   // item 32: the off-table recordings are heard from the camera
   }
 
   /** The match part of the screen: whose turn, which balls, the small text line, the end. */
   function showMatch() {
+    if (turnSeq().join(',') !== laidOrder) showNames();   // note 2: a new game (a rematch) has a new turn order
     const content = [];
     const over = state.phase === 'over';
     for (let p = 0; p < state.groups.length && p < hud.who.length; p++) {
@@ -755,8 +793,8 @@ export function startPractice(o) {
         hud.overWhy.innerHTML = withNames(esc(why === 'eight' ? NAMES[state.winner] + ' ' + ENDS.eight : NAMES[1 - state.winner] + ' ' + (ENDS[why] || why)));
         input.release();
         // item 106: gold confetti on the winner's screen (one PC for everyone: on every win)
-        if (me < 0 || state.winner === me) { confetti.setCount(CONFETTI[view.info().quality] || 550); confetti.start(); }
-      } else confetti.stop();
+        if (me < 0 || state.winner === me) { confetti.setCount(CONFETTI[view.info().quality] || 550); confetti.start(); playWin(); }   // and Jon's win cheer
+      } else { confetti.stop(); stopWin(); }
     }
     if (online && over) {
       if (!bigOnline) {
@@ -1373,20 +1411,31 @@ export function startPractice(o) {
     if (online || vsCpu) labels.forEach((b, i) => { if (b && BAR[i] && b.textContent !== BAR[i]) b.textContent = BAR[i]; });
     hud.who.forEach((w, i) => { w.hidden = i >= BAR.length; w.classList.toggle('me', !!online && bigOnline && i === me); });
     hud.matchBar.classList.toggle('many', BAR.length > 2);
-    // item 61: one row in player order: the first half of the names in the left half (the odd one on the left with 3)
-    const nLeft = Math.ceil(BAR.length / 2);
-    hud.who.forEach((w, i) => { if (barHalves[0] && barHalves[1]) barHalves[i < nLeft ? 0 : 1].appendChild(w); });
+    // item 61: one row in player order: the first half of the names in the left half (the odd one on the left with 3).
+    // Note 2 (Jon, 2026-12-02, against 3 computers: "it doesnt order us on turn right so it gets confusing"): the row
+    // follows the TURN order (state.order, shuffled at the start of each game), so the turn moves left to right along it.
+    const seq = turnSeq(), nLeft = Math.ceil(seq.length / 2);
+    if (barHalves[0] && barHalves[1]) seq.forEach((p, k) => { if (hud.who[p]) barHalves[k < nLeft ? 0 : 1].appendChild(hud.who[p]); });
+    laidOrder = seq.join(',');
     bar.key = '';
   }
+  /** @returns {number[]} the players in the order they take turns (seat order when the game has no turn order) */
+  function turnSeq() {
+    const n = Math.min(BAR.length, hud.who.length), o = state && Array.isArray(state.order) ? state.order : null;
+    if (o && o.length === n && o.every(p => p >= 0 && p < n)) return o.slice();
+    const seq = []; for (let p = 0; p < n; p++) seq.push(p); return seq;
+  }
+  let laidOrder = '';
   showNames();
   hud.matchBar.hidden = !isMatch; hud.matchMsg.hidden = !isMatch; hud.rackBtn.hidden = isMatch;
-  hud.aimHelpBtn.hidden = !!online || !!vsCpu; hud.viewBtn.hidden = !allowTop;
+  hud.aimHelpBtn.hidden = aimHelpChoices().length < 2; hud.viewBtn.hidden = !allowTop;   // item 18: in a match too, when there is a choice
   if (hud.nudgeBtn) hud.nudgeBtn.hidden = isMatch;   // practice only; a match has the host's lobby setting (or ?nudge=1 at this PC)
   showNudgeBtn();
   hud.overPanel.hidden = true; hud.overWait.hidden = true; hud.rematchBtn.disabled = false;
 
   function stop() {
     if (!running) return;
+    stopRolling(); stopWin();
     document.removeEventListener('visibilitychange', onVisibility);
     hud.matchBar.hidden = true; hud.matchMsg.hidden = true; hud.overPanel.hidden = true; hud.rackBtn.hidden = false;
     hud.aimHelpBtn.hidden = false; hud.viewBtn.hidden = false; hud.overWait.hidden = true; hud.rematchBtn.disabled = false;
@@ -1434,7 +1483,7 @@ export function startPractice(o) {
     else if (pending.length) return;
     const key = (online ? 'g' + sync.game + ':' + sync.applied : 'l' + gameNo + ':' + record.shots.length) + ':' + p + ':' + state.phase;
     if (cpu.key !== key) {
-      cpu.key = key; cpu.action = null; cpu.wait = 0; cpu.thinkMs = 0; cpu.frames = 0;
+      cpu.key = key; cpu.action = null; cpu.wait = 0; cpu.thinkMs = 0; cpu.frames = 0; cpu.thrust = null;
       cpu.job = rules.startBotTurn(state, data, botCfg);
       sync.aimIn = null; sync.shown.ghost = null;   // nothing chosen yet
     }
@@ -1460,9 +1509,23 @@ export function startPractice(o) {
     cpu.wait -= dt;
     if (cpu.wait > 0) return;
     const a = cpu.action;
+    // item 36 (Jon, 2026-12-03: "make sure teh break stutter thing doesnt happen in game either"): the computer's cue
+    // is pushed forward from where it is drawn back, speeding up, over bot.json turn.thrustSec, and the shot goes when
+    // the tip reaches the ball (before: it jumped the whole way in 0.05 s). On this PC only; online the computer's shot
+    // goes as before, so both players see the same.
+    let shownPull = -1;
+    if (!online && a.type === 'shoot' && botTurn.thrustSec > 0) {
+      if (!cpu.thrust) cpu.thrust = { t: 0, from: sync.shown.pull };
+      cpu.thrust.t += dt;
+      const u = Math.min(1, cpu.thrust.t / botTurn.thrustSec), pl = cpu.thrust.from * (1 - u * u);
+      sync.shown.pull = pl;
+      if (sync.aimIn) sync.aimIn.pull = pl;
+      if (u < 1) return;
+      cpu.thrust = null; shownPull = 0;
+    }
     cpu.action = null; cpu.job = null;
     cpu.stats.actions++;
-    playCpu(a, p);
+    playCpu(a, p, shownPull);
   }
   /** The computer's choice, drawn as another player's cue is: where it aims (or where the cue ball goes down). */
   function showCpuAim(a) {
@@ -1473,8 +1536,12 @@ export function startPractice(o) {
     sync.aimIn = aim;
     if (online) online.send(make.aim(sync.game, sync.applied, aim));
   }
-  /** The computer player's action, played as a player's. */
-  function playCpu(a, p) {
+  /**
+   * The computer player's action, played as a player's.
+   * @param {Object} a @param {number} p
+   * @param {number} [shownPull]  the cue's drawn-back pull when it strikes (0: it was already pushed to the ball); -1: as the shot's speed
+   */
+  function playCpu(a, p, shownPull = -1) {
     if (online) {
       const pull = a.type === 'shoot' ? speedToPull(a.speed) : 0;
       const entry = { seq: ++sync.known, by: p, action: a, pull };
@@ -1485,7 +1552,7 @@ export function startPractice(o) {
     pending.push(a);
     if (a.type === 'shoot') {
       const cb = state.balls[0];
-      view.strike(cb.x, cb.y, cb.z, { dirX: a.dirX, dirZ: a.dirZ, elevSin: a.elevSin, elevCos: a.elevCos, offX: a.offX, offY: a.offY, pull: speedToPull(a.speed) });
+      view.strike(cb.x, cb.y, cb.z, { dirX: a.dirX, dirZ: a.dirZ, elevSin: a.elevSin, elevCos: a.elevCos, offX: a.offX, offY: a.offY, pull: shownPull >= 0 ? shownPull : speedToPull(a.speed) });
       yaw = Math.atan2(a.dirX, -a.dirZ); sync.shown.yaw = yaw;
     } else if (a.type === 'place') endPlacing();
   }
@@ -1985,6 +2052,7 @@ export function startPractice(o) {
     /** Shoot with a pull of 0 to 1, as if the mouse had done it. Online: only on your turn (returns false otherwise). */
     shoot(pull) {
       if (state.phase !== 'aim') return online ? false : state.phase;
+      if (!isMatch && view.racking()) return 'racking';   // the rack's wooden triangle is still being shown
       const ok = queueShot(Math.max(0, Math.min(1, pull)));
       return online ? ok : state.phase;
     },
@@ -2016,8 +2084,13 @@ export function startPractice(o) {
         hintHidden: hud.hint.style.visibility === 'hidden' };
     },
     setView(m) { if (m !== 'top' || allowTop) view.setMode(m); showButtons(); return view.getMode(); },
-    setAimHelp(name) { if (!online) aimHelp = Math.max(0, AIM_HELP.indexOf(name)); showButtons(); return AIM_HELP[aimHelp]; },
+    setAimHelp(name) { if (aimHelpChoices().includes(name)) aimHelp = AIM_HELP.indexOf(name); showButtons(); return AIM_HELP[aimHelp]; },
+    aimHelpChoices: () => aimHelpChoices(),
     rack,
+    /** Practice racks again as the R key, the Rack button and the auto rack do: with the wooden triangle's show. */
+    rerack() { if (!isMatch) rerackPractice(); return view.racking(); },
+    /** The wooden triangle's show: playing or not, where it is (view/rackTriangle.js). */
+    racking: () => view.info().rack,
     /** The replay check: run the recorded shots again from the start and compare the hash. Only meaningful while the balls are at rest. */
     replayCheck() {
       const live = hashState(state), again = runReplay(data, JSON.parse(JSON.stringify(record)));

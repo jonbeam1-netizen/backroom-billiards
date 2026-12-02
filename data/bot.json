@@ -58,6 +58,8 @@
   "turn": {
     "_about": "Used by the table screen, not by the rules. pauseSec: once it has chosen, it waits this long with the cue showing its aim before it shoots (and before it puts the cue ball down), so everyone sees whose shot it is. thinkMsPerFrame: how long it may think in one picture, so the game never freezes.",
     "pauseSec": 0.5,
-    "thinkMsPerFrame": 6
+    "thinkMsPerFrame": 6,
+    "_aboutThrust": "Item 36 (Jon, 2026-12-03): on this PC the computer pushes its cue forward from where it is drawn back to the ball over thrustSec seconds, speeding up, and the shot goes when the tip arrives (no jump). 0: as before.",
+    "thrustSec": 0.16
   }
 }

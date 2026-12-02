@@ -1,8 +1,9 @@
 // Start-up: settings, sound switch, title screen, and the ways to the table (practice, the local match, online).
 import { GAME_NAME, PLAYTEST, PLAYTEST_DATE } from './version.js';
 import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES, BALL_WEAR_CHOICES, PRACTICE_RACK_CHOICES } from './save.js';
-import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds } from './audio/audio.js';
+import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds, menuMusic } from './audio/audio.js';
 import { startTitleScene } from './view/titleScene.js';
+import { startTitleDemo } from './titleDemo.js';
 import { preloadTableStyle } from './view/tableStyle.js';
 import { createInput, bindPageButton } from './input/input.js';
 import { createOnline } from './online.js';
@@ -41,9 +42,9 @@ const look = () => ({ quality: forced.quality || settings.quality, felt: forced.
 
 initAudio({ volume: settings.volume, muted: settings.muted, forcedMute: query.get('mute') === '1' });
 
-// the play-test number and date: on the title (two lines), and in the foot of the lobby, the computer panel and the settings
-$('stamp').textContent = 'Play-test ' + PLAYTEST + '\n' + PLAYTEST_DATE;
-for (const el of document.querySelectorAll('.verline')) el.textContent = 'Play-test ' + PLAYTEST + ' · ' + PLAYTEST_DATE;
+// the version number and date: on the title (two lines), and in the foot of the lobby, the computer panel and the settings
+$('stamp').textContent = 'Version ' + PLAYTEST + '\n' + PLAYTEST_DATE;
+for (const el of document.querySelectorAll('.verline')) el.textContent = 'Version ' + PLAYTEST + ' · ' + PLAYTEST_DATE;
 
 const muteBtn = $('muteBtn');
 /** The title's sound plate: "Sound: on" or "Sound: off", and a second small line when the address mutes. */
@@ -57,6 +58,15 @@ function showMute() {
 }
 bindPageButton(muteBtn, () => { changeSetting('muted', !settings.muted); settingsScreen.draw(); });
 showMute();
+// Item 111: the title's music plate, "Menu music: on" or "Menu music: off"
+const musicBtn = $('musicBtn');
+function showMusic() {
+  $('musicWord').textContent = settings.music ? 'on' : 'off';
+  musicBtn.classList.toggle('off', !settings.music);
+  musicBtn.setAttribute('aria-pressed', String(settings.music));
+}
+bindPageButton(musicBtn, () => { changeSetting('music', !settings.music); settingsScreen.draw(); });
+showMusic();
 
 /** @type {ReturnType<typeof startTitleScene>|null} */
 let titleScene = null;
@@ -84,6 +94,7 @@ let practiceTable = '';
 function changeSetting(name, value) {
   if (name === 'volume') { settings.volume = Math.max(0, Math.min(1, Number(value) || 0)); setVolume(settings.volume); }
   else if (name === 'muted') { settings.muted = !!value; setMuted(settings.muted); showMute(); }
+  else if (name === 'music') { settings.music = !!value; showMusic(); if (!settings.music) menuMusic(false, undefined, true); else if (atTitle) titleMusic(); }   // item 111
   else if (name === 'aimSpeed') { settings.aimSpeed = value; if (input) input.setAimSpeed(value); }
   else if (name === 'powerPull') { settings.powerPull = value; if (input) input.setPowerPull(value); }   // item 102
   else if (name === 'fineAim') { settings.fineAim = !!value; if (input) input.setFineAim(settings.fineAim); showFineNote(); }
@@ -127,7 +138,7 @@ showFineNote();
 
 const settingsScreen = createSettingsScreen({
   ui: {
-    layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundChoice: $('soundChoice'), soundNote: $('soundNote'),
+    layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundChoice: $('soundChoice'), soundNote: $('soundNote'), musicChoice: $('musicChoice'),
     aimSlider: $('aimSlider'), aimVal: $('aimVal'), aimTick: $('aimTick'), powerSlider: $('powerSlider'), powerVal: $('powerVal'), fineChoice: $('fineChoice'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
     miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
     solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), wearChoice: $('wearChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
@@ -136,7 +147,7 @@ const settingsScreen = createSettingsScreen({
     rackChoice: $('rackChoice'),     // item 75
     tabs: $('settingsTabs'), panes: [...document.querySelectorAll('#settingsPanel .spane')],   // item 69: the sections as tabs
   },
-  get: () => ({ volume: settings.volume, muted: settings.muted, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim, powerPull: settings.powerPull,
+  get: () => ({ volume: settings.volume, muted: settings.muted, music: settings.music, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim, powerPull: settings.powerPull,
     ...look(), ...ballChoices(), lookFromAddress: !!(forced.quality || forced.felt),
     // item 62: the "Practice table" part shows only while the practice table is open
     practiceOpen: !!(liveTable && liveTable.isPractice() && liveTable.running()), practiceBalls: liveTable && liveTable.isPractice() ? liveTable.ballSize() : practiceBalls,
@@ -174,6 +185,10 @@ window.GAME = {
     /** The picture settings in use now, and which of them the address set for this run. */
     look: () => ({ ...look(), forced: { ...forced } }),
     scene: () => (titleScene ? titleScene.info() : null),
+    /** The title's game of two computers (titleDemo.js): its moment, the game, shots, games, timings. null with ?demo=0 or at a table. */
+    title: () => (titleScene && titleScene.demo ? titleScene.demo() : null),
+    /** Item 115: the loading picture (boot.js): drawn in a 'worker' or on the 'page', and how evenly its pictures came. */
+    boot: () => JSON.parse(document.documentElement.dataset.bootStats || 'null'),
     /** The settings screen: open, close, and what it shows. */
     settingsScreen: { open: () => settingsScreen.open(), close: () => settingsScreen.close(), isOpen: () => settingsScreen.isOpen(), shown: () => settingsScreen.shown() },
     /** The turning rates the input layer uses now (null until the table has been opened once). */
@@ -183,15 +198,32 @@ window.GAME = {
   },
 };
 
+/** Item 111: the menu music's numbers (data/audio.json music), fetched once for the title screen. */
+let musicCfg = null;
+let atTitle = false;   // false from the moment a table starts opening, so a late fetch cannot start the music there
+function titleMusic() {
+  atTitle = true;
+  if (!musicCfg) musicCfg = fetch(new URL('./data/audio.json', import.meta.url)).then(r => r.json()).then(a => a.music);
+  musicCfg.then(m => { if (m && atTitle && settings.music) menuMusic(true, m); }).catch(e => console.error('music', e));
+}
+
 function showTitle() {
   liveTable = null;
+  titleMusic();   // item 111: fades in (from the first click on a fresh page) and loops
   if (settingsScreen.isOpen()) settingsScreen.draw();   // the practice table's part goes away
   $('title').hidden = false; $('stamp').hidden = false; $('hud').hidden = true;
   $('game').hidden = true; $('scene').hidden = false;
   computerPanel.hide();   // item 26: the "Play the computer" panel closes too
   if (online) online.showTitlePanel();
   if (titleScene) return;
-  try { titleScene = startTitleScene(/** @type {HTMLCanvasElement} */ ($('scene')), look()); }
+  // Jon, 2026-12-02: two computers play a game behind the title (titleDemo.js). Test switches: ?demo=0 the still
+  // picture as before, ?demospeed=N everything N times faster, ?demoseed=N the same games every time.
+  const canvas = /** @type {HTMLCanvasElement} */ ($('scene'));
+  try {
+    titleScene = query.get('demo') === '0' ? startTitleScene(canvas, look())
+      : startTitleDemo(canvas, { ...look(), speed: Number(query.get('demospeed')) || 1, seed: Number(query.get('demoseed')) >>> 0,
+        freeze: query.get('demofreeze') || '' });   // test only: time stops at that moment (titleDemo.js freezeNow)
+  }
   catch (e) { $('note').textContent = 'The 3D picture could not start on this PC: ' + (e && e.message || e); }
 }
 
@@ -225,6 +257,7 @@ async function openPractice(mode, link, vsCpu) {
   try {
     const [{ table, physics, controls, audio, tracks, bot }, practice] = await Promise.all([loadData(), import('./practice.js')]);
     loadSounds(audio);   // starts loading the recordings; a muted test run skips this
+    atTitle = false; menuMusic(false);    // item 111: the menu music fades to silence
     if (titleScene) { titleScene.stop(); titleScene = null; }
     $('title').hidden = true; $('stamp').hidden = true; $('scene').hidden = true;
     $('game').hidden = false; $('hud').hidden = false;
@@ -319,6 +352,20 @@ online = createOnline({
 window.GAME.debug.online = online.debug;
 
 showTitle();
+// note 3: the loading screen (index.html #boot) stays until the title's 3D picture has drawn, or a table has opened
+// (shown at least 1 s so it never just flickers; at most 20 s), then fades: the 8-ball and "Loading" go, the black lifts
+(function bootFade() {
+  const boot = $('boot'), t0 = performance.now();
+  if (!boot) return;
+  const ready = () => (titleScene && titleScene.info().frames > 1) || liveTable || $('note').textContent;
+  const wait = () => {
+    const t = performance.now() - t0;
+    if (t < 20000 && (t < 1000 || !ready())) { requestAnimationFrame(wait); return; }
+    boot.classList.add('out');
+    setTimeout(() => { boot.classList.add('lift'); setTimeout(() => boot.remove(), 1500); }, 500);
+  };
+  requestAnimationFrame(wait);
+})();
 if (query.get('practice') === '1') openPractice('practice').catch(() => {});   // straight to the table, for test runs
 else if (query.get('match') === '1') openPractice('match').catch(() => {});
 if (query.get('settings') === '1') settingsScreen.open();   // test only: open the settings screen at start

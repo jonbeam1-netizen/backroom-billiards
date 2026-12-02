@@ -584,7 +584,8 @@ function afterSubstep(b, geo, k, events) {
   }
   if (b.y < geo.floorY) {
     const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
-    events.push({ type: 'offTable', ball: b.id, speed: sp, x: b.x, y: b.y, z: b.z });
+    // flat: the speed across the floor, so the sound can tell a ball that flew off from one that dribbled off a rail
+    events.push({ type: 'offTable', ball: b.id, speed: sp, flat: Math.sqrt(b.vx * b.vx + b.vz * b.vz), x: b.x, y: b.y, z: b.z });
     b.where = 'off';
     stopBall(b);
     return;

@@ -22,6 +22,7 @@ export function aimSpeedToSlider(v) {
  * @typedef {Object} ShownChoices   what the panel shows
  * @property {number} volume        0 to 1
  * @property {boolean} muted        the player's own sound switch
+ * @property {boolean} [music]      item 111: the menu music on or off
  * @property {boolean} forcedMute   ?mute=1: sound is off for this run whatever the switch says
  * @property {number} aimSpeed
  * @property {boolean} fineAim
@@ -60,6 +61,8 @@ export function createSettingsScreen(o) {
   // item 69: Sound and Fine aim are two-choice switches ("on" / "off"); a click on a choice sets it
   for (const b of ui.soundChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('muted', b.dataset.v === 'off'); draw(); });
   for (const b of ui.fineChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('fineAim', b.dataset.v === 'on'); draw(); });
+  // item 111: the menu music
+  if (ui.musicChoice) for (const b of ui.musicChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('music', b.dataset.v === 'on'); draw(); });
   // the 1x mark under the aim slider, where 1x sits on it (the knob's half width at each end is not part of the track)
   if (ui.aimTick) ui.aimTick.style.left = 'calc(.8rem + (100% - 1.6rem) * ' + (aimSpeedToSlider(1) / 100) + ')';
 
@@ -76,7 +79,7 @@ export function createSettingsScreen(o) {
     if (!tabs.length) return;
     if (tab === 'practice' && !s.practiceOpen) tab = 'sound';
     const sums = {
-      sound: Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice),
+      sound: Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice) + (ui.musicChoice ? ' · music ' + word(ui.musicChoice) : ''),
       aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice) + (s.powerPull ? ' · pull ' + s.powerPull + ' px' : ''),
       picture: word(ui.qualityChoice) + ' · ' + word(ui.feltChoice) + ' felt',
       // item 79: "normal colors · classic · old" (the wear only when it is not the default, light)
@@ -144,6 +147,7 @@ export function createSettingsScreen(o) {
     for (const b of ui.soundChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.v === 'on') === soundOn));
     /** @type {HTMLFieldSetElement} */ (ui.soundChoice).disabled = s.forcedMute;
     ui.soundNote.hidden = !s.forcedMute;
+    if (ui.musicChoice) for (const b of ui.musicChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.v === 'on') === (s.music !== false)));
     if (document.activeElement !== aimS) aimS.value = String(aimSpeedToSlider(s.aimSpeed));
     ui.aimVal.textContent = s.aimSpeed.toFixed(2) + 'x';
     for (const b of ui.fineChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.v === 'on') === !!s.fineAim));

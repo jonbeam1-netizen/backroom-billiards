@@ -206,22 +206,32 @@ html { font-size: 15px; }
 .club .tdesc { grid-column: 1 / -1; text-wrap: balance; font-size: max(12px, .86rem); line-height: 1.3; color: var(--c-ink-on-ivory); }
 .club .tile .chev { position: absolute; right: .7rem; top: 1.05rem; width: .8rem; height: .8rem; color: #7a5520; transition: transform .2s; }
 .club .tile:hover .chev { transform: translateX(3px); color: #5a3a10; }
+/* item 24 (Jon picked D, 2026-12-03): the four title buttons' names in deep red, raised, a touch bigger, arrow in the middle */
+.club .tile:not(.wide) .tname { font-size: max(12px, 1.26rem); white-space: nowrap; color: #5e1018; letter-spacing: .01em;
+  text-shadow: 0 1px 0 rgba(255,248,230,.9), 0 2px 3px rgba(80,20,10,.18); }
+.club .tile:not(.wide) .chev { top: 50%; margin-top: -.4rem; color: #5e1018; }
+.club .tile:not(.wide):hover .chev { color: #3d0a10; }
 /* "Resume online game CODE" (only while a match is kept): one row across both columns */
 .club .tile.wide { grid-column: 1 / -1; grid-template-columns: auto auto 1fr; row-gap: 0; align-items: center; padding: .55rem .8rem .55rem .7rem; }
 .club .tile.wide .tdesc { grid-column: auto; padding-right: 1.2rem; text-align: right; }
 .club .tile.wide .chev { top: 50%; margin-top: -.4rem; }
-#titlePanel .tfoot { position: relative; display: flex; align-items: center; gap: .6rem; margin-top: 1.15rem; padding-top: .9rem; }
+#titlePanel .tfoot { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1.15rem; padding-top: .9rem; }
 #titlePanel .tfoot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
   background: linear-gradient(90deg, transparent, var(--c-gold-line) 15%, var(--c-gold-line) 85%, transparent); }
 #titlePanel .tfoot::after { content: ""; position: absolute; left: 50%; top: -.22rem; width: .44rem; height: .44rem; transform: translateX(-50%) rotate(45deg);
   background: var(--c-gold); box-shadow: 0 0 0 3px #3a0d12; }
 /* the sound plate: "Sound: on" with a green jewel; off: a red jewel; muted by the address: a second small line */
-#muteBtn b { font-weight: 700; color: #bff0cf; }
-#muteBtn.off b { color: #e6b9a8; }
-#muteBtn.off .jewel { background: radial-gradient(circle at 35% 30%, #ffc9b8, #b4442a 45%, #5a160b); box-shadow: 0 0 5px rgba(200,80,40,.55), 0 0 0 1px rgba(60,10,0,.5); }
+#muteBtn b, #musicBtn b { font-weight: 700; color: #bff0cf; }
+#muteBtn.off b, #musicBtn.off b { color: #e6b9a8; }
+#muteBtn.off .jewel, #musicBtn.off .jewel { background: radial-gradient(circle at 35% 30%, #ffc9b8, #b4442a 45%, #5a160b); box-shadow: 0 0 5px rgba(200,80,40,.55), 0 0 0 1px rgba(60,10,0,.5); }
 #muteBtn .mwhy { display: block; margin-top: .2rem; font: 400 12px/1.1 var(--c-sans); color: var(--c-muted); }
-#muteBtn .mtext { text-align: left; }
-#stamp { margin-left: auto; font-size: 12px; color: #a8946f; letter-spacing: .02em; text-align: right; line-height: 1.35; white-space: pre-line; }
+#muteBtn .mtext, #musicBtn .mtext { text-align: left; }
+/* item 111: three plates and the stamp in one row; the plates' words stay on one line */
+#titlePanel .tfoot .btn-quiet { padding-left: .7rem; padding-right: .7rem; gap: .4rem; }
+#muteBtn .mtext > b, #musicBtn .mtext > b { white-space: nowrap; }
+#muteBtn .mtext, #musicBtn .mtext { white-space: nowrap; }
+#muteBtn .mwhy { white-space: normal; }
+#stamp { margin-left: auto; flex-shrink: 0; font-size: 12px; color: #a8946f; letter-spacing: .02em; text-align: right; line-height: 1.35; white-space: pre; }
 
 /* ---------------------------------------------------------------- the error line (title and join screen) */
 #note { order: 1; display: flex; align-items: center; gap: .6rem; margin: 1rem 0 0; padding: .55rem .8rem; border-radius: .4rem;
@@ -262,6 +272,9 @@ html { font-size: 15px; }
 .entry:focus-within .slot.here::after { display: none; }
 .club .slot .caret { display: none; width: 3px; height: 3rem; border-radius: 2px; background: #4a2a0c; }
 .entry:focus-within .slot.here .caret { display: block; animation: c-blink 1.1s steps(1) infinite; }
+/* item 16: a box with a letter, clicked to change it: the same gold ring on the ivory, no caret over the letter */
+.entry:focus-within .slot.here:not(.empty) { box-shadow: var(--c-ivory-edge), 0 0 0 2.5px #f3d98f, 0 0 0 4px rgba(90,58,18,.85), 0 0 22px rgba(255,205,110,.7); }
+.entry:focus-within .slot.here:not(.empty) .caret { display: none; }
 @keyframes c-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .entry:focus-within .slot.here .caret { animation: none; } }
 /* the real text field lies over the tiles, unseen: it takes the typing, the tiles show it */
@@ -343,6 +356,8 @@ html { font-size: 15px; }
 .club .set-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .55rem 0;
   border-bottom: 1px solid rgba(214,176,108,.28); }
 .club .set-head .eyebrow { white-space: nowrap; }
+/* item 17 (Jon, 2026-12-02: "make Match Settings more prominent"): a gold heading like the panel's own, a size down */
+.club .set-head .set-title { font: 700 1.7rem/1.1 var(--c-serif); letter-spacing: .01em; white-space: nowrap; }
 .club .who-sees { font-size: max(12px, .84rem); line-height: 1.3; color: var(--c-muted); text-align: right; }
 .club .who-sees b { color: var(--c-bone-2); font-weight: 600; }
 .club .who-sees.warn { color: #f3c98a; font-weight: 600; }

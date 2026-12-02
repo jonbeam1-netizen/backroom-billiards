@@ -53,7 +53,9 @@
     "look": { "radPerPixel": 0.0011, "stickRadPerSec": 1.2, "armPixels": 6, "maxDegPerSec": 180, "down": { "feet": 0.15, "maxDeg": 30, "edge": 0 } },
     "_aboutMini": "The small view from above (item 32), bottom left, only while the balls roll in the view behind the ball. share: its width as a share of the window width, between minWidth and maxWidth pixels (and never wider than the space left of the power bar). maxHeightShare: at most this share of the window height. left and bottom: pixels from the window's edges. frame: the wood frame's width in pixels. tableMargin: metres of dark round the table. fadeIn and fadeOut: seconds. Item 45, the size in the settings screen (small, medium, large or off; it starts on medium): sizes scale the small size (the one worked out above, as before item 45). A scaled view is never wider than maxWidthShare of the window, and its top stays topClear pixels below the window's top (clear of the buttons and the match bar). When it is wider than the room left of the power bar it sits powerClear pixels up, above the power bar's place.",
     "mini": { "share": 0.22, "minWidth": 120, "maxWidth": 300, "maxHeightShare": 0.3, "left": 12, "bottom": 52, "frame": 0, "tableMargin": 0.004, "fadeIn": 0.15, "fadeOut": 0.25,
-      "sizes": { "small": 1, "medium": 1.5, "large": 2 }, "maxWidthShare": 0.6, "topClear": 140, "powerClear": 76 },
+      "sizes": { "small": 1, "medium": 1.5, "large": 2 }, "maxWidthShare": 0.6, "topClear": 140, "powerClear": 76,
+      "_aboutCut": "Jon, 2026-12-02: the small table is cut to a sharp rounded rectangle (view/gameView.js), inset metres inside the table's outer edge all round, so no dark wood shows; its corners follow the brass corners' outer curve (cornerRound metres, measured from the drawn table). opacity: how solid the whole small view is (1 = fully).",
+      "cut": { "inset": 0.02, "cornerRound": 0.11, "opacity": 0.85 } },
     "_aboutNudge": "The nudge (item 41, W A S D while the balls roll), drawing only: on a nudge the whole table seems to jerk and settle (the main camera is moved the other way; the small view from above stays still). The balls are kicked the way the key points (the rules, physics.json nudge). jerk: which way the table jumps first: -1 the other way from the balls (the real thing: the table is shoved, the balls stay behind), 1 the same way as the balls. shift: the biggest jerk in metres. hz: how fast it shakes back and forth. decay: how fast it dies out (higher dies sooner). seconds: it stops after this long.",
     "nudge": { "jerk": -1, "shift": 0.007, "hz": 6, "decay": 13, "seconds": 0.35 }
   },
@@ -63,7 +65,14 @@
     "restGap": 0.012,
     "pullDistance": 0.26,
     "_aboutAngle": "How far the butt of the cue can be raised, in degrees above the lowest (the lowest is the default in physics.json, about 4). wheelStepDeg: degrees per notch of the mouse wheel. resetAfterShot: the cue goes back down after every shot.",
-    "maxElevDeg": 60,
+    "_aboutMaxElev": "2026-12-02 (Jon: the raised cue stood up in front of the camera and hid the shot; \"just dont have the cue shoot up in the air as much\"): 60 to 35 degrees.",
+    "maxElevDeg": 35,
+    "_aboutLiftFade": "Item 33 (Jon, 2026-12-03): when the drawn cue is lifted to pass over the rail or a ball behind the cue ball (drawing only, the shot keeps its angle), it turns see-through so the table ahead shows: solid for solidLen metres from the tip, fading to minAlpha (0 invisible, 1 solid) over the next fadeLen metres. The see-through is full once the drawn cue is fullAtTan (a tangent) steeper than aimed, and eases in and out at ease per second.",
+    "_aboutAppear": "Item 29 (Jon, 2026-12-03): at the start of a turn the cue comes down from drop metres above its place and fades in over sec seconds (smoothly, slowing as it arrives). In the game and on the title screen.",
+    "appear": { "sec": 0.45, "drop": 0.08 },
+    "liftFade": { "solidLen": 0.1, "fadeLen": 0.3, "minAlpha": 0.28, "fullAtTan": 0.25, "ease": 8 },
+    "_aboutLiftSmooth": "Item 120 (Jon, 2026-12-02: the cue going up over a ball looked too sharp and fast, \"but dont make it laggy/slow\"): when the drawn cue is lifted over the rail or a ball (drawing only), the lift eases to where it is needed with a smooth start and stop, taking about liftSmoothSec seconds (most of the way in about three times that). A cue coming in at the start of a turn takes its lift at once.",
+    "liftSmoothSec": 0.1,
     "raisedPowerShare": 1,
     "_aboutRaisedPower": "The share of full power left when the cue is raised all the way; in between it falls evenly. A steep cue cannot be swung as hard.",
     "wheelStepDeg": 2,
@@ -87,10 +96,45 @@
     "_aboutShort": "The short aim help (item 60): the cue ball's line to its first contact and the ring, as the full one, and only the first targetLength metres of the hit ball's line (from its edge); no cue ball line after the contact.",
     "short": { "targetLength": 0.13 },
     "_aboutDots": "The dotted part of an aim line (item 48): dots dash metres long with gap metres between them.",
-    "dots": { "dash": 0.007, "gap": 0.008 }
+    "dots": { "dash": 0.007, "gap": 0.008 },
+    "_aboutWidth": "Note 10 (Jon, 2026-12-02: far away the aim lines were barely visible): the width of each aim line on the felt in metres (cue: the cue ball's line to the contact, after: its line after the contact, target: the hit ball's line), but never thinner on screen than minPx pixels: far from the camera, or seen at a slant, a line widens, up to maxWidth metres.",
+    "width": { "cue": 0.004, "after": 0.003, "target": 0.004, "minPx": 3, "maxWidth": 0.03 }
   },
   "place": {
     "_about": "How far the cue ball in hand moves per pixel of mouse movement.",
     "metresPerPixel": 0.002
+  },
+  "practice": {
+    "_aboutAutoRack": "Item 22 (Jon, 2026-12-02): once every numbered ball is down in practice, the table racks again by itself after this many seconds.",
+    "autoRackSec": 1.5
+  },
+  "rackAnim": {
+    "_about": "The wooden triangle rack shown when the practice table racks again (auto, R, the Rack button; Jon, 2026-12-02). Drawing only (view/rackTriangle.js): the rules have already placed the balls; the rack comes down round them, shuffles them a little (the balls are drawn moved with it), settles, lifts away and fades. No shot can be taken while it plays. Only a rack of minBalls to maxBalls balls gets it (the 15-ball triangle; the 22 and 29-ball racks are not triangles). Sizes ending in R are shares of the ball radius, so the rack fits every ball size: thicknessR the wood's thickness, heightR its height, innerCornerR the inside corners' rounding, edgeRoundR the eased top edges, clearanceR the room between the balls and the wood. tint multiplies the rails' wood picture (sRGB 0 to 255).",
+    "minBalls": 15,
+    "maxBalls": 15,
+    "thicknessR": 0.66,
+    "heightR": 1.15,
+    "innerCornerR": 0.5,
+    "edgeRoundR": 0.1,
+    "clearanceR": 0.05,
+    "tint": [255, 255, 255],
+    "roughness": 0.45,
+    "clearcoat": 0.6,
+    "clearcoatRoughness": 0.2,
+    "envMapIntensity": 0.35,
+    "_aboutShadow": "The soft dark patch under the wood on the cloth: opacity at rest, blur and grow in metres, gone once the wood is fadeHeight metres up.",
+    "shadow": { "opacity": 0.55, "blur": 0.006, "grow": 0.003, "fadeHeight": 0.05 },
+    "_aboutTimes": "Seconds and metres. drop: the rack comes down from height, smoothly, slowing into a soft landing, tipped tiltDeg at the top and level on the cloth, fading in over fadeInSec. shuffle: the hand's pushes one after another, each eased in and out: dx across the table (+ to the right seen from the break end), dz along it (+ toward the break end), yawDeg a small turn; the last must be all 0 so the balls end exactly where the rules put them. Pushes along the table hardly show from the camera behind the cue ball, so most of the shuffle is across. holdSec: still on the cloth. lift: up to height, tipping back tiltDeg and drifting back metres toward the foot once clear of the balls, fading out over the last fadeOutSec.",
+    "drop": { "sec": 0.42, "height": 0.14, "tiltDeg": 3, "fadeInSec": 0.15 },
+    "shuffle": [
+      { "dx": 0.014, "dz": 0.004, "yawDeg": 1.3, "sec": 0.16 },
+      { "dx": -0.011, "dz": -0.003, "yawDeg": -1.1, "sec": 0.17 },
+      { "dx": 0.0065, "dz": 0.002, "yawDeg": 0.6, "sec": 0.15 },
+      { "dx": -0.0035, "dz": -0.001, "yawDeg": -0.3, "sec": 0.13 },
+      { "dx": 0.0012, "dz": 0, "yawDeg": 0.1, "sec": 0.12 },
+      { "dx": 0, "dz": 0, "yawDeg": 0, "sec": 0.13 }
+    ],
+    "holdSec": 0.28,
+    "lift": { "sec": 0.6, "height": 0.24, "tiltDeg": 5, "back": 0.04, "fadeOutSec": 0.3 }
   }
 }

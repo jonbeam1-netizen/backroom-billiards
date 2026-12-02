@@ -5,39 +5,109 @@
   "_aboutMaxPerTick": "At most this many sounds start in one tick (a break makes dozens of hits at once); the hardest hits win.",
   "rateJitter": 0.03,
   "ball": {
-    "_about": "ball hits ball",
-    "files": ["ball1.wav", "ball2.wav", "ball3.wav", "ball4.wav", "ball5.wav", "ball6.wav"],
+    "_about": "ball hits ball. Item 113 (2026-12-02): Jon's picks, Sound Armoury hits cut and cleaned. A hit weaker than softBelow (strength 0 to 1, see the top) plays one of softFiles (gentle recordings), a stronger one plays one of files (hard recordings).",
+    "files": ["ballhard1.wav", "ballhard2.wav", "ballhard3.wav", "ballhard4.wav", "ballhard5.wav", "ballhard6.wav", "ballhard7.wav", "ballhard8.wav", "ballhard9.wav", "ballhard10.wav", "ballhard11.wav", "ballhard12.wav", "ballhard13.wav"],
+    "softFiles": ["ballsoft1.wav", "ballsoft2.wav", "ballsoft3.wav", "ballsoft4.wav", "ballsoft5.wav", "ballsoft6.wav", "ballsoft7.wav", "ballsoft8.wav", "ballsoft9.wav", "ballsoft10.wav", "ballsoft11.wav", "ballsoft12.wav", "ballsoft13.wav", "ballsoft14.wav"], "softBelow": 0.35,
     "quietSpeed": 0.03, "fullSpeed": 6, "curve": 0.6, "gain": 1.0,
     "dullHz": 1800, "sharpHz": 17000, "rateLow": 0.95, "rateHigh": 1.05
   },
   "cushion": {
-    "_about": "ball hits cushion",
-    "files": ["cushion1.wav", "cushion2.wav", "cushion3.wav"],
+    "_about": "ball hits cushion. Item 113 (2026-12-02): Jon's pick, the 9 Sound Armoury rail hits (rail1 to rail9, cut and cleaned); the old cushion1 to 3 are still used by bounce below.",
+    "files": ["rail1.wav", "rail2.wav", "rail3.wav", "rail4.wav", "rail5.wav", "rail6.wav", "rail7.wav", "rail8.wav", "rail9.wav"],
     "quietSpeed": 0.1, "fullSpeed": 7, "curve": 0.7, "gain": 0.8,
     "dullHz": 900, "sharpHz": 9000, "rateLow": 0.9, "rateHigh": 1.05
   },
   "cue": {
-    "_about": "the cue tip strikes the cue ball",
-    "files": ["cue1.wav", "cue2.wav", "cue3.wav", "cue4.wav"],
+    "_about": "the cue tip strikes the cue ball. Item 113 (2026-12-02): Jon's picks, all 15 Sound Armoury cue strikes, cleaned: a shot weaker than softBelow plays one of the 9 gentle ones (softFiles), a stronger one one of the 6 hard ones (files).",
+    "files": ["cuehard1.wav", "cuehard2.wav", "cuehard3.wav", "cuehard4.wav", "cuehard5.wav", "cuehard6.wav"],
+    "softFiles": ["cuesoft1.wav", "cuesoft2.wav", "cuesoft3.wav", "cuesoft4.wav", "cuesoft5.wav", "cuesoft6.wav", "cuesoft7.wav", "cuesoft8.wav", "cuesoft9.wav"], "softBelow": 0.35,
     "quietSpeed": 0.05, "fullSpeed": 9, "curve": 0.6, "gain": 0.9,
     "dullHz": 2000, "sharpHz": 16000, "rateLow": 0.95, "rateHigh": 1.05
   },
   "pocket": {
-    "_about": "a ball drops into a pocket",
-    "files": ["pocket1.wav"],
+    "_about": "a ball drops into a pocket. Item 113 (2026-12-02): Jon's 11 picks, cleaned and evened toward his favourites (p-vadi04 to 06).",
+    "files": ["pocket-1.wav", "pocket-2.wav", "pocket-3.wav", "pocket-4.wav", "pocket-5.wav", "pocket-6.wav", "pocket-7.wav", "pocket-8.wav", "pocket-9.wav", "pocket-10.wav", "pocket-11.wav"],
     "quietSpeed": 0.0, "fullSpeed": 4, "curve": 0.4, "gain": 0.85,
     "dullHz": 3000, "sharpHz": 14000, "rateLow": 0.95, "rateHigh": 1.06
   },
   "bounce": {
-    "_about": "a ball that was in the air lands on the felt or the rail. There is no recording of this in the pack, so it reuses the cushion recordings, played lower and duller.",
-    "files": ["cushion1.wav", "cushion2.wav", "cushion3.wav"],
+    "_about": "a ball that was in the air lands on the felt or the rail. There is no recording of this, so it reuses the cushion recordings (item 113: the new rail hits since 2026-12-02), played lower and duller.",
+    "files": ["rail1.wav", "rail2.wav", "rail3.wav", "rail4.wav", "rail5.wav", "rail6.wav", "rail7.wav", "rail8.wav", "rail9.wav"],
     "quietSpeed": 0.15, "fullSpeed": 2.5, "curve": 0.8, "gain": 0.45,
     "dullHz": 500, "sharpHz": 3000, "rateLow": 0.7, "rateHigh": 0.85
   },
+  "rolling": {
+    "_about": "Item 113 (2026-12-02): the sound of balls rolling on the felt (audio/audio.js updateRolling), made from Jon's six picks as seamless loops. Only balls on the felt (centre within onFeltTolerance metres of resting height) and moving faster than quietSpeed roll; the fastest maxVoices of them are heard. Strength runs 0 to 1 from quietSpeed to fullSpeed (m/s); loudness is gain times strength to the power curve; the pitch runs from rateLow to rateHigh. Each voice is random bits of the loops: bit seconds at full, fade seconds blending into the next.",
+    "files": ["roll1.wav", "roll2.wav", "roll3.wav", "roll4.wav", "roll5.wav", "roll6.wav"],
+    "quietSpeed": 0.03, "fullSpeed": 3, "curve": 1.2, "gain": 0.12,
+    "rateLow": 0.85, "rateHigh": 1.1, "maxVoices": 4, "onFeltTolerance": 0.002,
+    "bit": 0.16, "fade": 0.12
+  },
+  "win": {
+    "_about": "Jon's own win cheer (2026-12-02, WIN CHEER.mp3, made by him; turned up 14.2 dB so its loudest point is at -1 dB, nothing else changed). Played when the win card comes up, on the winner's screen (one PC for everyone: on every win), the same rule as the gold confetti. gain: its loudness.",
+    "files": ["win-cheer.mp3"], "gain": 0.3
+  },
   "offTable": {
-    "_about": "Item 71: now and then a ball that leaves the table is followed by one of Jon's own recordings (glass breaking, a cat crash, two ouches). chance is the share of balls off the table that get one (0.35 = about 1 in 3; it was 0.25 until Jon asked for a tad more). The same recording is never played twice in a row: when the pick equals the one played last, the next in the list is taken. Which ball gets one, and which recording, is worked out from where and how fast that ball left the table, so every player online hears the same thing. delay is the wait in seconds from the ball leaving to the sound (the ball has to reach the floor). gain is the overall loudness; fileGain lifts each recording to about the same peak, because they were recorded quietly.",
-    "files": ["off-glass.mp3", "off-cat.mp3", "off-ouch1.mp3", "off-ouch2.mp3"],
+    "_about": "Item 71: now and then a ball that leaves the table is followed by one of Jon's own recordings (glass breaking, a cat crash, two ouches). chance is the share of balls off the table that get one (0.35 = about 1 in 3; it was 0.25 until Jon asked for a tad more). The same recording is never played twice in a row: when the pick equals the one played last, one of the others is picked at random instead (2026-12-02; before, simply the next in the list). gain was 0.8 until 2026-12-02 (Jon: too loud, half). Which ball gets one, and which recording, is worked out from where and how fast that ball left the table, so every player online hears the same thing. delay is the wait in seconds from the ball leaving to the sound (the ball has to reach the floor). gain is the overall loudness; fileGain lifts each recording to about the same peak, because they were recorded quietly.",
+    "files": ["off-glass-mono.wav", "off-cat-mono.wav", "off-ouch1-mono.wav", "off-ouch2-mono.wav"],
+    "_aboutMono": "Item 32 (2026-12-02, Jon: \"maybe change them to mono first\"): one channel each (left and right averaged), turned up so each keeps the loudness of its stereo original (glass +0.06 dB, cat +2.93, ouch1 +0.29, ouch2 +1.46), so fileGain still fits. The stereo originals are in archive/offtable-stereo-2026-12-02.",
     "fileGain": [3.2, 4.2, 6.9, 5.0],
-    "chance": 0.35, "delay": 0.35, "gain": 0.8
+    "fileKind": ["glass", "cat", "ouch", "ouch"],
+    "_aboutFileKind": "2026-12-02 (Jon: \"dont let those ouches play in a row\"): recordings of the same kind are never played one after the other; after an ouch comes the glass or the cat.",
+    "_aboutMinFlySpeed": "2026-12-03 (Jon: \"only plays when it's a ball thats actualy launch off the table not one that just rolls off the edge\"): no sound for a ball left lying on a rail at the end of a shot, nor for one that left the table slower than this, in metres a second across the floor (a ball dribbling off a rail edge is slow; one that flew off is fast). Raise it if a slow roll-off still sounds, lower it if a real launch stays silent.",
+    "minFlySpeed": 1.0,
+    "chance": 0.35, "delay": 0.35, "gain": 0.25,
+    "_aboutSpace": "Item 32 (Jon, 2026-12-03: \"can you make those sounds directional? so if the ball get flung behind me or infront of me or by my side i hear it from that angle?\"): each recording is placed where its ball reached the floor and heard from the camera (Web Audio panner; the camera is the listener). on: false plays them as before, the same in both ears. panning: HRTF (also gives a sense of ahead and behind, best on headphones) or equalpower (left and right only). Loudness falls with distance (distanceModel inverse): full at refDistance metres and nearer, then refDistance / (refDistance + rolloff x (distance - refDistance)), never quieter than at maxDistance. floorY: the height used if the event gives none.",
+    "space": { "on": true, "panning": "HRTF", "distanceModel": "inverse", "refDistance": 1.5, "rolloff": 0.5, "maxDistance": 12, "floorY": -0.76 }
+  },
+  "music": {
+    "_about": "Item 111: the menu music, Jon's own track. It plays on the title screen (and the lobby and the computer panel there), fading in over fadeIn seconds, and loops. Opening the practice table or a match fades it to silence over fadeOut seconds; back at the title it fades in again from the start. gain is its loudness under the master volume. The browser only lets sound start after a click or key, so on a fresh page it begins at the first click.",
+    "_aboutFile": "2026-12-02: Jon's new menu loop (BackroomBilliardsMenuMusic.mp3, FL Studio), cut to the exact music: 1,465,477 samples (33.231 s, 24 bars of 3/4 at 130 BPM) after the MP3's 1105-sample encoder delay, saved as WAV so no browser adds silence. loopWhole: the whole file is the loop. The old Drunken Waltz is in archive/music-2026-12-02.",
+    "_aboutLevel": "2026-12-02 (Jon: make the file itself quiet so no bugs like that happen): the file is stored at the old gain 0.07 (-23 dB, 24 bit), so gain is 1.0 and nothing can play it louder than that; the full-level file is in archive/music-2026-12-02/menu-loop-full-level.wav.",
+    "file": "audio/music/menu-loop.wav", "loopWhole": true,
+    "gain": 1.0, "fadeIn": 6, "fadeOut": 4, "fadeOff": 0.3
+  },
+  "floorBounce": {
+    "_aboutDirectional": "Item 32 (Jon, 2026-12-02: \"Do the ball falling on the ground too sure\"): the bounces come from where the ball landed, heard from the camera, with the same settings as the off-table recordings (offTable.space). false plays them the same in both ears, as before.",
+    "directional": true,
+    "_about": "2026-12-03 (Jon: \"a ball bouncing outside the table i want to head it bounce off the ground you can just use our hard ball hits for that\"): a ball that falls off the table bounces on the floor, played with the hard ball hit recordings (ball.files; audio.js playFloorBounces). The first landing is at the speed the ball falls with; each bounce comes back at restitution times the speed it landed with, and the next landing follows 2 v / g seconds later, until the speed is under quietSpeed or maxBounces have played. Strength 0 to 1 from quietSpeed to fullSpeed (m/s): loudness gain times strength to the power curve, brighter (dullHz to sharpHz) and higher (rateLow to rateHigh) when harder. dullHz and rateLow sit lower than for a ball hit, so the floor sounds duller and further off. Not on the title screen (no off-table sounds there). Not for a ball left lying on a rail.",
+    "restitution": 0.55,
+    "maxBounces": 6,
+    "quietSpeed": 0.15,
+    "fullSpeed": 5,
+    "curve": 0.8,
+    "gain": 0.55,
+    "dullHz": 900,
+    "sharpHz": 6000,
+    "rateLow": 0.8,
+    "rateHigh": 0.95
+  },
+  "railLand": {
+    "_about": "Item 31 (Jon, 2026-12-03: \"a wooden thunk and rolling sound for when the ball hits/rolls on the railing\"): a ball in the air landing on the wooden rail top. The first knock of the Sound Armoury pack's 'Drop Ball onto Table' takes (tools/sound/make-wood-31.py; review/item31 to listen). Shaped like the other hits: strength 0 to 1 from quietSpeed to fullSpeed (m/s), loudness gain times strength to the power curve, brighter (dullHz to sharpHz) and higher (rateLow to rateHigh) when harder. Before: the cushion recordings (bounce).",
+    "files": ["woodthunk1.wav", "woodthunk2.wav", "woodthunk3.wav", "woodthunk4.wav", "woodthunk5.wav", "woodthunk6.wav", "woodthunk7.wav", "woodthunk8.wav", "woodthunk9.wav", "woodthunk10.wav", "woodthunk11.wav"],
+    "quietSpeed": 0.15,
+    "fullSpeed": 2.5,
+    "curve": 0.8,
+    "gain": 0.5,
+    "dullHz": 700,
+    "sharpHz": 5000,
+    "rateLow": 0.9,
+    "rateHigh": 1.05
+  },
+  "railRolling": {
+    "_about": "Item 31: a ball rolling along the wooden rail top (its centre within rolling.onFeltTolerance of rail top + radius). Seamless loops from the Sound Armoury pack's 'Rolling Ball on Wood' takes, played exactly as the felt roll (rolling: quietSpeed, fullSpeed, curve, bit, fade, maxVoices) with its own gain and pitch range.",
+    "files": ["woodroll1.wav", "woodroll2.wav", "woodroll3.wav", "woodroll4.wav", "woodroll5.wav", "woodroll6.wav", "woodroll7.wav", "woodroll8.wav"],
+    "gain": 0.14,
+    "rateLow": 0.85,
+    "rateHigh": 1.1
+  },
+  "rack": {
+    "_about": "Item 28 (Jon, 2026-12-03: \"lets work on triangle rack sounds\"): the wooden triangle's rattle, one recording cut from the bought Billiards pack's 'balls rack' takes (review/item28 has the four cuts; Jon picked A and B for variety, 2026-12-03, one at random each time). It starts when the triangle lands on the cloth (data/controls.json rackAnim.drop.sec after the show starts) and covers the shuffle. gain: its loudness; on the title it is also times titleDemo.gain.",
+    "files": ["rack1.wav", "rack2.wav"],
+    "gain": 0.45
+  },
+  "titleDemo": {
+    "_about": "2026-12-02 (Jon: \"let 2 CPU play when on the title screen ... with quiter sounds in the background (no off the table ball sounds)\"): the title's game of two computers (titleDemo.js) plays its hits through the same recordings as the game, each at gain times its normal loudness (0.22 is about 13 dB under), at most maxPerTick at once; the rolling sound at rollGain times its normal loudness. No off-the-table sounds and no win cheer on the title. Silent when the sound is off, the address mutes, or the tab is hidden, like every sound.",
+    "gain": 0.22, "rollGain": 0.22, "maxPerTick": 3
   }
 }

@@ -3,6 +3,7 @@ import * as THREE from '../lib/three.module.min.js';
 import { createStage } from './stage.js';
 import { loadedTableStyle } from './tableStyle.js';
 import { createTracks } from './tracks.js';
+import { createRackTriangle } from './rackTriangle.js';
 
 /**
  * What the view is told each frame.
@@ -25,8 +26,11 @@ import { createTracks } from './tracks.js';
  *           shortLines). When it is missing the plain straight lines of `contact` are drawn.
  * @property {{x:number, z:number, ok:boolean}|null} ghost   the cue ball in hand
  * @property {boolean} [peek]        the spacebar is held: lift the camera a little (view behind the ball only)
+ * @property {boolean} [cueThroughRack]  keep the cue at the cue ball while the triangle racks (the title's game only, item 116)
  * @property {number} [lookDelta]    turn the view in place by this much (radians, positive = right) while the balls roll
  * @property {number} [lookDown]     tilt the view down by this much (radians; negative tilts back up, never above level) while the balls roll
+ * @property {{pos:number[], look:number[], fov:number}} [camera]   the camera placed by the caller (the title screen's game of two
+ *           computers, titleDemo.js): from pos looking at look, fov degrees. The game's own table never gives one.
  */
 
 /** A flat strip on the felt between two points. */
@@ -38,6 +42,7 @@ function makeStrip(material) {
 function setStrip(m, x1, z1, x2, z2, width, y) {
   const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
   if (len < 1e-4) { m.visible = false; return; }
+  if (typeof width === 'function') width = 2 * width((x1 + x2) / 2, (z1 + z2) / 2, -dz / len, dx / len);   // note 10
   m.visible = true;
   m.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
   m.scale.set(len, width, 1);
@@ -53,11 +58,14 @@ function makeRibbon(material) {
 /**
  * Builds the ribbon through `pts` (x, z pairs), `width` wide, at height y. Gentle bends get a mitred joint;
  * a sharp turn (a bounce) gets a clean break instead, so the see-through line never doubles up on itself.
+ * `width` may instead be a function (x, z, nx, nz) giving the half width at a point across the direction (nx, nz):
+ * note 10, the line widens far from the camera so it never gets too thin on screen.
  */
 function setRibbon(m, pts, width, y, air, dots) {
   const pieces = air && air.length ? splitAir(pts, air, dots) : [pts];
   const pos = [], idx = [];
-  for (const piece of pieces) addRibbon(pos, idx, piece, width / 2, y);
+  const hw = typeof width === 'function' ? width : () => width / 2;
+  for (const piece of pieces) addRibbon(pos, idx, piece, hw, y);
   m.userData.ok = idx.length > 0;
   m.userData.pieces = pieces.length;
   if (!idx.length) { m.visible = false; return; }
@@ -107,7 +115,10 @@ function splitAir(pts, air, dots) {
   return out;
 }
 
-/** Adds one ribbon through `pts` (x, z pairs) to the position and index lists. */
+/**
+ * Adds one ribbon through `pts` (x, z pairs) to the position and index lists.
+ * @param {(x:number, z:number, nx:number, nz:number) => number} hw   the half width at a point
+ */
 function addRibbon(pos, idx, pts, hw, y) {
   /** @type {number[]} */
   const p = [];
@@ -119,7 +130,7 @@ function addRibbon(pos, idx, pts, hw, y) {
   const n = p.length / 2;
   if (n < 2) return;
   let lastOut = -1;
-  const pair = (x, z, nx, nz, sc) => { pos.push(x + nx * hw * sc, y, z + nz * hw * sc, x - nx * hw * sc, y, z - nz * hw * sc); return pos.length / 3 - 2; };
+  const pair = (x, z, nx, nz, sc) => { const h = hw(x, z, nx, nz) * sc; pos.push(x + nx * h, y, z + nz * h, x - nx * h, y, z - nz * h); return pos.length / 3 - 2; };
   for (let i = 0; i < n; i++) {
     const x = p[2 * i], z = p[2 * i + 1];
     let ax = 0, az = 0, bx = 0, bz = 0;
@@ -178,6 +189,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   const stage = createStage(renderer, geom, T, { cueLength: cueLen, quality: opts.quality || 'high', felt: opts.felt || 'green', marks: tracks, ballCount: opts.ballCount, look: opts.ballLook || null });
   const NB = stage.balls.length;          // 16, or 23 or 30 on the big table (item 42)
   const scene = stage.scene, occ = stage.occ;
+  // the wooden triangle rack's show when the practice table racks again (view/rackTriangle.js; drawing only)
+  const rackAnim = createRackTriangle(scene, { R, cfg: controls.rackAnim, quality: stage.quality, occ });
+  let rackWarm = false;
 
   // aim help
   const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
@@ -197,6 +211,23 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   let aimShown = 'none';                // test only (info): which aim lines the last picture had: 'paths', 'straight' or 'none'
 
   const camera = new THREE.PerspectiveCamera(cam.aimFov, 1, 0.02, 30);
+  // Note 10 (Jon, 2026-12-02: far away "you cant see them at all, well barely"): an aim line is its normal width on the
+  // felt (data/controls.json aimHelp.width), but never thinner on screen than minPx CSS pixels: far from the camera,
+  // or seen at a slant, it widens (up to maxWidth metres). Measured with the camera of the last picture.
+  const lineCfg = Object.assign({ cue: 0.004, after: 0.003, target: 0.004, minPx: 2, maxWidth: 0.03 }, (controls.aimHelp && controls.aimHelp.width) || {});
+  const wA = new THREE.Vector3(), wB = new THREE.Vector3(), wSize = new THREE.Vector2();
+  /** @returns {(x:number, z:number, nx:number, nz:number) => number} the half width at a point, for a line `base` metres wide */
+  const lineWidth = (base, y) => {
+    renderer.getSize(wSize);
+    return (x, z, nx, nz) => {
+      wA.set(x, y, z).project(camera); wB.set(x + nx * 0.01, y, z + nz * 0.01).project(camera);
+      if (wA.z > 1 || wB.z > 1 || wA.z < -1) return base / 2;   // behind the camera
+      const perM = Math.hypot((wB.x - wA.x) * wSize.x / 2, (wB.y - wA.y) * wSize.y / 2) / 0.01;   // CSS pixels a metre
+      const need = perM > 1e-6 ? lineCfg.minPx / perM : lineCfg.maxWidth;
+      return Math.min(Math.max(base, need), Math.max(base, lineCfg.maxWidth)) / 2;
+    };
+  };
+  let lineCamKey = '';   // the camera the paths were last widened for: rebuilt when it moves
   occ.uniforms.occInvView.value = camera.matrixWorld;
   /** @type {'aim'|'top'} */
   let mode = 'aim';
@@ -248,7 +279,36 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   let miniSize = ['small', 'medium', 'large', 'off'].includes(opts.miniSize) ? opts.miniSize : 'medium';   // item 45: this player's choice
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quadScene = new THREE.Scene();
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }));
+  // Jon: "the transparent edges need fixed i still see a dark edge around the corners of our mini table" (2026-12-02).
+  // The dark is the table's own dark wood body, showing past the brass and rails seen from above (deeper in the notches
+  // where the brass meets a rail). A brass border was tried and dropped, a cut worked out from the picture looked blurry;
+  // Jon: "cut back a tiny bit around the entire table ... make it a sharp cut". So the small view is cut to an exact
+  // rounded rectangle, cut metres inside the table's outer edge, its corners following the brass corners' curve
+  // (cornerRound metres, measured), with a one-pixel soft edge; and Jon: "make the entire thing have a little bit of
+  // opacity" (opacity). Numbers: data/controls.json camera.mini cut. Laid on premultiplied (drawn on a see-through ground).
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    transparent: true, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { map: { value: null }, opacity: { value: 1 }, sizeM: { value: new THREE.Vector2(1, 1) }, halfM: { value: new THREE.Vector2(0.5, 0.5) },
+      radius: { value: 0.1 }, pix: { value: 0.01 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D map; uniform float opacity, radius, pix; uniform vec2 sizeM, halfM; varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(map, vUv);
+        vec2 p = (vUv - 0.5) * sizeM;                       // metres from the table's middle
+        vec2 q = abs(p) - halfM + radius;
+        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;   // distance outside the rounded cut
+        float keep = clamp(0.5 - d / pix, 0.0, 1.0);        // sharp: soft over one pixel only
+        vec3 rgb = c.a > 0.0001 ? c.rgb / c.a : vec3(0.0);  // the colour on its own, for the colour curve
+        gl_FragColor = vec4(rgb, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        float a = keep * c.a * opacity;
+        gl_FragColor = vec4(gl_FragColor.rgb * a, a);
+      }`,
+  }));
   quadScene.add(quad);
 
   /** Where the small view goes and how big it is, for this window size. */
@@ -292,7 +352,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     const pr = renderer.getPixelRatio(), rw = Math.max(1, Math.round(w * pr)), rh = Math.max(1, Math.round(h * pr));
     if (!miniRT) {
       miniRT = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, samples: 4 });
-      quad.material.map = miniRT.texture; quad.material.needsUpdate = true;
+      quad.material.uniforms.map.value = miniRT.texture;
     } else if (miniRT.width !== rw || miniRT.height !== rh) miniRT.setSize(rw, rh);
     // the camera straight above the middle, high enough that the whole table fits
     miniCam.aspect = w / h;
@@ -326,7 +386,12 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   }
   /** Lay the small picture over its corner, this much faded in (0 to 1). */
   function drawMiniOverlay(alpha) {
-    quad.material.opacity = alpha;
+    const u = quad.material.uniforms;
+    const ct = mc.cut || {}, m = mc.tableMargin, cut = ct.inset ?? 0.02;
+    const sx = 2 * ((mini.wide ? oz : ox) + m), sy = 2 * ((mini.wide ? ox : oz) + m);   // metres across the picture
+    u.sizeM.value.set(sx, sy); u.halfM.value.set(sx / 2 - m - cut, sy / 2 - m - cut);
+    u.radius.value = Math.max(0.001, (ct.cornerRound ?? 0.11) - cut); u.pix.value = sx / (mini.w * renderer.getPixelRatio());
+    u.opacity.value = alpha * (ct.opacity ?? 0.85);
     const auto = renderer.autoClear, size = renderer.getSize(vTmp2);
     renderer.autoClear = false;
     renderer.setViewport(mini.x, mini.y, mini.w, mini.h);
@@ -356,6 +421,45 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
    * Drawing only: the shot sent to the rules keeps its own angle.
    */
   function clearRail(tx, ty, tz, dirX, dirZ, tanE) {
+    return Math.max(clearRailOnly(tx, ty, tz, dirX, dirZ, tanE), clearBalls(tx, ty, tz, dirX, dirZ, tanE));
+  }
+
+  /**
+   * Item 33 (Jon, 2026-12-03): the cue no longer passes through a ball lying behind the cue ball: it is drawn steep
+   * enough to pass over it (drawing only, like the rail; the shot keeps its own angle, so a crowded cue ball is never
+   * blocked). For each ball near the cue's line: the smallest tangent at which the cue's centre line stays a cue
+   * radius plus a ball radius (and a hair) from the ball's centre, found by halving. Capped like the rail.
+   */
+  function clearBalls(tx, ty, tz, dirX, dirZ, tanE) {
+    const ms = stage.balls, radiusAt = stage.cue.userData.radiusAt;
+    let t = tanE;
+    for (let i = 1; i < ms.length; i++) {
+      const m = ms[i];
+      if (!m || !m.visible) continue;
+      const cx = m.position.x - tx, cy = m.position.y - ty, cz = m.position.z - tz;
+      const s = -(cx * dirX + cz * dirZ);                 // along the cue, from the tip back toward the butt
+      if (s <= 0 || s > cueLen + R) continue;
+      const side = Math.abs(cx * dirZ - cz * dirX);
+      if (side > R + 0.016) continue;                     // nowhere near the cue
+      const clear = tt => {                               // does the cue at tangent tt pass the ball?
+        const c = 1 / Math.sqrt(1 + tt * tt), sn = tt * c;
+        const ux = -dirX * c, uy = sn, uz = -dirZ * c;   // the cue's way from the tip to the butt
+        const a = cx * ux + cy * uy + cz * uz;
+        const d2 = cx * cx + cy * cy + cz * cz - a * a;
+        const rr = R + radiusAt(Math.max(0, a)) + 0.003;
+        return a < 0 || d2 >= rr * rr;
+      };
+      if (clear(t)) continue;
+      let lo = t, hi = 2.14;
+      if (!clear(hi)) { t = hi; continue; }
+      for (let k = 0; k < 18; k++) { const mid = (lo + hi) / 2; if (clear(mid)) hi = mid; else lo = mid; }
+      t = hi;
+    }
+    return Math.min(t, Math.max(tanE, 2.14));
+  }
+
+  /** The rail part of clearRail (as before item 33). */
+  function clearRailOnly(tx, ty, tz, dirX, dirZ, tanE) {
     if (Math.abs(tx) > hw || Math.abs(tz) > hl) return tanE;
     const bx = -dirX, bz = -dirZ;
     const cross = (lx, lz) => {
@@ -382,6 +486,32 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     return Math.min(t, Math.max(tanE, 2.14));   // never steeper than about 65 degrees
   }
 
+  /**
+   * Item 33 (Jon, 2026-12-03: "kind of go seethrough so we can see ahead of us, but the end of teh stick where it hits
+   * the ball kind of fades to whole"): while the cue is drawn lifted over the rail or a ball it turns see-through, solid
+   * for solidLen metres from the tip and fading to minAlpha over the next fadeLen metres (data/controls.json
+   * cue.liftFade). The cue model's tip is at its origin and the butt along +Z, so the distance from the tip is the
+   * model's own z.
+   * @param {THREE.Material} m
+   */
+  function liftFadePatch(m) {
+    const lf = controls.cue.liftFade;
+    m.transparent = true;
+    m.onBeforeCompile = shader => {
+      shader.uniforms.cueFade = cueFade;
+      shader.uniforms.cueAlpha = cueAlpha;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vCueZ;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCueZ = position.z;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vCueZ;\nuniform float cueFade;\nuniform float cueAlpha;')
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a *= cueAlpha * (1.0 - cueFade * ' + (1 - lf.minAlpha).toFixed(4) +
+          ' * smoothstep(' + lf.solidLen.toFixed(4) + ', ' + (lf.solidLen + lf.fadeLen).toFixed(4) + ', vCueZ));');
+    };
+    m.customProgramCacheKey = () => 'cueLiftFade';
+    m.needsUpdate = true;
+  }
+
   // Item 81: the camera behind the ball no longer rises with a raised cue (cam.followCue), so the butt of the cue can
   // come right up to the lens and fill the picture. When the cue's line passes within cam.cueCut.within of the
   // camera, the part of the cue nearer the camera than cam.cueCut.depth (along the way the camera looks) is not drawn.
@@ -392,7 +522,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   function updateCueCut(dt) {
     const cue = stage.cue, cfg = cam.cueCut;
     if (cue && cue !== cueCutFor) {   // a new cue model (first picture, or the quality changed): give its materials the cut
-      cue.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [cueCut]; });
+      cue.traverse(o => { if (o.material) for (const m of [].concat(o.material)) { m.clippingPlanes = [cueCut]; liftFadePatch(m); } });
       cueCutFor = cue;
     }
     let want = 0;
@@ -403,12 +533,25 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (along > 0 && along < cueLen + 0.1 && Math.sqrt(Math.max(0, cutV.lengthSq() - along * along)) < cfg.within) want = 1;
     }
     cueCutOn += (want - cueCutOn) * Math.min(1, Math.max(0, dt) * (cfg ? cfg.ease : 10));
+    // item 33: the lifted cue's see-through, eased in and out; none in the view from above
+    const lf = controls.cue.liftFade, wantFade = cue && cue.visible && mode !== 'top' ? cueLiftWant : 0;
+    cueFade.value += (wantFade - cueFade.value) * Math.min(1, Math.max(0, dt) * lf.ease);
+    cueLiftWant = 0;
     camera.getWorldDirection(cutDir);
     cueCut.normal.copy(cutDir);
     cueCut.constant = -(cutDir.dot(camera.position) + (cfg ? cfg.depth * cueCutOn : 0));
   }
 
   const lifted = { sin: 0, cos: 1 };
+  // item 33: how far the drawn cue is lifted over the rail or a ball (0 to 1, set by placeCue each picture) and the
+  // see-through it shows now (eased toward that in updateCueCut)
+  let cueLiftWant = 0;
+  // item 120: the lift shown now above the aimed slant (a tangent), its speed, and whether the next cue takes it at once
+  let liftExtra = 0, liftVel = 0, liftSnap = true;
+  const cueFade = { value: 0 };
+  // item 29: how far the cue has come in at the start of a turn (0 to 1), and the see-through that gives
+  let cueAppear = 0;
+  const cueAlpha = { value: 1 };
   function placeCue(bx, by, bz, f, gap) {
     const cue = stage.cue;
     let es = f.elevSin, ec = f.elevCos;
@@ -426,7 +569,27 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         // drawn back. Drawing back slides the cue along the same line, so the angle must not change with the pull
         // (it used to: the nearer the drawn-back tip came to the rail, the steeper the cue was drawn, and it flew up).
         const g0 = reach + controls.cue.restGap;
-        const t0 = es / Math.max(1e-6, ec), t1 = clearRail(hx - tx * g0, Math.max(hy - ty * g0, 0.007), hz - tz * g0, f.dirX, f.dirZ, t0);
+        let qx = hx - tx * g0, qy = Math.max(hy - ty * g0, 0.007), qz = hz - tz * g0;
+        // item 119 (Jon, 2026-12-02: "the cue stick is still going through the railing"): with the cue ball against the
+        // cushion the resting tip is already over the cushion, and the rail was then not looked at all (no lift: the cue
+        // ran 14 mm into the rail). Then the rail is measured from where the tip meets the ball instead.
+        if (Math.abs(qx) > hw || Math.abs(qz) > hl) { qx = hx; qy = hy; qz = hz; }
+        const t0 = es / Math.max(1e-6, ec), want = clearRail(qx, qy, qz, f.dirX, f.dirZ, t0);
+        // item 120 (Jon, 2026-12-02: "when the cue stick goes up and over a ball ... make it go straight up smoother not
+        // so sharp/fast ... but dont make it laggy/slow"): the lift above the aimed slant eases to where it is needed
+        // (a smooth start and a smooth stop, about cue.liftSmoothSec) instead of jumping there in one picture. A cue
+        // just coming in takes its lift at once; a picture with no time (the strike's follow-through) keeps it.
+        const extraWant = Math.max(0, want - t0), dtL = Math.max(0, Math.min(0.1, f.dt || 0));
+        if (liftSnap) { liftExtra = extraWant; liftVel = 0; liftSnap = false; }
+        else if (dtL > 0) {
+          const w = 2 / Math.max(0.01, controls.cue.liftSmoothSec || 0.12), x = w * dtL, k = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+          const change = liftExtra - extraWant, tmp = (liftVel + w * change) * dtL;
+          liftVel = (liftVel - w * tmp) * k;
+          const next = extraWant + (change + tmp) * k;
+          if ((extraWant - liftExtra > 0) === (next > extraWant)) { liftExtra = extraWant; liftVel = 0; } else liftExtra = next;
+        }
+        const t1 = t0 + liftExtra;
+        cueLiftWant = Math.max(cueLiftWant, Math.min(1, (t1 - t0) / Math.max(1e-6, controls.cue.liftFade.fullAtTan)));
         if (t1 <= t0 + 1e-6) break;
         ec = 1 / Math.sqrt(1 + t1 * t1); es = t1 * ec;
       }
@@ -742,7 +905,21 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     /** Items 52 and 55: the balls' look, at once. @param {import('./textures.js').BallLook|null} look */
     setBallLook(look) { stage.setBallLook(look); },
     /** Picture quality. @param {'low'|'medium'|'high'} name */
-    setQuality(name) { stage.setQuality(name); miniWarm = false; resize(); },
+    setQuality(name) { stage.setQuality(name); rackAnim.setQuality(stage.quality); miniWarm = false; rackWarm = false; resize(); },
+    /**
+     * The wooden triangle rack's show round a fresh rack (practice; drawing only). Only a 15-ball rack is a triangle.
+     * @param {{id:number, x:number, z:number, where?:string}[]} balls  the game's balls as the rules racked them
+     * @param {() => void} [done]
+     * @returns {boolean} whether it plays
+     */
+    playRackAnim(balls, done) {
+      const rack = balls.filter(b => b.id !== 0 && (!b.where || b.where === 'table')).map(b => ({ id: b.id, x: b.x, z: b.z }));
+      return rackAnim.play(rack, done);
+    },
+    /** The rack's show is playing (no shot may be taken). */
+    racking() { return rackAnim.active; },
+    /** Ends the rack's show at once. */
+    stopRackAnim() { rackAnim.stop(); },
     snapCamera() { snap = true; },
     /**
      * What happened in a tick of the rules: a ball dropping into a pocket, and the track a hard shot leaves on the felt.
@@ -902,6 +1079,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
           if (!d || d.pi !== b.pocket) { forget(i); restIn(i, b.pocket); }
         } else forget(i);
       }
+      // the rack's shuffle moves the carried balls as drawn (never in the rules); 0 offset outside the shuffle
+      rackAnim.update(f.dt);
+      rackAnim.applyTo(balls);
       stepPockets(f.dt);
       for (let i = 0; i < NB; i++) {
         const b = st.balls[i], m = balls[i];
@@ -915,6 +1095,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       }
       const cb = st.balls[0], cbm = balls[0];
       const aiming = st.phase === 'aim' && cb.where === 'table';
+      // while the rack is shown no shot can be taken: no cue and no aim lines (the camera behaves as before). The title's
+      // game keeps its cue at the cue ball through the rack (item 116, Jon, 2026-12-02: "keep teh cue stick at teh cue ball at start")
+      const cueUp = aiming && (!rackAnim.active || !!f.cueThroughRack);
 
       // cue
       lifted.sin = f.elevSin; lifted.cos = f.elevCos;
@@ -923,27 +1106,37 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         const g = Math.max(0, strike.gap * (1 - strike.t / 0.05));
         placeCue(strike.bx, strike.by, strike.bz, strike.f, g - Math.min(0.02, strike.t * 0.4));
         if (strike.t > 0.45) strike = null;
-      } else if (aiming) {
+        cueAppear = 1; cueAlpha.value = 1;
+      } else if (cueUp) {
         placeCue(cbm.position.x, cbm.position.y, cbm.position.z, f, controls.cue.restGap + f.pull * controls.cue.pullDistance);
-      } else { stage.cue.visible = false; occ.setCue(0, 0, 0, 0, 0, 0, 0, 0); }
+        // item 29 (Jon, 2026-12-03: "can we have the cue stick kind of drop down and fade in better not just appear out of
+        // no where?"): a turn's cue comes down from appear.drop metres above its place and fades in over appear.sec
+        const ap = controls.cue.appear;
+        cueAppear = Math.min(1, cueAppear + Math.max(0, f.dt || 0) / ap.sec);
+        const u = cueAppear * cueAppear * (3 - 2 * cueAppear);
+        stage.cue.position.y += ap.drop * (1 - u) * (1 - u);
+        cueAlpha.value = u;
+        if (u < 0.6) occ.setCue(0, 0, 0, 0, 0, 0, 0, 0);   // its shadow only once it is mostly there
+      } else { stage.cue.visible = false; occ.setCue(0, 0, 0, 0, 0, 0, 0, 0); cueAppear = 0; cueAlpha.value = 0; liftSnap = true; }
 
       // aim help
-      const c = aiming && f.aimHelp !== 'none' ? f.contact : null;
+      const c = cueUp && f.aimHelp !== 'none' ? f.contact : null;
       // item 60: the short and the full aim help both draw the look-ahead's lines (the short one gets them cut short:
       // no cue ball line after the contact, a short hint of the hit ball's way)
-      const pv = aiming && f.aimHelp !== 'none' && f.preview && f.preview.ok ? f.preview : null;
+      const pv = cueUp && f.aimHelp !== 'none' && f.preview && f.preview.ok ? f.preview : null;
       cueLine.visible = targetLine.visible = glanceLine.visible = ring.visible = false;
       cuePath.visible = cueAfterPath.visible = targetPath.visible = false;
       aimShown = pv ? 'paths' : c && c.kind !== 'none' ? 'straight' : 'none';
       if (pv) {
         // the real paths from the look-ahead (items 40 and 60); the view only draws what the rules worked out
         const y = 0.0015;
-        if (pv !== shownPreview) {
-          shownPreview = pv;
-          // item 48: dotted where the ball is in the air
-          setRibbon(cuePath, pv.cueLine, 0.004, y, pv.cueLineAir, dotsCfg);
-          setRibbon(cueAfterPath, pv.cueAfter, 0.003, y, pv.cueAfterAir, dotsCfg);
-          setRibbon(targetPath, pv.targetLine, 0.004, y, pv.targetLineAir, dotsCfg);
+        const e = camera.matrixWorld.elements, key = e.map(v => v.toFixed(4)).join(',') + camera.fov + ',' + renderer.getSize(wSize).x + 'x' + wSize.y;
+        if (pv !== shownPreview || key !== lineCamKey) {
+          shownPreview = pv; lineCamKey = key;
+          // item 48: dotted where the ball is in the air; note 10: widened far away
+          setRibbon(cuePath, pv.cueLine, lineWidth(lineCfg.cue, y), y, pv.cueLineAir, dotsCfg);
+          setRibbon(cueAfterPath, pv.cueAfter, lineWidth(lineCfg.after, y), y, pv.cueAfterAir, dotsCfg);
+          setRibbon(targetPath, pv.targetLine, lineWidth(lineCfg.target, y), y, pv.targetLineAir, dotsCfg);
         }
         cuePath.visible = !!cuePath.userData.ok;
         cueAfterPath.visible = !!cueAfterPath.userData.ok;
@@ -951,19 +1144,19 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
         if (pv.kind !== 'none') { ring.visible = true; ring.position.set(pv.x, y, pv.z); }
       } else if (c && c.kind !== 'none') {
         const y = 0.0015, full = f.aimHelp === 'full';
-        setStrip(cueLine, cb.x + f.dirX * R, cb.z + f.dirZ * R, c.x, c.z, 0.004, y);
+        setStrip(cueLine, cb.x + f.dirX * R, cb.z + f.dirZ * R, c.x, c.z, lineWidth(lineCfg.cue, y), y);
         ring.visible = true; ring.position.set(c.x, y, c.z);
         if (c.kind === 'ball') {
           const tb = st.balls[c.ballId];
           const tl = clipLength(tb.x, tb.z, c.targetDirX, c.targetDirZ, geom.halfW, geom.halfL, full ? 1.6 : shortLen + R);
-          setStrip(targetLine, tb.x + c.targetDirX * R, tb.z + c.targetDirZ * R, tb.x + c.targetDirX * tl, tb.z + c.targetDirZ * tl, 0.004, y);
+          setStrip(targetLine, tb.x + c.targetDirX * R, tb.z + c.targetDirZ * R, tb.x + c.targetDirX * tl, tb.z + c.targetDirZ * tl, lineWidth(lineCfg.target, y), y);
           if (full) {
             const gl = clipLength(c.x, c.z, c.cueDirX, c.cueDirZ, geom.halfW, geom.halfL, 0.8);
-            setStrip(glanceLine, c.x + c.cueDirX * R, c.z + c.cueDirZ * R, c.x + c.cueDirX * gl, c.z + c.cueDirZ * gl, 0.003, y);
+            setStrip(glanceLine, c.x + c.cueDirX * R, c.z + c.cueDirZ * R, c.x + c.cueDirX * gl, c.z + c.cueDirZ * gl, lineWidth(lineCfg.after, y), y);
           }
         } else if (c.kind === 'cushion' && full) {
           const gl = clipLength(c.x, c.z, c.cueDirX, c.cueDirZ, geom.halfW - R, geom.halfL - R, 1.2);
-          setStrip(glanceLine, c.x, c.z, c.x + c.cueDirX * gl, c.z + c.cueDirZ * gl, 0.003, y);
+          setStrip(glanceLine, c.x, c.z, c.x + c.cueDirX * gl, c.z + c.cueDirZ * gl, lineWidth(lineCfg.after, y), y);
         }
       }
 
@@ -974,8 +1167,14 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
 
       // camera
       stage.stepChalk(f.dt);   // item 88: the chalk cubes in their holders
-      if (mode !== 'top' || debugCam) setOffset(camera, 0, 0, 0, 0);   // the view offset is only for the view from above
-      if (debugCam && debugCamera()) {
+      if (mode !== 'top' || debugCam || f.camera) setOffset(camera, 0, 0, 0, 0);   // the view offset is only for the view from above
+      if (f.camera) {
+        // the title screen's camera (titleDemo.js), placed by the caller
+        const c = f.camera;
+        if (camera.fov !== c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
+        camera.up.set(0, 1, 0);
+        camera.position.set(c.pos[0], c.pos[1], c.pos[2]); camera.lookAt(c.look[0], c.look[1], c.look[2]);
+      } else if (debugCam && debugCamera()) {
         // test only
       } else if (mode === 'top') {
         placeTopCamera(camera);
@@ -1114,9 +1313,10 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       if (jx || jz) { camera.position.x -= jx; camera.position.z -= jz; camera.updateMatrixWorld(); }
 
       // the small view from above: only while the balls roll and the main view is behind the ball
-      const wantMini = mode === 'aim' && !debugCam && !f.watch && st.phase === 'rolling' && mini.w > 0 && !miniBlocked && miniSize !== 'off';
+      const wantMini = mode === 'aim' && !debugCam && !f.camera && !f.watch && st.phase === 'rolling' && mini.w > 0 && !miniBlocked && miniSize !== 'off';
       miniFade = wantMini ? Math.min(1, miniFade + f.dt / Math.max(0.01, mc.fadeIn)) : Math.max(0, miniFade - f.dt / Math.max(0.01, mc.fadeOut));
       if (!miniWarm && frames >= 2) { drawMiniPicture(); miniWarm = true; }   // build its shaders now, not on the first shot
+      if (!rackWarm && frames >= 2) { rackAnim.warm(renderer, camera); rackWarm = true; }   // the rack's shader, before its first show
       if (miniFade > 0) {
         const a = miniFade * miniFade * (3 - 2 * miniFade);
         drawMiniPicture();
@@ -1133,12 +1333,20 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       frames++;
     },
 
+    /**
+     * Item 32: where the camera is and which way it looks, for the sound (the off-table recordings are heard from here).
+     * @returns {{pos:number[], fwd:number[], up:number[]}}
+     */
+    cameraPose() {
+      const f = camera.getWorldDirection(new THREE.Vector3()), u = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      return { pos: [camera.position.x, camera.position.y, camera.position.z], fwd: [f.x, f.y, f.z], up: [u.x, u.y, u.z] };
+    },
     info() {
       return { quality: stage.quality, felt: stage.felt, tableStyle: stage.tableStyle, ballLook: stage.look, ballWear: stage.wear, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },
-        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), drops: [...drops.values()].filter(d => !d.placed).length, pile: [...drops].map(([i, d]) => ({ ball: i, pocket: d.pi, x: +d.x.toFixed(4), y: +d.y.toFixed(4), z: +d.z.toFixed(4), gone: d.gone, still: d.asleep })), nudges: joltCount, jolt: joltNow, watch: wasWatch, backedAway: backE, rollSeconds: rollT, chalk: stage.chalkInfo(),
+        peek: peekX, lookDeg: lookYaw * 180 / Math.PI, lookDownDeg: lookTilt * 180 / Math.PI, tracks: tracks.count(), rack: rackAnim.info(), drops: [...drops.values()].filter(d => !d.placed).length, pile: [...drops].map(([i, d]) => ({ ball: i, pocket: d.pi, x: +d.x.toFixed(4), y: +d.y.toFixed(4), z: +d.z.toFixed(4), gone: d.gone, still: d.asleep })), nudges: joltCount, jolt: joltNow, watch: wasWatch, backedAway: backE, rollSeconds: rollT, chalk: stage.chalkInfo(), cueIn: { appear: +cueAppear.toFixed(3), alpha: +cueAlpha.value.toFixed(3), lift: +cueFade.value.toFixed(3), y: stage.cue ? +stage.cue.position.y.toFixed(4) : 0 }, cueLine: stage.cue && stage.cue.visible ? { tip: stage.cue.position.toArray().map(n => +n.toFixed(4)), toButt: stage.cue.getWorldDirection(new THREE.Vector3()).toArray().map(n => +n.toFixed(4)), liftSin: +lifted.sin.toFixed(4), rail: { hw, hl, ox, oz, hN, hT, depth } } : null,
         aim: { shown: aimShown, pieces: [cuePath, cueAfterPath, targetPath].map(m => (m.visible ? m.userData.pieces || 1 : 0)),lines: [cueLine, targetLine, glanceLine, ring].map(m => (m.visible ? [m.position.x, m.position.z, m.scale.x, m.rotation.z].map(n => Math.round(n * 1e6) / 1e6) : null)) },
         camera: [camera.position.x, camera.position.y, camera.position.z] };
     },
@@ -1150,6 +1358,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       for (const m of [cuePath, cueAfterPath, targetPath]) m.geometry.dispose();
       lineMat2.dispose(); hintMat2.dispose();
       tracks.dispose();
+      rackAnim.dispose();
       stage.dispose(); renderer.dispose();
     },
   };

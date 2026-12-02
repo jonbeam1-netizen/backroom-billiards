@@ -5,6 +5,5 @@
 Play it: https://jonbeam1-netizen.github.io/backroom-billiards/
 
 - Mouse and keyboard, on a PC.
-- The sounds and the code libraries are listed in [CREDITS.md](CREDITS.md).
 
 Backroom Billiards, its name, art and code are original work. All rights reserved.

@@ -124,6 +124,42 @@ export function bindTextField(el, o) {
 }
 
 /**
+ * Item 16 (Jon, 2026-12-02: "i cant click on a letter to change it if i mess up i have to only backspace"): the join
+ * code's boxes. A click on a box selects it, typing fills the selected box and moves on, the arrow keys move, Backspace
+ * clears the selected box (or the one before it when it is empty), Delete clears it. Pasting, or a phone keyboard that
+ * sends no keys, fills the boxes from the start. The unseen text field `el` lies over the boxes and takes the keyboard.
+ * @param {HTMLInputElement} el
+ * @param {() => Element[]} tiles   the boxes, left to right (looked up on each click)
+ * @param {{length:number, clean:(text:string)=>string, onChange:(slots:string[], cur:number)=>void, onEnter:()=>void}} o
+ * @returns {{set:(text:string)=>void}}
+ */
+export function bindCodeField(el, tiles, o) {
+  const n = o.length, slots = new Array(n).fill('');
+  let cur = 0;
+  const emit = () => { el.value = slots.join(''); o.onChange(slots.slice(), cur); };
+  const set = text => { const c = o.clean(text); for (let i = 0; i < n; i++) slots[i] = c[i] || ''; cur = Math.min(c.length, n - 1); emit(); };
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); o.onEnter(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;   // paste and the like: below
+    if (e.key === 'ArrowLeft' || e.key === 'Home') { e.preventDefault(); cur = e.key === 'Home' ? 0 : Math.max(0, cur - 1); emit(); return; }
+    if (e.key === 'ArrowRight' || e.key === 'End') { e.preventDefault(); cur = e.key === 'End' ? n - 1 : Math.min(n - 1, cur + 1); emit(); return; }
+    if (e.key === 'Backspace') { e.preventDefault(); if (slots[cur]) slots[cur] = ''; else if (cur > 0) { cur--; slots[cur] = ''; } emit(); return; }
+    if (e.key === 'Delete') { e.preventDefault(); slots[cur] = ''; emit(); return; }
+    if (e.key.length === 1) { e.preventDefault(); const ch = o.clean(e.key); if (!ch) return; slots[cur] = ch; if (cur < n - 1) cur++; emit(); }
+  });
+  el.addEventListener('paste', e => { e.preventDefault(); set((e.clipboardData && e.clipboardData.getData('text')) || ''); });
+  el.addEventListener('input', () => set(el.value));   // a phone keyboard that sends no keys
+  // the field covers the boxes: which box is under the pointer
+  el.addEventListener('pointerdown', e => {
+    const ts = tiles();
+    let best = 0, bestD = Infinity;
+    ts.forEach((t, i) => { const r = t.getBoundingClientRect(), d = Math.abs(e.clientX - (r.left + r.right) / 2); if (d < bestD) { bestD = d; best = i; } });
+    cur = best; emit();
+  });
+  return { set };
+}
+
+/**
  * @typedef {Object} InputFrame
  * @property {number} aimDelta     how far to turn the aim this frame, radians (positive = to the right)
  * @property {number} pull         how far the cue is drawn back, 0 to 1
@@ -181,7 +217,7 @@ export function createInput(target, controls) {
   let shoot = null;
   /** @type {string[]} */
   let pressed = [];
-  const keyNames = { v: 'switchView', V: 'switchView' };
+  const keyNames = { v: 'switchView', V: 'switchView', r: 'rack', R: 'rack' };   // R: rack again (practice only; Jon, 2026-12-02)
   /** W A S D: the way each key points on the screen (up = away from the camera / up the screen). */
   const WASD = { w: 'up', W: 'up', s: 'down', S: 'down', a: 'left', A: 'left', d: 'right', D: 'right' };
 
@@ -426,7 +462,9 @@ export function createInput(target, controls) {
       fineLock = !fineLock;
       if (onFineToggle) onFineToggle(fineLock);
     }
-    else if (!e.repeat && keyNames[e.key] && mode !== 'off') pressed.push(keyNames[e.key]);
+    // item 118 (Jon, 2026-12-02: "pressing R in practice doesnt rerack" ... "when balls are rolling let me rerack"): R
+    // also counts while the balls roll (the input is 'off' then); the table decides whether it may rack (practice only)
+    else if (!e.repeat && keyNames[e.key] && (mode !== 'off' || (keyNames[e.key] === 'rack' && tableOn && !paused))) pressed.push(keyNames[e.key]);
   });
   window.addEventListener('keyup', e => {
     // a button that has focus is clicked when the spacebar comes up: stop that too

@@ -27,6 +27,18 @@
   }
 
   /* the parts at the table (#hud): hud.css (item 69 stage 2) */
+  /* note 3 (Jon, 2026-12-02): the loading screen, in the page itself so it shows before anything else loads (the
+     drawing: boot.js, a small plain script); main.js fades it out, then the black lifts off the game */
+  #boot { position: fixed; inset: 0; z-index: 10000; background: #000; display: grid; place-items: center; transition: opacity 1.4s ease; }
+  #boot.lift { opacity: 0; pointer-events: none; }
+  #boot .inner { display: grid; justify-items: center; gap: 1.8rem; transition: opacity .5s ease; }
+  #boot.out .inner { opacity: 0; }
+  /* items 34 and 35 (Jon, 2026-12-03): the game's own 8-ball rolls round a little square of felt in a wooden rail,
+     leaving a white chalk line behind it, drawn in a canvas by the small script after #boot; "Loading" thicker and bigger */
+  #boot canvas { width: min(300px, 70vmin); height: min(300px, 70vmin); display: block; }
+  #boot .word { font: 700 1.6rem/1 Georgia, serif; letter-spacing: .3em; text-transform: uppercase; color: #d4ad55; padding-left: .3em;
+    text-shadow: 0 1px 0 rgba(0,0,0,.6); animation: boot-glow 2.4s ease-in-out infinite; }
+  @keyframes boot-glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 </style>
 <!-- item 69 stage 1: the look of the menu screens (title, join, lobby, Play the computer, settings) -->
 <link rel="stylesheet" href="./menus.css">
@@ -34,6 +46,8 @@
 <link rel="stylesheet" href="./hud.css">
 </head>
 <body>
+<div id="boot"><div class="inner"><canvas id="bootTable" aria-hidden="true"></canvas><div class="word">Loading</div></div></div>
+<script src="./boot.js" data-ball="data:image/png;base64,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"></script>
 <canvas id="scene"></canvas>
 <canvas id="game" hidden></canvas>
 <div id="hud" hidden>
@@ -139,6 +153,7 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1.8 12c2.9-4.7 6.3-7 10.2-7s7.3 2.3 10.2 7c-2.9 4.7-6.3 7-10.2 7S4.7 16.7 1.8 12z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3.3" fill="currentColor"/></symbol>
     <symbol id="i-nudge" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5v6.5M9.6 4.9L12 2.5l2.4 2.4M12 21.5V15M9.6 19.1l2.4 2.4 2.4-2.4M2.5 12H9M4.9 9.6L2.5 12l2.4 2.4M21.5 12H15M19.1 9.6l2.4 2.4-2.4 2.4"/></g></symbol>
     <symbol id="i-off" viewBox="0 0 24 24"><path d="M1.5 20h12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 20v-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="6" cy="16.6" r="3" fill="currentColor"/><path d="M8.5 13.2C11 6 17.5 4.5 20.6 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.2 1.8" stroke-linecap="round"/><path d="M17.6 10.6l3.1 1.5 1-3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18.2V5.6l11-2.4v12.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><ellipse cx="6.4" cy="18.4" rx="3" ry="2.4" fill="currentColor"/><ellipse cx="17.4" cy="15.8" rx="3" ry="2.4" fill="currentColor"/></symbol>
     <symbol id="i-volume" viewBox="0 0 24 24"><g fill="currentColor"><rect x="2" y="16" width="3.2" height="5" rx=".6"/><rect x="7.2" y="12.5" width="3.2" height="8.5" rx=".6"/><rect x="12.4" y="8.5" width="3.2" height="12.5" rx=".6"/><rect x="17.6" y="4" width="3.2" height="17" rx=".6" opacity=".45"/></g></symbol>
     <symbol id="i-turn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8.3" y="7" width="7.4" height="12" rx="3.7"/><path d="M12 7v3.4"/><path d="M5.2 9.5a8 8 0 0 0 0 7M3 12.2l2.2-2.7 2.3 2.4M18.8 9.5a8 8 0 0 1 0 7M21 12.2l-2.2-2.7-2.3 2.4"/></g></symbol>
     <symbol id="i-fine" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></g><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
@@ -182,7 +197,6 @@
         <header class="crest">
           <div class="eyebrow welcome">Welcome to the back room</div>
           <h1 class="th1"><span class="gold-text">Backroom Billiards</span></h1>
-          <p class="sub tagline">8-ball for two to four</p>
           <div class="crest-rule"><i></i><i></i><i></i></div>
         </header>
         <div class="ghead"><i></i>Play with friends</div>
@@ -196,14 +210,12 @@
           </button>
           <button class="tile" id="hostBtn" type="button">
             <span class="medal"><svg><use href="#i-host"/></svg></span>
-            <span class="tname">Host online game</span>
-            <span class="tdesc">Get a join code and invite up to three friends.</span>
+            <span class="tname">Host Game</span>
             <svg class="chev"><use href="#i-chev"/></svg>
           </button>
           <button class="tile" id="joinBtn" type="button">
             <span class="medal"><svg><use href="#i-join"/></svg></span>
-            <span class="tname">Join online game</span>
-            <span class="tdesc">Type in the code from your friend.</span>
+            <span class="tname">Join Game</span>
             <svg class="chev"><use href="#i-chev"/></svg>
           </button>
         </div>
@@ -211,14 +223,12 @@
         <div class="tiles">
           <button class="tile" id="cpuBtn" type="button">
             <span class="medal"><svg><use href="#i-cpu"/></svg></span>
-            <span class="tname">Play the computer</span>
-            <span class="tdesc">A match against the computer, on this PC.</span>
+            <span class="tname">Versus Computer</span>
             <svg class="chev"><use href="#i-chev"/></svg>
           </button>
           <button class="tile" id="practiceBtn" type="button">
             <span class="medal"><svg><use href="#i-practice"/></svg></span>
-            <span class="tname">Practice alone</span>
-            <span class="tdesc">A table to yourself. Try any shot.</span>
+            <span class="tname">Practice</span>
             <svg class="chev"><use href="#i-chev"/></svg>
           </button>
         </div>
@@ -226,6 +236,8 @@
           <button class="btn-quiet" id="settingsBtn" type="button"><svg><use href="#i-gear"/></svg>Settings</button>
           <!-- main.js writes the word and the second line -->
           <button class="btn-quiet" id="muteBtn" type="button"><svg><use href="#i-sound"/></svg><span class="mtext">Sound: <b id="muteWord">on</b><span class="mwhy" id="muteWhy" hidden>(muted by the address)</span></span><i class="jewel"></i></button>
+          <!-- item 111: the menu music on or off (main.js writes the word) -->
+          <button class="btn-quiet" id="musicBtn" type="button"><svg><use href="#i-music"/></svg><span class="mtext">Menu music: <b id="musicWord">on</b></span><i class="jewel"></i></button>
           <div id="stamp"></div>
         </footer>
       </div>
@@ -274,7 +286,7 @@
         </ol>
       </section>
       <section class="mright">
-        <div class="set-head"><span class="eyebrow">Host settings</span><span class="who-sees" id="lobbyNote"></span></div>
+        <div class="set-head"><span class="set-title"><span class="gold-text">Host Settings</span></span><span class="who-sees" id="lobbyNote"></span></div>
         <div class="cardwrap" id="lobbyCards"></div>
       </section>
       <footer class="bar">
@@ -307,7 +319,7 @@
         </div>
       </section>
       <section class="mright">
-        <div class="set-head"><span class="eyebrow">Match settings</span><span class="who-sees">You choose these. <b>Kept until you close the page.</b></span></div>
+        <div class="set-head"><span class="set-title"><span class="gold-text">Match Settings</span></span></div>
         <div class="cardwrap" id="cpuCards"></div>
       </section>
       <footer class="bar">
@@ -331,31 +343,35 @@
           <button class="tab" type="button" role="tab" data-tab="sound"><span class="ticon"><svg><use href="#i-sound"/></svg></span><span class="ttext"><span class="tname">Sound</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="aiming"><span class="ticon"><svg><use href="#i-aim"/></svg></span><span class="ttext"><span class="tname">Aiming</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="picture"><span class="ticon"><svg><use href="#i-picture"/></svg></span><span class="ttext"><span class="tname">Picture</span><span class="tsum"></span></span></button>
-          <button class="tab" type="button" role="tab" data-tab="balls"><span class="ticon"><svg><use href="#i-balls2"/></svg></span><span class="ttext"><span class="tname">Balls</span><span class="tsum"></span></span></button>
+          <button class="tab" type="button" role="tab" data-tab="balls"><span class="ticon"><svg><use href="#i-balls2"/></svg></span><span class="ttext"><span class="tname">Ball Appearance</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="practice"><span class="ticon"><svg><use href="#i-practice"/></svg></span><span class="ttext"><span class="tname">Practice table</span><span class="tsum"></span></span></button>
         </div>
       </nav>
       <section class="sright">
         <div class="spane" data-pane="sound" role="tabpanel">
-          <div class="phead"><h3><i></i>Sound</h3><span>How loud the game is</span></div>
+          <div class="phead"><h3><i></i>Sound</h3></div>
           <div class="cards">
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-volume"/></svg></span><span class="cname">Volume</span></div>
-              <div class="slide"><span class="end">quiet</span><div class="track"><input id="volSlider" type="range" min="0" max="100" step="1" value="80" aria-label="Volume"></div><span class="end">loud</span><span class="val" id="volVal">80%</span></div>
+              <div class="slide"><div class="track"><input id="volSlider" type="range" min="0" max="100" step="1" value="80" aria-label="Volume"></div><span class="val" id="volVal">80%</span></div>
             </div>
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-sound"/></svg></span><span class="cname">Sound</span><span class="chelp">All game sound on or off</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-sound"/></svg></span><span class="cname">Sound</span></div>
               <fieldset class="seg" id="soundChoice" aria-label="Sound"><button type="button" data-v="on">on</button><button type="button" data-v="off">off</button></fieldset>
               <p class="snote" id="soundNote" hidden>Sound is off for this run: muted by the address.</p>
+            </div>
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-music"/></svg></span><span class="cname">Menu music</span></div>
+              <fieldset class="seg" id="musicChoice" aria-label="Menu music"><button type="button" data-v="on">on</button><button type="button" data-v="off">off</button></fieldset>
             </div>
           </div>
         </div>
         <div class="spane" data-pane="aiming" role="tabpanel">
-          <div class="phead"><h3><i></i>Aiming</h3><span>How the view turns while you aim</span></div>
+          <div class="phead"><h3><i></i>Aiming</h3></div>
           <div class="cards">
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-turn"/></svg></span><span class="cname">Aim sensitivity</span><span class="chelp">How fast the view turns with the mouse</span></div>
-              <div class="slide ticked"><span class="end">slower</span><div class="track"><input id="aimSlider" type="range" min="0" max="100" step="1" value="56" aria-label="Aim sensitivity"><span class="tick" id="aimTick">1x</span></div><span class="end">faster</span><span class="val" id="aimVal">1.00x</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-turn"/></svg></span><span class="cname">Aim sensitivity</span></div>
+              <div class="slide ticked"><div class="track"><input id="aimSlider" type="range" min="0" max="100" step="1" value="56" aria-label="Aim sensitivity"><span class="tick" id="aimTick">1x</span></div><span class="val" id="aimVal">1.00x</span></div>
             </div>
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-fine"/></svg></span><span class="cname">Fine aim</span><span class="chelp">Slow, careful aiming. <kbd>F</kbd> switches it at the table</span></div>
@@ -368,40 +384,40 @@
           </div>
         </div>
         <div class="spane" data-pane="picture" role="tabpanel">
-          <div class="phead"><h3><i></i>Picture</h3><span>How the table looks on this PC</span></div>
+          <div class="phead"><h3><i></i>Picture</h3></div>
           <div class="cards">
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-quality"/></svg></span><span class="cname">Picture quality</span><span class="chelp">Lower it if the game runs slowly</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-quality"/></svg></span><span class="cname">Picture quality</span></div>
               <fieldset class="seg" id="qualityChoice" aria-label="Picture quality"><button type="button" data-v="low">low</button><button type="button" data-v="medium">medium</button><button type="button" data-v="high">high</button></fieldset>
             </div>
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-mini"/></svg></span><span class="cname">Small view</span><span class="chelp">The view from above while the balls roll</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-mini"/></svg></span><span class="cname">Small view</span><span class="chelp">The miniature view of the table after a shot.</span></div>
               <fieldset class="seg" id="miniChoice" aria-label="Small view"><button type="button" data-v="small">small</button><button type="button" data-v="medium">medium</button><button type="button" data-v="large">large</button><button type="button" data-v="off">off</button></fieldset>
             </div>
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-felt"/></svg></span><span class="cname">Felt color</span><span class="chelp">The cloth on the table</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-felt"/></svg></span><span class="cname">Felt color</span></div>
               <fieldset class="seg" id="feltChoice" aria-label="Felt color"><button type="button" data-v="green"><i class="sw green"></i>green</button><button type="button" data-v="blue"><i class="sw blue"></i>blue</button><button type="button" data-v="red"><i class="sw red"></i>red</button><button type="button" data-v="purple"><i class="sw purple"></i>purple</button><button type="button" data-v="black"><i class="sw black"></i>black</button></fieldset>
             </div>
             <p class="snote" id="lookNote" hidden>The address set the picture quality or felt color for this run.</p>
           </div>
         </div>
         <div class="spane" data-pane="balls" role="tabpanel">
-          <div class="phead"><h3><i></i>Balls</h3><span>How the balls look to you</span></div>
+          <div class="phead"><h3><i></i>Ball Appearance</h3></div>
           <div class="cards four">
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-colours"/></svg></span><span class="cname">Ball colors</span><span class="chelp">For color-blind players. Point at one to see the balls</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-colours"/></svg></span><span class="cname">Ball colors</span><span class="chelp">For color-blind players.</span></div>
               <fieldset class="seg" id="coloursChoice" aria-label="Ball colors"><button type="button" data-v="normal">normal</button><button type="button" data-v="protan">red-weak</button><button type="button" data-v="deutan">green-weak</button><button type="button" data-v="tritan">blue-weak</button></fieldset>
             </div>
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-solid"/></svg></span><span class="cname">Solids look</span><span class="chelp">For games with solids and stripes</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-solid"/></svg></span><span class="cname">Solids look</span></div>
               <fieldset class="seg" id="solidsChoice" aria-label="Solids look"><button type="button" data-v="classic"><span class="ball"><svg><use href="#b-solid"/></svg></span>classic</button><button type="button" data-v="spots"><span class="ball"><svg><use href="#b-spots"/></svg></span>white spots</button></fieldset>
             </div>
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-stripe"/></svg></span><span class="cname">Stripes look</span><span class="chelp">For games with solids and stripes</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-stripe"/></svg></span><span class="cname">Stripes look</span></div>
               <fieldset class="seg" id="stripesChoice" aria-label="Stripes look"><button type="button" data-v="classic"><span class="ball"><svg><use href="#b-stripe"/></svg></span>classic</button><button type="button" data-v="checker"><span class="ball"><svg><use href="#b-checker"/></svg></span>checker</button></fieldset>
             </div>
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-balls2"/></svg></span><span class="cname">Ball wear</span><span class="chelp">How used the balls look</span></div>
+              <div class="ctop"><span class="cic"><svg><use href="#i-balls2"/></svg></span><span class="cname">Ball wear</span></div>
               <fieldset class="seg" id="wearChoice" aria-label="Ball wear"><button type="button" data-v="strong">light</button><button type="button" data-v="old">old</button><button type="button" data-v="beat-up">beat up</button></fieldset>
             </div>
           </div>
@@ -427,7 +443,7 @@
         </div>
       </section>
       <footer class="bar">
-        <div class="status"><div class="status-line"><i class="lamp"></i><span>Only you see these. Changes work at once and are kept on this PC.</span></div><div class="verline"></div></div>
+        <div class="status"><div class="status-line"></div><div class="verline"></div></div>
         <span class="esc"><kbd>Esc</kbd>also closes</span>
         <button class="btn-go" id="settingsDone" type="button"><span>Done</span></button>
       </footer>

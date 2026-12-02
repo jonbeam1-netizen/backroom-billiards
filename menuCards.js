@@ -21,7 +21,7 @@ import { bindPageButton } from './input/input.js';
 /** @type {Object<string, CardWords>} */
 export const CARDS = {
   size: { id: 'Size', icon: 'i-table', name: 'Table', choices: [['7', '7-foot'], ['8', '8-foot'], ['9', '9-foot'], ['12', '12-foot']] },
-  ballSize: { id: 'Balls', icon: 'i-balls', name: 'Balls', choices: [['tiny', 'tiny'], ['small', 'small'], ['normal', 'normal'], ['big', 'big'], ['huge', 'huge']] },
+  ballSize: { id: 'Balls', icon: 'i-balls', name: 'Ball Size', choices: [['tiny', 'tiny'], ['small', 'small'], ['normal', 'normal'], ['big', 'big'], ['huge', 'huge']] },
   aimHelp: { id: 'Aim', icon: 'i-aim', name: 'Aim help', choices: [['none', 'none'], ['short', 'short'], ['full', 'full']] },
   // item 84: one card for the two rule sets; it replaced the cards "After a foul, cue ball goes" and "Cue ball hits nothing"
   rules: { id: 'Rules', icon: 'i-foul', name: 'Rules', choices: [['bar', 'Bar Rules'], ['tournament', 'Tournament Rules']],
@@ -29,13 +29,13 @@ export const CARDS = {
       bar: 'Only sinking the cue ball is a foul. Cue ball anywhere after it.',
       tournament: 'Every foul counts. Cue ball behind the line after it.',
     } },
-  allowTop: { id: 'Top', icon: 'i-eye', name: 'View from above', choices: [[true, 'allowed'], [false, 'off']] },
+  allowTop: { id: 'Top', icon: 'i-eye', name: 'Play from above', choices: [[true, 'allowed'], [false, 'off']] },
   nudge: { id: 'Nudge', icon: 'i-nudge', name: 'Nudge the table', keys: ['W', 'A', 'S', 'D'], choices: [[false, 'off'], [true, 'on']] },
   ballsBack: { id: 'Back', icon: 'i-off', name: 'Balls shot off the table', choices: [[true, 'go back on'], [false, 'stay off']] },
 };
 /** The groups of cards, top to bottom: one wide group, then two columns. */
 export const GROUPS = [
-  { head: 'Table and balls', cards: ['size', 'ballSize'], wide: true },
+  { head: '', cards: ['size', 'ballSize'], wide: true },   // no heading (Jon, 2026-12-02: was 'Table and balls')
   { head: 'Rules', cards: ['rules', 'aimHelp'] },
   { head: 'Extras', cards: ['allowTop', 'nudge', 'ballsBack'] },
 ];
@@ -117,8 +117,7 @@ export function buildSettingCards(root, prefix, onPick) {
   const cols = make('div', 'ccols');
   for (const g of GROUPS) {
     const group = make('div', 'cgroup');
-    const head = group.appendChild(make('div', 'ghead'));
-    head.appendChild(make('i')); head.appendChild(document.createTextNode(g.head));
+    if (g.head) { const head = group.appendChild(make('div', 'ghead')); head.appendChild(make('i')); head.appendChild(document.createTextNode(g.head)); }
     const list = group.appendChild(make('div', g.wide ? 'cgrid' : 'cstack'));
     for (const name of g.cards) list.appendChild(card(name));
     if (g.wide) root.appendChild(group); else cols.appendChild(group);

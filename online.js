@@ -7,7 +7,7 @@
 // of who is in (the roster) and sends it to everyone, so each PC can say who dropped.
 import { createNet } from './net/net.js';
 import { make, cleanCode, isCode, cleanSettings, keptMatchSettings, defaultSettings, SETTING_CHOICES } from './net/protocol.js';
-import { bindPageButton, bindTextField } from './input/input.js';
+import { bindPageButton, bindCodeField } from './input/input.js';
 import { buildSettingCards, icon } from './menuCards.js';
 
 /**
@@ -26,10 +26,10 @@ export const LABEL = {
   aimHelp: v => 'Aim help: ' + v,
   rules: v => 'Rules: ' + (v === 'tournament' ? 'Tournament Rules' : 'Bar Rules'),   // item 84 (replaced foulRule and noHitFoul)
   size: v => 'Table: ' + v + '-foot',   // item 75: every table takes 2 to 4 players, so it no longer says so
-  allowTop: v => 'View from above: ' + (v ? 'allowed' : 'off'),
+  allowTop: v => 'Play from above: ' + (v ? 'allowed' : 'off'),
   nudge: v => 'Nudge (W A S D): ' + (v ? 'on' : 'off'),
   ballsBack: v => 'Balls shot off the table: ' + (v ? 'go back on' : 'stay off'),
-  ballSize: v => 'Balls: ' + v,   // item 62: normal, small or tiny; item 66: big or huge
+  ballSize: v => 'Ball Size: ' + v,   // item 62: normal, small or tiny; item 66: big or huge
 };
 const FAILED = {
   unreachable: () => 'Could not reach the join-code service. Check your internet connection and try again.',
@@ -47,9 +47,9 @@ const FAILED = {
  */
 const WORDS = {
   // item 75: every table has the four seats (the words of the 12-foot lobby before)
-  hintHost: 'Your friends type this in to join.',
+  hintHost: '',   // 2026-12-02 (Jon, item 15): no line under the code for the host
   hintGuest: 'The join code of this game.',
-  seeHost: ['You change these.', 'Your friends see them.'],
+  seeHost: ['', ''],   // 2026-12-02 (Jon, item 15): no line by "Host settings" for the host (warnings still show)
   seeGuest: ['The host chooses these.', 'You see them as they change.'],
   taken: (n, of) => n + ' of ' + of + ' taken',
   open: 'Open seat', waitAny: 'waiting for a friend',
@@ -128,10 +128,12 @@ export function createOnline(o) {
   bindPageButton(ui.joinBackBtn, () => { screen = 'title'; showTitlePanel(); });
   bindPageButton(ui.joinGoBtn, () => joinGame(ui.codeBox.value));
   bindPageButton(ui.resumeBtn, () => resumeSaved());
-  bindTextField(ui.codeBox, {
-    clean: cleanCode,
-    onChange: v => { ui.joinGoBtn.disabled = !isCode(v); drawCode(); },
-    onEnter: v => { if (isCode(cleanCode(v))) joinGame(v); },
+  // item 16: click a box to change its letter (input/input.js bindCodeField)
+  let codeSlots = ['', '', '', ''], codeCur = 0;
+  const codeField = bindCodeField(ui.codeBox, () => (ui.codeTray ? [...ui.codeTray.querySelectorAll('.slot')] : []), {
+    length: 4, clean: cleanCode,
+    onChange: (slots, cur) => { codeSlots = slots; codeCur = cur; ui.joinGoBtn.disabled = !isCode(ui.codeBox.value); drawCode(); },
+    onEnter: () => { if (isCode(ui.codeBox.value)) joinGame(ui.codeBox.value); },
   });
   bindPageButton(ui.leaveBtn, () => { leave(); o.showTitle(); });
   bindPageButton(ui.startBtn, () => startMatch());
@@ -149,13 +151,13 @@ export function createOnline(o) {
   /** The four tiles of the join screen show what is typed in the (unseen) text field over them. */
   function drawCode() {
     if (!ui.codeTray) return;
-    const v = ui.codeBox.value || '', tiles = ui.codeTray.querySelectorAll('.slot');
+    const tiles = ui.codeTray.querySelectorAll('.slot');
     tiles.forEach((t, i) => {
-      const ch = v[i] || '';
+      const ch = codeSlots[i] || '';
       if (t.firstChild && t.firstChild.nodeType === 3) t.firstChild.remove();
       if (ch) t.insertBefore(document.createTextNode(ch), t.firstChild);
       t.classList.toggle('empty', !ch);
-      t.classList.toggle('here', i === Math.min(v.length, 3) && v.length < 4);
+      t.classList.toggle('here', i === codeCur);   // item 16: the selected box (the next to type into, or the one clicked)
     });
   }
   /** The lobby's code tiles. @param {string} code */
@@ -287,7 +289,7 @@ export function createOnline(o) {
     if (net) net.close(true);
     role = 'none';
     if (table) { table.stop(); table = null; o.showTitle(); }
-    if (wasGuest) { o.showTitle(); showJoin(text); ui.codeBox.value = code; ui.joinGoBtn.disabled = !isCode(code); drawCode(); }
+    if (wasGuest) { o.showTitle(); showJoin(text); codeField.set(code); }
     else { screen = 'title'; o.showTitle(); showTitlePanel(text); }
     // a different version is the one reason a friend can fix at once: the line stands out (HANDOFF item 57)
     ui.note.classList.toggle('warn', reason === 'version');
@@ -297,8 +299,8 @@ export function createOnline(o) {
    * @param {string} other  the other copy's play-test number ('' when it did not say)
    */
   function versionLine(other) {
-    const theirs = !other ? 'another version' : other === o.version ? 'a different copy of play-test ' + other : 'play-test ' + other;
-    return 'Different versions, so the game did not let you in. You have play-test ' + o.version + ', the host has ' + theirs +
+    const theirs = !other ? 'another version' : other === o.version ? 'a different copy of version ' + other : 'version ' + other;
+    return 'Different versions, so the game did not let you in. You have version ' + o.version + ', the host has ' + theirs +
       '. Reload this page with Ctrl+F5 (both of you need the same version), then join again.';
   }
   /** How many friends the lobby lets in: three on every table size (item 75; before, only the 12-foot table took more than one). */
@@ -455,7 +457,7 @@ export function createOnline(o) {
     });
     slots.forEach((el, p) => { if (el) el.classList.toggle('cpu', seats[p] === 'cpu'); });
     if (ui.seatCount) ui.seatCount.textContent = WORDS.taken(seats.slice(0, room + 1).filter(isIn).length, room + 1);
-    if (ui.lobbyHint) ui.lobbyHint.textContent = host ? WORDS.hintHost : WORDS.hintGuest;
+    if (ui.lobbyHint) { ui.lobbyHint.textContent = host ? WORDS.hintHost : WORDS.hintGuest; ui.lobbyHint.hidden = !ui.lobbyHint.textContent; }
     if (ui.copyBtn) { ui.copyBtn.hidden = !host; ui.copyBtn.disabled = !code; }
     ui.playersBox.classList.toggle('four', true);
     ui.lobby.classList.toggle('big', true);
@@ -465,12 +467,14 @@ export function createOnline(o) {
     if (host && lobbyWarn) { if (ui.lobbyNote.textContent !== lobbyWarn) ui.lobbyNote.textContent = lobbyWarn; }
     else {
       const [a, b] = host ? WORDS.seeHost : WORDS.seeGuest;
-      if (ui.lobbyNote.textContent !== a + ' ' + b) { const bb = document.createElement('b'); bb.textContent = b; ui.lobbyNote.replaceChildren(a + ' ', bb); }
+      if (!a && !b) { if (ui.lobbyNote.textContent) ui.lobbyNote.textContent = ''; }
+      else if (ui.lobbyNote.textContent !== a + ' ' + b) { const bb = document.createElement('b'); bb.textContent = b; ui.lobbyNote.replaceChildren(a + ' ', bb); }
     }
     ui.lobbyNote.classList.toggle('warn', !!(host && lobbyWarn));
     ui.startBtn.hidden = !host;
     ui.startBtn.disabled = !(host && up);
     ui.lobbyStatus.textContent = lobbyLine();
+    ui.lobbyStatus.parentElement.style.visibility = ui.lobbyStatus.textContent ? '' : 'hidden';   // no lamp with no words (item 15)
   }
   function lobbyLine() {
     if (!st) return role === 'host' ? 'Getting a join code...' : '';
@@ -481,7 +485,7 @@ export function createOnline(o) {
       const n = (st.seats || []).filter(isIn).length;
       if (n >= 2) return n + ' players are in' + (n < 4 ? ' (room for ' + (4 - n) + ' more)' : '') + '. Press Start when ready.';
       if (!st.server && st.phase === 'open') return 'Lost the join-code service. Reconnecting...';
-      return 'Waiting for friends (up to three). Tell them the code: ' + code;
+      return '';   // 2026-12-02 (Jon, item 15): was "Waiting for friends (up to three). Tell them the code: " + the code
     }
     if (st.link) return seat >= 1 ? 'Connected as ' + nameOf(seat) + '. Waiting for the host to start the game.' : 'Connected. Waiting for the host to start the game.';
     if (st.reason === 'hostLeft') return 'The host closed this game.';
