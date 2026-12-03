@@ -26,6 +26,29 @@ export const QUALITY = {
 const texCache = new Map();
 function cached(key, make) { if (!texCache.has(key)) texCache.set(key, make()); return texCache.get(key); }
 
+/**
+ * Frees the graphics card's copies of every texture and geometry found in a picture store (a Map, or objects and arrays
+ * inside it), and keeps the pictures themselves. Each table and title screen makes its own renderer, which uploads
+ * the stored pictures again; without this, the old renderer's copies stayed on the card for good (about 150 MB a
+ * trip from the title to the table and back on high, measured 2026-12-02). Three.js uploads a freed picture again when
+ * it is next drawn, so the stores stay useful.
+ * @param {Map<string, *>} store
+ */
+export function freeGpuCopies(store) {
+  const seen = new Set();
+  const walk = v => {
+    if (!v || typeof v !== 'object' || seen.has(v)) return;
+    seen.add(v);
+    if (v.isTexture || v.isBufferGeometry) { v.dispose(); return; }
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (Object.getPrototypeOf(v) === Object.prototype) Object.values(v).forEach(walk);
+  };
+  for (const v of store.values()) walk(v);
+}
+
+/** Frees the card's copies of this file's stored pictures and ball shapes (see freeGpuCopies); called when a stage closes. */
+export function freeModelGpuCopies() { freeGpuCopies(texCache); freeGpuCopies(sphereCache); }
+
 // ---------------------------------------------------------------- small geometry helpers
 
 /** Join geometries that have the same attributes into one (one draw call). */

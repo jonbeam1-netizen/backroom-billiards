@@ -3,6 +3,7 @@
 // preloadTableStyle). If it cannot be loaded the table is drawn as before (the 'old' style), so a slow or missing
 // file never leaves the table bare. Drawing only: the rules never read any of this.
 import * as THREE from '../lib/three.module.min.js';
+import { freeGpuCopies } from './models.js';
 
 /**
  * A loaded style.
@@ -127,6 +128,8 @@ function scaledColour(img, w, h) {
 
 /** The textures of the style for each picture quality, made once and kept while that quality is in use. */
 const made = new Map();
+/** Frees the card's copies of the stored style textures (models.js freeGpuCopies); called when a stage closes. */
+export function freeStyleGpuCopies() { freeGpuCopies(made); }
 
 /**
  * The style's textures at one picture quality.

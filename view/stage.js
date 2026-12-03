@@ -1,11 +1,11 @@
 // The lit table in its dark space: the lamps, what the shiny things reflect, the table, the balls and the cue.
 // Shared by the game view and the title screen. Picture quality and felt colour are switched here.
 import * as THREE from '../lib/three.module.min.js';
-import { buildTableModel, buildBallModel, buildCueModel, ballMap, freeUnusedBallMaps, FELT_COLOURS, QUALITY } from './models.js';
+import { buildTableModel, buildBallModel, buildCueModel, ballMap, freeUnusedBallMaps, freeModelGpuCopies, FELT_COLOURS, QUALITY } from './models.js';
 import { lookForGame, makeRandom } from './textures.js';
 import { createOcclusion } from './occlusion.js';
-import { loadedTableStyle } from './tableStyle.js';
-import { buildStyledTableModel } from './tableStyled.js';
+import { loadedTableStyle, freeStyleGpuCopies } from './tableStyle.js';
+import { buildStyledTableModel, freeStyledGpuCopies } from './tableStyled.js';
 
 /**
  * Item 79: the worn look of the balls, from data/table.json ballWear: the strength it names in "use", or `asked`
@@ -233,6 +233,8 @@ export function createStage(renderer, geom, table, opts) {
       if (cue) cue.userData.dispose();
       if (ghost) ghost.material.dispose();
       if (envRT) envRT.dispose();
+      // the stored pictures stay, but this renderer's copies of them on the graphics card go (the next one uploads its own)
+      freeModelGpuCopies(); freeStyleGpuCopies(); freeStyledGpuCopies();
     },
   };
 }

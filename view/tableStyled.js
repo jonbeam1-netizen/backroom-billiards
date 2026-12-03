@@ -4,7 +4,7 @@
 // finish, the metal, the liners, the sights and the trim round them change. The style's surface pictures were baked
 // in Blender (tools/blender/bake_classic.py) and are loaded by view/tableStyle.js before the first picture.
 import * as THREE from '../lib/three.module.min.js';
-import { QUALITY, mergeGeometries, heightShade, arc, bedOutline, revolve, patchFeltMarks } from './models.js';
+import { QUALITY, freeGpuCopies, mergeGeometries, heightShade, arc, bedOutline, revolve, patchFeltMarks } from './models.js';
 import { makeNoise, segDist, makeRandom, radialTexture } from './textures.js';
 import { styleTextures } from './tableStyle.js';
 import { roundedCushion, pocketParts } from './pocketParts.js';
@@ -18,6 +18,8 @@ const linColour = rgb => new THREE.Color(toLin(rgb[0] / 255), toLin(rgb[1] / 255
 // pictures made from the table's shape, once per table size and picture quality
 const cache = new Map();
 function cached(key, make) { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); }
+/** Frees the card's copies of the stored table pictures (models.js freeGpuCopies); called when a stage closes. */
+export function freeStyledGpuCopies() { freeGpuCopies(cache); }
 
 // ---------------------------------------------------------------- the cloth of the bed
 
