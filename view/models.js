@@ -11,16 +11,21 @@ export const FELT_COLOURS = { green: 0x17643c, blue: 0x1a4f86, red: 0x6e1822, pu
 /**
  * Picture quality. Low still looks right; it draws fewer pixels, with smaller pictures and simpler finishes.
  * @typedef {{name:string, pixelRatio:number, feltW:number, detail:number, wood:number[], ball:number, cue:number,
- *   sphere:number[], lathe:number, physical:boolean, anisotropy:number, ballShadowsOnBalls:boolean, ballWear:number}} Quality
+ *   sphere:number[], lathe:number, physical:boolean, anisotropy:number, ballShadowsOnBalls:boolean, ballWear:number,
+ *   antialias:boolean, maxPixels:number}} Quality
  * ballWear (item 79): the width of the one shared picture of the worn balls' finish (0: none; low uses only the warmer
  * ivory and a softer gloss, nearly free)
  */
 /** @type {Object<string, Quality>} */
 export const QUALITY = {
-  low:    { name: 'low',    pixelRatio: 1,   feltW: 512,  detail: 128, wood: [1024, 128], ball: 512,  cue: 1024, sphere: [32, 22], lathe: 14, physical: false, anisotropy: 2, ballShadowsOnBalls: false, ballWear: 0 },
-  medium: { name: 'medium', pixelRatio: 1.5, feltW: 768,  detail: 256, wood: [2048, 256], ball: 512,  cue: 2048, sphere: [48, 32], lathe: 20, physical: true,  anisotropy: 4, ballShadowsOnBalls: true, ballWear: 512 },
-  high:   { name: 'high',   pixelRatio: 2,   feltW: 1024, detail: 256, wood: [2048, 256], ball: 1024, cue: 2048, sphere: [64, 44], lathe: 28, physical: true,  anisotropy: 8, ballShadowsOnBalls: true, ballWear: 1024 },
+  low:    { name: 'low',    pixelRatio: 1,   feltW: 512,  detail: 128, wood: [1024, 128], ball: 512,  cue: 1024, sphere: [32, 22], lathe: 14, physical: false, anisotropy: 2, ballShadowsOnBalls: false, ballWear: 0, antialias: false, maxPixels: 1920 * 1080 },
+  medium: { name: 'medium', pixelRatio: 1.5, feltW: 768,  detail: 256, wood: [2048, 256], ball: 512,  cue: 2048, sphere: [48, 32], lathe: 20, physical: true,  anisotropy: 4, ballShadowsOnBalls: true, ballWear: 512, antialias: true, maxPixels: 0 },
+  high:   { name: 'high',   pixelRatio: 2,   feltW: 1024, detail: 256, wood: [2048, 256], ball: 1024, cue: 2048, sphere: [64, 44], lathe: 28, physical: true,  anisotropy: 8, ballShadowsOnBalls: true, ballWear: 1024, antialias: true, maxPixels: 0 },
 };
+// item 123 (Jon, 2026-12-02, "Yes on going on 123"): low is for weak laptop graphics. antialias: smooth edges (measured: off
+// makes the picture 22% cheaper on Jon's card and 3 times cheaper without a graphics card; it is chosen when a table or
+// the title opens). maxPixels: the most pixels drawn (0 = no cap); a big monitor at 100% scaling draws fewer, like a
+// 1080p screen, and the browser stretches them (half the pixels measured 40% cheaper at 2560x1440)
 
 // pictures are slow-ish to make, so each is made once per size and kept
 const texCache = new Map();

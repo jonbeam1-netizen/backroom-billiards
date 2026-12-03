@@ -45,6 +45,9 @@ float occRod( vec3 P, vec3 L, float dL ) {
   return 1.0 - occMax * ( 1.0 - smoothstep( abs( rad - w ), rad + w, dist ) );
 }
 
+#ifdef OCC_SLOW
+// Item 123: the way before (each lamp checked every ball on its own); kept only for the test that compares the two
+// (gameView shadowPathDiff). The game draws with glslLamps below.
 // how much of one lamp reaches this point past the balls and the cue
 float occLight( vec3 Lv ) {
   vec3 L = ( occInvView * vec4( Lv, 1.0 ) ).xyz;
@@ -68,6 +71,7 @@ float occLight( vec3 Lv ) {
   #endif
   return v;
 }
+#endif
 
 // how much of the soft light from all round reaches this point past the nearby balls
 float occAmbient( vec3 N ) {
@@ -94,11 +98,62 @@ float occAmbient( vec3 N ) {
 `;
 
 /**
+ * Item 123: how much of each lamp reaches this point past the balls and the cue, for all lamps at once, into
+ * occV[ lamp ]. The same sums occLight did lamp by lamp, but each ball is first tested once against a bound that can
+ * never miss a shadow: a ball shades the point only if its centre lies within `reach` (its radius plus 1.2 lamp radii)
+ * of the line from the point to a lamp, so sideways it lies within reach plus (how high the ball sits above the point,
+ * plus reach) times the steepest lamp's sideways run per metre up. Balls outside that are skipped for every lamp. Most
+ * of the cloth is far from every ball, so most of the work goes (measured 2026-12-02: the soft ball shadows were half
+ * the picture's cost). Placed just before three.js's lamp loop, which multiplies each spot lamp by occV.
+ * @param {number} count
+ */
+const glslLamps = count => /* glsl */`
+#if NUM_SPOT_LIGHTS > 0
+  float occV[ NUM_SPOT_LIGHTS ];
+  #ifndef OCC_SLOW
+  {
+    vec3 occP = occWorld;
+    vec3 occL[ NUM_SPOT_LIGHTS ]; vec3 occDir[ NUM_SPOT_LIGHTS ]; float occDL[ NUM_SPOT_LIGHTS ];
+    float occK = 0.0; bool occAll = false;
+    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+      vec3 L = ( occInvView * vec4( spotLights[ i ].position, 1.0 ) ).xyz;
+      vec3 toL = L - occP; float dL = length( toL );
+      occL[ i ] = L; occDL[ i ] = dL; occDir[ i ] = toL / dL; occV[ i ] = 1.0;
+      float up = L.y - occP.y;
+      if ( up < 1e-3 ) occAll = true; else occK = max( occK, length( toL.xz ) / up );
+    }
+    #ifdef OCC_BALLS
+    for ( int k = 0; k < ${count}; k ++ ) {
+      vec4 s = occBalls[ k ];
+      if ( k == occSelf || s.w <= 0.0 ) continue;
+      float reach = s.w + 1.2 * occLampR;
+      float bound = ( reach + max( 0.0, s.y + reach - occP.y ) * occK ) * 1.001 + 1e-4;
+      vec2 dxz = s.xz - occP.xz;
+      if ( ! occAll && dot( dxz, dxz ) > bound * bound ) continue;
+      for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) occV[ i ] *= occSphere( occP, occL[ i ], occDL[ i ], occDir[ i ], s );
+    }
+    #endif
+    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+      #ifdef OCC_CUE
+      occV[ i ] *= occRod( occP, occL[ i ], occDL[ i ] );
+      #endif
+      #ifdef OCC_BELOW
+      occV[ i ] *= mix( 0.5, 1.0, clamp( 1.0 + occWorld.y / 0.05, 0.0, 1.0 ) );
+      #endif
+    }
+  }
+  #else
+  for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) occV[ i ] = occLight( spotLights[ i ].position );
+  #endif
+#endif
+`;
+
+/**
  * @param {number} [count]  how many balls it has room for: 16 (the default), or up to 30 on the big table (item 42)
  * @returns {{uniforms: Object, patch: (m: THREE.Material, o: Object) => void, setBall: Function, setCue: Function, count: number}}
  */
 export function createOcclusion(count = 16) {
-  const GLSL_PARS = glslPars(count);
+  const GLSL_PARS = glslPars(count), GLSL_LAMPS = glslLamps(count);
   const uniforms = {
     occBalls: { value: new Float32Array(count * 4) },
     occCueA: { value: new THREE.Vector3() },
@@ -129,9 +184,9 @@ export function createOcclusion(count = 16) {
         .replace('#include <project_vertex>', '#include <project_vertex>\noccWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
       let fs = shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + GLSL_PARS)
-        .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(
+        .replace('#include <lights_fragment_begin>', GLSL_LAMPS + THREE.ShaderChunk.lights_fragment_begin.replace(
           'getSpotLightInfo( spotLight, geometryPosition, directLight );',
-          'getSpotLightInfo( spotLight, geometryPosition, directLight );\n\t\tdirectLight.color *= occLight( spotLight.position );'));
+          'getSpotLightInfo( spotLight, geometryPosition, directLight );\n\t\tdirectLight.color *= occV[ i ];'));
       if (o.ambient) {
         fs = fs.replace('#include <aomap_fragment>', `#include <aomap_fragment>
   {

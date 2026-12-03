@@ -74,6 +74,18 @@ function buildEnvironment(renderer, geom, feltHex, lamp) {
 }
 
 /**
+ * Item 123: the pixel ratio to draw a picture w by h CSS pixels at this quality: the screen's own, at most the quality's,
+ * and on low no more pixels than maxPixels.
+ * @param {{pixelRatio:number, maxPixels?:number}} q  @param {number} w  @param {number} h
+ * @returns {number}
+ */
+export function pixelRatioFor(q, w, h) {
+  let pr = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
+  if (q.maxPixels && w * h * pr * pr > q.maxPixels) pr = Math.sqrt(q.maxPixels / (w * h));
+  return pr;
+}
+
+/**
  * @param {THREE.WebGLRenderer} renderer
  * @param {import('../rules/types.js').TableGeometry} geom
  * @param {Object} table  data/table.json
@@ -137,7 +149,8 @@ export function createStage(renderer, geom, table, opts) {
     for (const b of old.balls) { scene.remove(b); b.material.dispose(); }
     if (old.cue) { scene.remove(old.cue); old.cue.userData.dispose(); }
     if (old.ghost) { scene.remove(old.ghost); old.ghost.material.dispose(); }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    const cv = renderer.domElement;
+    renderer.setPixelRatio(pixelRatioFor(q, cv.clientWidth || 1, cv.clientHeight || 1));
     // item 78: the table's style, when one other than today's is loaded (view/tableStyle.js); else today's table
     const style = loadedTableStyle();
     tableModel = style

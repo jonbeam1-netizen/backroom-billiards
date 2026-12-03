@@ -1,6 +1,7 @@
 // Draws the table, the balls, the cue and the aim help. It reads the game state and never changes it.
 import * as THREE from '../lib/three.module.min.js';
-import { createStage } from './stage.js';
+import { createStage, pixelRatioFor } from './stage.js';
+import { QUALITY } from './models.js';
 import { loadedTableStyle } from './tableStyle.js';
 import { createTracks } from './tracks.js';
 import { createRackTriangle } from './rackTriangle.js';
@@ -182,7 +183,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
   // item 66: a bigger ball's nose and rail top are higher (geom), and then those are used
   const depth = T.cushion.depth, hN = Math.max(T.cushion.noseHeight, geom.noseHeight || 0), hT = Math.max(T.cushion.railTopHeight, geom.railTopHeight || 0);
   const cueLen = controls.cue.length;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: (QUALITY[opts.quality] || QUALITY.high).antialias, powerPreference: 'high-performance' });
   renderer.localClippingEnabled = true;   // item 81: the cue is cut where it comes too close to the camera (updateCueCut)
   // the pale track a hard shot leaves is as wide as the ball's footprint, so it narrows with a smaller ball
   const tracks = createTracks(geom, opts.tracks && ballShare !== 1 && typeof opts.tracks.width === 'number' ? { ...opts.tracks, width: opts.tracks.width * ballShare } : opts.tracks);
@@ -406,6 +407,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
 
   function resize() {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+    renderer.setPixelRatio(pixelRatioFor(QUALITY[stage.quality] || QUALITY.high, w, h));   // item 123: low draws at most maxPixels
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -971,6 +973,50 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       sync();
       return (performance.now() - t0) / n;
     },
+    /**
+     * Test only (item 123): what each part of the picture costs. Times the picture whole, then with each part left out
+     * in turn (the table's pieces, the balls, each lamp, the soft ball shadows, half the pixels), in ms per picture.
+     * @param {number} n  pictures per timing
+     */
+    partCosts(n) {
+      const t = () => +this.timeFrames(n || 20).toFixed(2);
+      const out = { full: t(), without: {} };
+      const without = (name, objs) => {
+        const was = objs.map(o => o.visible); objs.forEach(o => { o.visible = false; });
+        out.without[name] = t(); objs.forEach((o, i) => { o.visible = was[i]; });
+      };
+      const groups = scene.children.filter(o => o.isGroup);
+      groups.forEach((g, gi) => g.children.forEach((c, ci) => without('table:' + (c.name || c.type + gi + '.' + ci), [c])));
+      without('balls', scene.children.filter(o => o.isMesh && /ball/i.test(o.name || '')));
+      scene.children.filter(o => o.isLight).forEach((l, i) => without('light' + i + ':' + l.type, [l]));
+      const mats = new Set(); scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => mats.add(m)); });
+      const occ = [...mats].filter(m => m.defines && 'OCC_BALLS' in m.defines);
+      occ.forEach(m => { delete m.defines.OCC_BALLS; m.needsUpdate = true; });
+      out.without.softBallShadows = t();
+      occ.forEach(m => { m.defines.OCC_BALLS = ''; m.needsUpdate = true; });
+      const pr = renderer.getPixelRatio(); renderer.setPixelRatio(pr / Math.SQRT2);
+      out.without.halfPixels = t(); renderer.setPixelRatio(pr);
+      out.lights = scene.children.filter(o => o.isLight).length; out.occMaterials = occ.length;
+      out.names = scene.children.map(o => (o.name || o.type));
+      return out;
+    },
+    /**
+     * Test only (item 123): draws the picture with the ball shadows worked out the new way and the old way
+     * (occlusion.js OCC_SLOW), and compares the two pixel by pixel; also times both. They should match.
+     * @param {number} n  pictures per timing
+     */
+    shadowPathDiff(n) {
+      const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      const grab = () => { renderer.render(scene, camera); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      const mats = new Set(); scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => mats.add(m)); });
+      const occ = [...mats].filter(m => m.defines && ('OCC_BALLS' in m.defines || 'OCC_CUE' in m.defines));
+      const slow = on => occ.forEach(m => { if (on) m.defines.OCC_SLOW = ''; else delete m.defines.OCC_SLOW; m.needsUpdate = true; });
+      const fast = grab(), fastMs = this.timeFrames(n || 20);
+      slow(true); const old = grab(), oldMs = this.timeFrames(n || 20); slow(false);
+      let max = 0, over2 = 0, sum = 0;
+      for (let i = 0; i < fast.length; i++) { if ((i & 3) === 3) continue; const d = Math.abs(fast[i] - old[i]); sum += d; if (d > max) max = d; if (d > 2) over2++; }
+      return { pixels: w * h, materials: occ.length, maxDiff: max, meanDiff: +(sum / (w * h * 3)).toFixed(4), channelsOver2: over2, newMs: +fastMs.toFixed(2), oldMs: +oldMs.toFixed(2) };
+    },
     /** Test only: a fingerprint of the tracks on the felt (two PCs online must match). */
     tracksPrint() { return tracks.fingerprint(); },
     /** Test only: look from a fixed place. A name (pocket, pocketTop, side, sideTop, rack, cushion, low, under, cueSide, ballN) or [x, y, z, lookX, lookY, lookZ, fov]; null for the game cameras. */
@@ -1342,7 +1388,7 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
       return { pos: [camera.position.x, camera.position.y, camera.position.z], fwd: [f.x, f.y, f.z], up: [u.x, u.y, u.z] };
     },
     info() {
-      return { quality: stage.quality, felt: stage.felt, tableStyle: stage.tableStyle, ballLook: stage.look, ballWear: stage.wear, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
+      return { quality: stage.quality, antialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, pixelRatio: +renderer.getPixelRatio().toFixed(3), drawn: [renderer.getContext().drawingBufferWidth, renderer.getContext().drawingBufferHeight], felt: stage.felt, tableStyle: stage.tableStyle, ballLook: stage.look, ballWear: stage.wear, ballMaps: stage.balls.map(b => b.userData.mapKey), frames, mode, size: [canvas.clientWidth, canvas.clientHeight], pixelRatio: renderer.getPixelRatio(),
         calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs ? renderer.info.programs.length : 0,
         textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ballRadius: R,
         mini: { size: miniSize, fade: miniFade, rect: [mini.x, mini.y, mini.w, mini.h], wide: mini.wide, target: miniRT ? [miniRT.width, miniRT.height] : null },

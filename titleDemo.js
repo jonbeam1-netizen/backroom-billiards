@@ -395,6 +395,9 @@ export function startTitleDemo(canvas, opts = {}) {
   function frame(ms) {
     if (!running) return;
     requestAnimationFrame(frame);
+    // item 124: on low quality only, at most T.maxFps pictures a second (30), easier on a weak laptop (Jon: "Just do
+    // low quality"); 2 ms slack so a 60 Hz screen draws every other frame and not every third
+    if (last && T && T.maxFps > 0 && speed === 1 && opts.quality === 'low' && ms - last < 1000 / T.maxFps - 2) return;
     const gap = last ? ms - last : 16.7;
     const realDt = Math.min(0.1, gap / 1000); last = ms;
     if (document.hidden || !view || !state) return;

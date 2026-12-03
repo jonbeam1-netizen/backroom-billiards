@@ -2045,6 +2045,10 @@ export function startPractice(o) {
     pick(x, y) { return view.pick(x, y); },
     /** Test only: milliseconds to draw the picture as it stands, averaged over n drawings (the graphics card waited for). */
     frameCost(n) { return view.timeFrames(n || 100); },
+    /** Test only (item 123): what each part of the picture costs (view.partCosts). */
+    partCosts(n) { return view.partCosts(n || 20); },
+    /** Test only (item 123): the ball shadows the new way against the old, pixel by pixel, and both timed (view.shadowPathDiff). */
+    shadowPathDiff(n) { return view.shadowPathDiff(n || 20); },
     /** Test only: switch the picture quality, as the settings screen does. */
     setQuality(name) { view.setQuality(name); return view.info().quality; },
     /** Test only: a fingerprint of the tracks hard shots left on the felt (both players online must have the same). */

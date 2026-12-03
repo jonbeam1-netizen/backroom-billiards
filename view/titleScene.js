@@ -1,7 +1,8 @@
 // The picture behind the title screen: the real table under its lamp, the balls racked, the camera drifting slowly
 // round the rack. Uses the same table, balls and light as the game (stage.js).
 import * as THREE from '../lib/three.module.min.js';
-import { createStage } from './stage.js';
+import { createStage, pixelRatioFor } from './stage.js';
+import { QUALITY } from './models.js';
 import { buildTable, createGame } from '../rules/index.js';
 import { preloadTableStyle } from './tableStyle.js';
 
@@ -14,7 +15,7 @@ import { preloadTableStyle } from './tableStyle.js';
  *   setBallLook: (look:import('./textures.js').BallLook|null) => void}}
  */
 export function startTitleScene(canvas, opts = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: (QUALITY[opts.quality] || QUALITY.high).antialias, powerPreference: 'high-performance' });
   renderer.setClearColor(0x020101);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 30);
   let stage = null, running = true, frames = 0, geom = null, t0 = -1;
@@ -23,6 +24,7 @@ export function startTitleScene(canvas, opts = {}) {
 
   function resize() {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+    renderer.setPixelRatio(pixelRatioFor(QUALITY[stage ? stage.quality : opts.quality] || QUALITY.high, w, h));   // item 123
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
