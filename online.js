@@ -26,8 +26,8 @@ export const LABEL = {
   aimHelp: v => 'Aim help: ' + v,
   rules: v => 'Rules: ' + (v === 'tournament' ? 'Tournament Rules' : 'Bar Rules'),   // item 84 (replaced foulRule and noHitFoul)
   size: v => 'Table: ' + v + '-foot',   // item 75: every table takes 2 to 4 players, so it no longer says so
-  allowTop: v => 'Play from above: ' + (v ? 'allowed' : 'off'),
-  nudge: v => 'Nudge (W A S D): ' + (v ? 'on' : 'off'),
+  allowTop: v => 'Play from above: ' + (v ? 'allowed' : 'OFF'),
+  nudge: v => 'Nudge (W A S D): ' + (v ? 'ON' : 'OFF'),   // Jon, 2026-12-03: ON / OFF in capitals
   ballsBack: v => 'Balls shot off the table: ' + (v ? 'go back on' : 'stay off'),
   ballSize: v => 'Ball Size: ' + v,   // item 62: normal, small or tiny; item 66: big or huge
 };

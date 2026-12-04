@@ -38,6 +38,17 @@
 #hud.edges .cluster.l, #hud.bands .cluster.l { left: 6px; right: auto; }
 #hud.edges .cluster.r, #hud.bands .cluster.r { right: 6px; left: auto; }
 #hud.bands .cluster { top: 4px; }
+/* item 134: the rear-view mirror's button, alone in the 72 px gap between the two groups (also when they go to the
+   window's edges); lit while the mirror is wanted down, dimmed while it cannot show (view/mirror.js); never from above */
+#hud .mirrorStrip { position: absolute; top: 6px; left: 50%; translate: -50% 0; }
+#hud .mirrorStrip .hb { padding: 0 7px; }
+#hud .mirrorStrip .hb .i { width: 17px; height: 17px; }
+#hud .mirrorStrip .hb.on { background: rgba(255,222,170,.16); }
+#hud .mirrorStrip .hb.on .i { color: var(--c-gold-hi); filter: drop-shadow(0 0 3px rgba(255,200,110,.55)); }
+#hud .mirrorStrip .hb.idle { opacity: .45; }
+#hud.above .mirrorStrip { display: none; }
+#mirrorGlass { position: absolute; display: none; pointer-events: auto; cursor: default; }
+#hud.above #mirrorGlass { display: none !important; }
 #hud .strip { display: flex; align-items: center; gap: 1px; padding: 3px; border-radius: 7px; pointer-events: auto;
   background: var(--h-walnut); box-shadow: var(--h-gilt), inset 0 1px 0 rgba(255,220,170,.18); }
 #hud .strip:not(:has(> .hb:not([hidden]))) { display: none; }
@@ -48,7 +59,7 @@
 #hud .hb .i { width: 15px; height: 15px; flex: none; color: var(--c-gold); }
 #hud .hb .lab { display: inline-flex; align-items: center; gap: 4px; }
 #hud .hb .val { display: inline-flex; align-items: center; gap: 5px; }
-#hud .hb .val b { font-weight: 700; color: var(--c-gold-hi); }
+#hud .hb .val b { font-weight: 700; color: var(--c-gold-hi); text-transform: uppercase; }   /* Jon, 2026-12-03: "aim helps full to FULL and other options" */
 #hud .hb .colon { font-style: normal; }
 #hud .hb:hover { background: rgba(255,222,170,.12); color: var(--c-gold-hi); }
 #hud .hb:active { transform: translateY(1px); }
@@ -232,6 +243,11 @@
 #hud.above #power .ticks { inset: 4px; }
 #hud.above #power .plbl { writing-mode: vertical-rl; rotate: 180deg; }
 #power.bare .plbl { display: none; }
+/* item 136: the 3D gauge (view/powerGauge3d.js, data/controls.json power3d) is drawn into .gauge's box on a canvas of its
+   own; the flat look is hidden, the box and the fill stay (the layout and the checks read them); the word stays text */
+#power.g3d .gauge { background: none; box-shadow: none; }
+#power.g3d .gauge::before, #power.g3d .track, #power.g3d .ticks { visibility: hidden; }
+#power.g3d .plbl { position: relative; }
 
 /* ---------------------------------------------------------------- the cue ball picture (items 54 and 59) */
 /* At rest it is small (scale --spin-small) and see-through: only the ball and its red dot show, faint. With the class

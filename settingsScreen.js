@@ -74,6 +74,8 @@ export function createSettingsScreen(o) {
   for (const t of tabs) bindPageButton(t, () => { if (!t.classList.contains('away')) { tab = t.dataset.tab; draw(); } });
   /** The words on a choice now pressed in a group. @param {HTMLElement} box */
   const word = box => { const b = box && box.querySelector('button[aria-pressed="true"]'); return b ? b.textContent.trim() : ''; };
+  // the chosen choice's value ('on' or 'off'): the buttons show ON and OFF in capitals (Jon, 2026-12-03: "ON OFF")
+  const value = box => { const b = box && box.querySelector('button[aria-pressed="true"]'); return b ? b.dataset.v : ''; };
   /** The tabs and the open section, and the line under each tab's name saying what is chosen in it. */
   function drawTabs(s) {
     if (!tabs.length) return;
@@ -189,9 +191,9 @@ export function createSettingsScreen(o) {
     isOpen: () => open,
     /** For window.GAME.debug: what the panel shows now. */
     shown: () => ({
-      // item 69: sound and fineAim are the words on the chosen choice of each switch ('on' or 'off')
-      open, volume: ui.volVal.textContent, volumeSlider: Number(vol.value), sound: word(ui.soundChoice), soundDisabled: /** @type {HTMLFieldSetElement} */ (ui.soundChoice).disabled,
-      soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), power: ui.powerVal ? ui.powerVal.textContent : '', powerSlider: powS ? Number(powS.value) : -1, fineAim: word(ui.fineChoice), tab,
+      // item 69: sound and fineAim are the chosen choice of each switch ('on' or 'off')
+      open, volume: ui.volVal.textContent, volumeSlider: Number(vol.value), sound: value(ui.soundChoice), soundDisabled: /** @type {HTMLFieldSetElement} */ (ui.soundChoice).disabled,
+      soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), power: ui.powerVal ? ui.powerVal.textContent : '', powerSlider: powS ? Number(powS.value) : -1, fineAim: value(ui.fineChoice), tab,
       quality: [...ui.qualityChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       felt: [...ui.feltChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       miniSize: [...ui.miniChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),

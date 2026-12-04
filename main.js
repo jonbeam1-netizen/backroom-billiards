@@ -50,7 +50,7 @@ const muteBtn = $('muteBtn');
 /** The title's sound plate: "Sound: on" or "Sound: off", and a second small line when the address mutes. */
 function showMute() {
   const forcedOff = isForcedMute(), off = forcedOff || isMuted();
-  $('muteWord').textContent = off ? 'off' : 'on';
+  $('muteWord').textContent = off ? 'OFF' : 'ON';   // Jon, 2026-12-03: capitals
   $('muteWhy').hidden = !forcedOff;
   muteBtn.classList.toggle('off', off);
   muteBtn.setAttribute('aria-pressed', String(!off));
@@ -58,10 +58,10 @@ function showMute() {
 }
 bindPageButton(muteBtn, () => { changeSetting('muted', !settings.muted); settingsScreen.draw(); });
 showMute();
-// Item 111: the title's music plate, "Menu music: on" or "Menu music: off"
+// Item 111: the title's music plate, "Menu Music: on" or "Menu Music: off" (Jon, 2026-12-03: capital M)
 const musicBtn = $('musicBtn');
 function showMusic() {
-  $('musicWord').textContent = settings.music ? 'on' : 'off';
+  $('musicWord').textContent = settings.music ? 'ON' : 'OFF';   // Jon, 2026-12-03: capitals
   musicBtn.classList.toggle('off', !settings.music);
   musicBtn.setAttribute('aria-pressed', String(settings.music));
 }
@@ -251,7 +251,26 @@ let input = null;
  * @param {{settings:Object, computers:number}} [vsCpu]   item 26, "Play the computer": the panel's choices (mode 'match')
  * @returns {Promise<Object>} the table
  */
-async function openPractice(mode, link, vsCpu) {
+function openPractice(mode, link, vsCpu) {
+  // Item 132 (Jon, 2026-12-03: "why is there this tan texture on the felt?"): a second click on Practice (or Start, or
+  // the online table opening) while the first table was still loading built a second table on the same canvas; the
+  // two drawings mixed up the graphics card's pictures and the felt came out tan. While one table opens, another call
+  // gets that same table, and so does a call while a table is open (it closes through showTitle first).
+  if (liveTable && !opening) return Promise.resolve(liveTable);
+  if (!opening) opening = openTableNow(mode, link, vsCpu).finally(() => { opening = null; });
+  return opening;
+}
+/** @type {Promise<Object>|null} the table being opened (item 132) */
+let opening = null;
+
+/**
+ * openPractice's work, once at a time.
+ * @param {'practice'|'match'|'online'} [mode]
+ * @param {Object} [link]
+ * @param {{settings:Object, computers:number}} [vsCpu]
+ * @returns {Promise<Object>} the table
+ */
+async function openTableNow(mode, link, vsCpu) {
   mode = mode === 'match' || mode === 'online' ? mode : 'practice';
   $('note').textContent = '';
   try {
@@ -270,6 +289,9 @@ async function openPractice(mode, link, vsCpu) {
       input.bindButton($('exitBtn'), 'exit');
       input.bindButton($('overTitleBtn'), 'exit');
       input.bindButton($('rematchBtn'), 'rematch');
+      // item 134: the rear-view mirror's button and its glass (bound once here: the table is made again per game)
+      if (controls.camera.mirror && controls.camera.mirror.enabled) { input.bindButton($('mirrorBtn'), 'mirror'); input.bindCatcher($('mirrorGlass'), 'mirror'); }
+      else $('mirrorBtn').hidden = true;
       input.bindSpinPad($('spinPad'));
       input.bindSpinBox($('spinBox'));   // item 54: the cursor on the picture opens it
       input.bindElevation(/** @type {HTMLInputElement} */ ($('elevSlider')));
@@ -303,7 +325,7 @@ async function openPractice(mode, link, vsCpu) {
         who: [$('who0'), $('who1'), $('who2'), $('who3')], grp: [$('grp0'), $('grp1'), $('grp2'), $('grp3')], sunk: [$('sunk0'), $('sunk1'), $('sunk2'), $('sunk3')], rackBtn: $('rackBtn'),
         hint: $('hint'), power: $('power'), powerFill: $('powerFill'), aimHelpBtn: $('aimHelpBtn'), viewBtn: $('viewBtn'), nudgeBtn: $('nudgeBtn'),
         spinBox: $('spinBox'), spinPad: $('spinPad'), spinDot: $('spinDot'), elevText: $('elevText'), elevSlider: /** @type {HTMLInputElement} */ ($('elevSlider')),
-        miniFrame: $('miniFrame') },
+        miniFrame: $('miniFrame'), mirrorBtn: $('mirrorBtn'), mirrorGlass: $('mirrorGlass') },
       onExit: () => { if (online) online.tableClosed(); showTitle(); },
     });
     liveTable = opened;

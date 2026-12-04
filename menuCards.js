@@ -29,8 +29,8 @@ export const CARDS = {
       bar: 'Only sinking the cue ball is a foul. Cue ball anywhere after it.',
       tournament: 'Every foul counts. Cue ball behind the line after it.',
     } },
-  allowTop: { id: 'Top', icon: 'i-eye', name: 'Play from above', choices: [[true, 'allowed'], [false, 'off']] },
-  nudge: { id: 'Nudge', icon: 'i-nudge', name: 'Nudge the table', keys: ['W', 'A', 'S', 'D'], choices: [[false, 'off'], [true, 'on']] },
+  allowTop: { id: 'Top', icon: 'i-eye', name: 'Play from above', choices: [[true, 'allowed'], [false, 'OFF']] },
+  nudge: { id: 'Nudge', icon: 'i-nudge', name: 'Nudge the table', keys: ['W', 'A', 'S', 'D'], choices: [[false, 'OFF'], [true, 'ON']] },   // Jon, 2026-12-03: ON / OFF in capitals
   ballsBack: { id: 'Back', icon: 'i-off', name: 'Balls shot off the table', choices: [[true, 'go back on'], [false, 'stay off']] },
 };
 /** The groups of cards, top to bottom: one wide group, then two columns. */

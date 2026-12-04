@@ -9,8 +9,10 @@
 //   turns the power state on: the aim is fixed and moving the mouse back along the cue draws the cue
 //   back (more power), forward eases it off; no button is held. A second left click on the table shoots
 //   at that power (a pull below minPullToShoot does nothing and the power stays on).
-// - A right click on the table goes to aiming from idle: the mouse aims. From aiming a left click or
-//   another right click goes back to idle (that left click never shoots and never starts the power).
+// - Item 139 (Jon, 2026-12-03: "click hold to move (locks cursor) and let go to stop aiming (unlocks cursor) leave
+//   power as it is"): holding the right button on the table aims (behind the ball the mouse is locked for it); letting
+//   go of it stops aiming and frees the cursor. A left click while holding also stops aiming (it never shoots and never
+//   starts the power). Before item 139 a right click switched aiming on and a second one switched it off.
 //   Item 76: from power a right click lets go: back to idle, the power at nothing, the cursor free
 //   (before, it went to aiming).
 // - After every shot, after the cue ball is put down, and when you come to the table, you are idle.
@@ -19,8 +21,9 @@
 // - Item 56: the power state locks the mouse (the cursor is hidden and cannot leave the window), behind the ball
 //   and from above, where the browser allows it; the pull is the mouse movement as before. The left click that
 //   turns the power on asks for the lock. A right click from power goes to aiming (behind the ball the lock stays;
-//   from above it is let go, as the cue points at the cursor there). The shooting click keeps the lock for the look
-//   around while the balls roll (setLook takes it over); anything else lets it go within power.lockHandOverSec. Esc
+//   from above it is let go, as the cue points at the cursor there). The shooting click lets it go (item 131, Jon,
+//   2026-12-03: "dont lock the mouse"; before, the look around took it over); anything else lets it go within
+//   power.lockHandOverSec. Esc
 //   (the browser lets the lock go, or the key itself without a lock) goes back to idle with the power at nothing.
 //   Where the browser refuses the lock, power works with the free cursor exactly as before.
 // - A click on a page button, the cue ball picture or its slider never reaches the table: only clicks on
@@ -36,15 +39,16 @@
 // - Settings: aim sensitivity multiplies every turning rate (setAimSpeed); fine aim can be kept on without Shift
 //   (setFineAim, or the F key at the table). While the settings are open over the table, setPaused(true) makes
 //   the table take nothing.
-// - Peek (item 34): while the spacebar is held at the table, the frame says `peek` (the view lifts the camera a
-//   little). At the table the spacebar never reaches the page: it cannot click a button that has focus or scroll.
+// - Peek (item 34): at the table a press of the spacebar starts the peek and the next press ends it (item 128, Jon,
+//   2026-12-03: "make the space bar to peak over a toggle"; before, it held only while the key was held); while it is
+//   on the frame says `peek` (the view lifts the camera a little). dropPeek() ends it (the table calls it when a shot
+//   starts or the turn passes). At the table the spacebar never reaches the page: it cannot click a button that has focus or scroll.
 //   Skip (item 49): while the table has said setSkip(true) (online, the other player's shots wait to be played), a
 //   press of the spacebar gives `skip` in `pressed` instead of the peek.
 // - Look around (item 33): while setLook(true) (the balls roll and the view is behind the ball), moving the mouse
-//   gives `lookDelta`, a turn of the view only; it never changes the aim, the power or the shot. In a normal browser
-//   the mouse is captured for it (a click on the table captures it again if the browser asked for one); where the
-//   browser refuses, the free cursor works like the aiming stick, but only after it has been moved, so the view
-//   never turns by itself. Moving the mouse toward you (down the screen) tilts the view down a little (item 43); the
+//   gives `lookDelta`, a turn of the view only; it never changes the aim, the power or the shot. The mouse is not
+//   captured for it (item 131, Jon, 2026-12-03: "dont lock the mouse"; from item 56 to 129 it was): the free cursor
+//   works like the aiming stick, but only after it has been moved, so the view never turns by itself. Moving the mouse toward you (down the screen) tilts the view down a little (item 43); the
 //   free cursor below the middle does the same, as a stick.
 // - The cue ball picture (item 54): the frame says `spinHover` while the cursor is on it and `spinUsed` while the hit
 //   point or the cue angle is being changed (W A S D held, the wheel, a click or drag on it, its slider). The table
@@ -54,6 +58,8 @@
 //   `nudge:right` in `pressed` (the way the key points on the screen), never while typing or while a panel is open,
 //   once per press (auto-repeat gives nothing). A key held across a change of mode does nothing until pressed
 //   again. The table turns the screen way into a table way (view.screenWayToTable) and the rules decide.
+// - Rear-view mirror (item 134): Q (also while the balls roll) and the mirror button give `mirror` in `pressed`; a click
+//   on the mirror's glass (bindCatcher) gives it too and never reaches the table.
 
 /** True while the player is typing in a text field: the table's keys must not react then. @param {Event} e */
 function typing(e) {
@@ -182,7 +188,7 @@ export function bindCodeField(el, tiles, o) {
  * @property {number|null} elevSet the cue angle was set on the slider, degrees
  * @property {number} elevDelta    raise the butt of the cue by this many degrees (negative lowers)
  * @property {string[]} pressed    names of buttons pressed this frame (bindButton, and keys with a name)
- * @property {boolean} peek        the spacebar is held at the table (lift the camera a little)
+ * @property {boolean} peek        the peek is on at the table (item 128: Space toggles it; lift the camera a little)
  * @property {number} lookDelta    while looking around: turn the view by this much, radians (positive = right); never the aim
  * @property {number} lookDown     while looking around: tilt the view down by this much, radians (negative tilts back up; item 43)
  * @property {boolean} looking     looking around is on (setLook)
@@ -206,7 +212,7 @@ export function createInput(target, controls) {
   let handSpeed = 0, handT = 0;   // item 63: the hand's smoothed speed while aiming (mouse steps a second) and the last event's time
   /** @type {((on:boolean) => void)|null} */
   let onFineToggle = null;
-  let wanted = false;          // aiming is on (right click toggles it)
+  let wanted = false;          // aiming is on (item 139: while the right button is held)
   let powerOn = false;         // item 53: the first left click turned the power on (idle until then)
   let free = false;            // the browser would not capture the mouse: aim with the free cursor
   let aim = 0, pullPx = 0, holding = false, confirm = false, fine = false;
@@ -218,6 +224,8 @@ export function createInput(target, controls) {
   /** @type {string[]} */
   let pressed = [];
   const keyNames = { v: 'switchView', V: 'switchView', r: 'rack', R: 'rack' };   // R: rack again (practice only; Jon, 2026-12-02)
+  // item 134: Q swings the rear-view mirror down or up (only when it is switched on in data/controls.json camera.mirror)
+  if (controls.camera.mirror && controls.camera.mirror.enabled) { keyNames.q = 'mirror'; keyNames.Q = 'mirror'; }
   /** W A S D: the way each key points on the screen (up = away from the camera / up the screen). */
   const WASD = { w: 'up', W: 'up', s: 'down', S: 'down', a: 'left', A: 'left', d: 'right', D: 'right' };
 
@@ -235,7 +243,9 @@ export function createInput(target, controls) {
 
   // peek and look around
   let tableOn = false;         // the table is open (setTable): the spacebar belongs to the game
-  let peek = false;            // the spacebar is held
+  let peek = false;            // the peek is on (item 128: Space toggles it)
+  let rightHeld = false;       // item 139: the right button went down on the table and is still held (aiming)
+  let eatMenu = 0;             // item 139: until this time (ms) the right button's context menu is kept away anywhere on the page
   let skipOn = false;          // item 49: the table says the other player's shots are waiting: the spacebar skips them (setSkip)
   let look = false;            // looking around while the balls roll (setLook)
   // item 91: while it is another player's turn the view stands at the side of the table; holding the left mouse
@@ -245,13 +255,15 @@ export function createInput(target, controls) {
   let lookPy = 0;              // and toward the player (down the screen), pixels: tilts the view down (item 43)
   let lookCurX = -1;           // free cursor: where it is over the table, or -1
   let lookCurY = -1;
+  let yawRamp = 0, yawRampDir = 0;   // item 150: the free cursor's turn building up in a side band (0 to 1), and which way
   let lookFromX = -1, lookFromY = -1, lookArmed = false;   // free cursor: it turns only after moving armPixels
   let lookRefused = false;     // the browser would not capture the mouse for looking, this roll
+  let lookLetGo = false;       // item 129: a click let the mouse go, so it stays free for the rest of this roll
   /** What the last capture request was for: a refusal while looking must not switch the aiming to the free cursor. */
   let lockFor = '';
   let powerLocked = false;     // item 56: the browser granted the lock asked for by the power state
   let staleFor = 0;            // item 56: seconds a power lock has been held outside the power state (see poll)
-  let handOver = false;        // item 56: that lock is kept from the shooting click, for the look around to take over
+  let handOver = false;        // item 56: that lock was kept from the shooting click for the look around (never since item 131)
   const lookCfg = controls.camera.look || { radPerPixel: 0.0022, stickRadPerSec: 2.4, armPixels: 6 };
 
   const captured = () => document.pointerLockElement === target;
@@ -283,22 +295,15 @@ export function createInput(target, controls) {
     lockFor = 'power';
     try { const p = target.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* refused: the free cursor */ }
   }
-  /** Capture the mouse for looking around, where the browser allows it. A refusal leaves the free cursor for this roll. */
-  function captureLook() {
-    // item 56: the lock from the shooting click carries on into the look around
-    if (captured() && lockFor === 'power') { lockFor = 'look'; powerLocked = false; return; }
-    if (captured() || free || lookRefused || !target.requestPointerLock) return;
-    lockFor = 'look';
-    try { const p = target.requestPointerLock(); if (p && p.catch) p.catch(() => { if (lockFor === 'look') lookRefused = true; }); } catch (e) { lookRefused = true; }
-  }
   function uncapture() { if (captured() && document.exitPointerLock) document.exitPointerLock(); }
   /** @param {boolean} on */
   function setLook(on) {
     on = !!on && !paused && tableOn;
     if (on === look) return;
-    look = on; lookPx = 0; lookPy = 0; lookCurX = -1; lookCurY = -1; lookFromX = -1; lookFromY = -1; lookArmed = false; lookRefused = false;
-    if (on) captureLook();
-    else if (captured() && lockFor === 'look') uncapture();
+    look = on; lookPx = 0; lookPy = 0; yawRamp = 0; yawRampDir = 0; lookCurX = -1; lookCurY = -1; lookFromX = -1; lookFromY = -1; lookArmed = false; lookRefused = false; lookLetGo = false;
+    // item 131 (Jon, 2026-12-03: "go back to how we had it but dont lock the mouse"): looking around never locks the
+    // mouse any more; it is the free cursor's way (left, right or below the middle), as where the browser refuses a lock
+    if (captured() && lockFor === 'look') uncapture();
   }
   function dropHold() { holding = false; pullPx = 0; }
   /**
@@ -337,11 +342,14 @@ export function createInput(target, controls) {
     powerLocked = false; handOver = false; staleFor = 0;
     if (mode === 'aim' && !free) wanted = false;   // the mouse was freed with Esc: aiming is off
   });
-  target.addEventListener('mouseleave', () => { pointerX = -1; pointerY = -1; lookCurX = -1; lookCurY = -1; });
+  target.addEventListener('mouseleave', () => { pointerX = -1; pointerY = -1; lookCurX = -1; lookCurY = -1; yawRamp = 0; yawRampDir = 0; });
 
   target.addEventListener('mousedown', e => {
-    // looking around: a left click on the table captures the mouse again (the browser wants a click for that)
-    if (look && e.button === 0 && !captured()) { lookRefused = false; captureLook(); }
+    // item 129 (Jon, 2026-12-03: "i dont like that when it locks my mouse after i shoot i can't click to get out of the
+    // lock", "both click should take me out of the lock"): while the balls roll a left or right click lets the mouse go,
+    // and it stays free for the rest of the roll (the free cursor still looks around at the picture's edges). Before,
+    // a left click captured it again.
+    if (look && (e.button === 0 || e.button === 2)) { lookLetGo = true; if (captured()) uncapture(); }
     if (watchLook && e.button === 0) { watchDrag = true; e.preventDefault(); }
     if (mode === 'off' || mode === 'watch') return;
     if (e.button === 0) {
@@ -359,7 +367,7 @@ export function createInput(target, controls) {
         const share = pullPx / pullFull;
         if (share >= controls.power.minPullToShoot) {
           shoot = { pull: Math.min(1, share) }; pullPx = 0; powerOn = false;
-          if (captured() && lockFor === 'power') { handOver = true; staleFor = 0; }   // item 56: kept for the look around
+          if (captured()) uncapture();   // item 131 (Jon, 2026-12-03: "dont lock the mouse"): the mouse is free once the shot goes
         }
       }
     } else if (e.button === 2) {
@@ -369,9 +377,11 @@ export function createInput(target, controls) {
         powerOn = false; pullPx = 0;
         uncapture();
       } else if (cueMode()) {
-        wanted = !wanted;                         // right click: idle -> aiming; aiming -> idle (without the idle state: power <-> aiming)
+        // item 139: the right button held down aims (idle -> aiming; without the idle state: power -> aiming);
+        // letting go of it (window mouseup below) stops aiming
+        wanted = true; rightHeld = true; eatMenu = performance.now() + 60000;
         pullPx = 0; powerOn = false;              // the power starts from nothing each time
-        if (mode === 'aim') { if (wanted) capture(); else uncapture(); }
+        if (mode === 'aim') capture();
         else uncapture();                         // item 56: from above the cue points at the free cursor while aiming
       }
     }
@@ -381,7 +391,17 @@ export function createInput(target, controls) {
     e.preventDefault();
     elevDelta += (e.deltaY < 0 ? 1 : -1) * controls.cue.wheelStepDeg;   // wheel up raises the butt of the cue
   }, { passive: false });
-  window.addEventListener('mouseup', e => { if (e.button === 0) watchDrag = false; });
+  window.addEventListener('mouseup', e => {
+    if (e.button === 0) watchDrag = false;
+    if (e.button === 2 && rightHeld) { letGoAim(); eatMenu = performance.now() + 400; }   // item 139: letting go stops aiming
+  });
+  // item 139: the right button let go over something else than the table must not open the browser's menu
+  window.addEventListener('contextmenu', e => { if (performance.now() < eatMenu) { e.preventDefault(); eatMenu = 0; } });
+  /** Item 139: the right button is let go (or the window lost it): aiming stops, the cursor is free, the power at nothing. */
+  function letGoAim() {
+    rightHeld = false;
+    if (wanted && cueMode()) { wanted = false; pullPx = 0; powerOn = false; uncapture(); }
+  }
   window.addEventListener('mousemove', e => {
     if (watchDrag) { if (e.buttons & 1) { watchPx += e.movementX || 0; watchPy += e.movementY || 0; } else watchDrag = false; }
     if (look) {
@@ -434,7 +454,8 @@ export function createInput(target, controls) {
       e.preventDefault();
       // item 49: while the other player's shots wait to be played, a fresh press skips them all; at every other time it is the peek
       if (skipOn) { if (!e.repeat) pressed.push('skip'); return; }
-      peek = true; return;
+      if (!e.repeat) peek = !peek;
+      return;
     }
     if (e.key === 'Escape') {
       // item 56: Esc in the power state lets go: back to idle, the power at nothing. With the lock the browser lets
@@ -463,12 +484,13 @@ export function createInput(target, controls) {
       if (onFineToggle) onFineToggle(fineLock);
     }
     // item 118 (Jon, 2026-12-02: "pressing R in practice doesnt rerack" ... "when balls are rolling let me rerack"): R
-    // also counts while the balls roll (the input is 'off' then); the table decides whether it may rack (practice only)
-    else if (!e.repeat && keyNames[e.key] && (mode !== 'off' || (keyNames[e.key] === 'rack' && tableOn && !paused))) pressed.push(keyNames[e.key]);
+    // also counts while the balls roll (the input is 'off' then); the table decides whether it may rack (practice only).
+    // Item 134: so does Q (the mirror is most wanted while the balls roll)
+    else if (!e.repeat && keyNames[e.key] && (mode !== 'off' || ((keyNames[e.key] === 'rack' || keyNames[e.key] === 'mirror') && tableOn && !paused))) pressed.push(keyNames[e.key]);
   });
   window.addEventListener('keyup', e => {
     // a button that has focus is clicked when the spacebar comes up: stop that too
-    if (e.key === ' ') { if (peek || (tableOn && !paused)) e.preventDefault(); peek = false; }
+    if (e.key === ' ') { if (peek || (tableOn && !paused)) e.preventDefault(); }   // item 128: the peek stays until the next press
     else if (e.key === 'Shift') fine = false;
     else if (e.key === 'ArrowLeft') left = false;
     else if (e.key === 'ArrowRight') right = false;
@@ -478,7 +500,10 @@ export function createInput(target, controls) {
     else if (e.key === 'd' || e.key === 'D') spinRight = false;
   });
   window.addEventListener('blur', () => {
-    dropHold(); fine = false; left = false; right = false; peek = false;
+    // item 140 (Jon, 2026-12-03: "when i toggle the spacebar look over view and then click out of the window it goes
+    // back down untoggled"): the peek is a toggle since item 128, so leaving the window keeps it
+    dropHold(); fine = false; left = false; right = false;
+    if (rightHeld) letGoAim();   // item 139: the right button's let-go may never reach the page
     spinUp = spinDown = spinLeft = spinRight = false;
   });
 
@@ -503,6 +528,10 @@ export function createInput(target, controls) {
       if (on) { wanted = false; pullPx = 0; powerOn = false; peek = false; setLook(false); uncapture(); }
       applyMode();
     },
+    /**
+     * Item 128: end the peek (a shot has started, or the turn passed).
+     */
+    dropPeek() { peek = false; },
     /**
      * The table is open (true) or closed (false). While it is open the spacebar is the peek.
      * @param {boolean} on
@@ -560,6 +589,18 @@ export function createInput(target, controls) {
      * @param {string} name
      */
     bindButton(el, name) { el.addEventListener('click', () => { pressed.push(name); el.blur(); }); },
+    /**
+     * Item 134: something drawn over the table that takes the clicks on it itself (the rear-view mirror's glass): a left
+     * click gives the named action; no click on it reaches the table (it never starts the power or shoots), and the
+     * right button opens no menu.
+     * @param {HTMLElement} el
+     * @param {string} name
+     */
+    bindCatcher(el, name) {
+      el.addEventListener('mousedown', e => e.preventDefault());
+      el.addEventListener('click', e => { if (e.button === 0 && !paused) pressed.push(name); });
+      el.addEventListener('contextmenu', e => e.preventDefault());
+    },
     /**
      * The picture of the cue ball: click or drag on it to choose where the tip hits.
      * Gives spinSet with x (right) and y (up) from -1 to 1, 1 being the edge of the ball.
@@ -646,13 +687,33 @@ export function createInput(target, controls) {
         lookDown += lookPy * lookCfg.radPerPixel * aimSpeed;   // item 43: the mouse toward you tilts the view down
         if (!captured() && lookArmed && lookCurX >= 0) {
           // the free cursor works as a stick both ways: left or right of the middle turns, below or above it tilts
-          const stick = (at, size) => {
-            const half = (size || 2) / 2, dead = controls.aim.centerDeadShare;
+          // (faster looking around, camera plan 2026-12-03: look.fast, when on, has its own curve and speeds; the aim's are untouched)
+          const fast = lookCfg.fast && lookCfg.fast.enabled ? lookCfg.fast : null;
+          const stick = (at, size, rate, deadShare) => {
+            const half = (size || 2) / 2, dead = deadShare != null ? deadShare : controls.aim.centerDeadShare;
             const n = Math.max(-1, Math.min(1, (at - half) / half)), a = Math.abs(n);
-            return a > dead ? (n < 0 ? -1 : 1) * Math.pow((a - dead) / (1 - dead), controls.aim.centerCurve) * lookCfg.stickRadPerSec * dt * aimSpeed : 0;
+            return a > dead ? (n < 0 ? -1 : 1) * Math.pow((a - dead) / (1 - dead), fast ? fast.curve : controls.aim.centerCurve) * rate * dt * aimSpeed : 0;
           };
-          lookDelta += stick(lookCurX, target.clientWidth);
-          if (lookCurY >= 0) lookDown += stick(lookCurY, target.clientHeight);
+          // item 144 (Jon, 2026-12-03: "it should only pan the camera if the cursor is in the yellow area", the outer 23%
+          // of the width each side): the turn has its own wide dead middle, look.fast.yawDeadShare
+          // item 150 (Jon, 2026-12-03: "the camera panning when my cursor goes to the edge is a little to fast or too fast
+          // initially"): the turn builds up over look.fast.rampSec once the cursor is in a side band (eased), so reaching
+          // the edge no longer starts at full speed; out of the band the build-up is gone again
+          const yawStick = stick(lookCurX, target.clientWidth, fast ? fast.radPerSec : lookCfg.stickRadPerSec, fast && fast.yawDeadShare != null ? fast.yawDeadShare : null);
+          if (fast && fast.rampSec > 0) {
+            yawRamp = yawStick !== 0 && Math.sign(yawStick) === yawRampDir ? Math.min(1, yawRamp + dt / fast.rampSec) : 0;
+            yawRampDir = Math.sign(yawStick);
+            lookDelta += yawStick * yawRamp * yawRamp * (3 - 2 * yawRamp);
+          } else lookDelta += yawStick;
+          // item 144 (Jon: "here for looking down (if im in the left/right area look left/right not down)"): the tilt only
+          // in the bottom band (down) and the same band at the top (back up), look.fast.tiltDeadShare; in the left and
+          // right bands the view only turns
+          const side = fast && fast.yawDeadShare != null && Math.abs((lookCurX - target.clientWidth / 2) / ((target.clientWidth || 2) / 2)) > fast.yawDeadShare;
+          // item 146 (Jon, 2026-12-03: "make this the area to look up", the top 44% of the height): the tilt back up
+          // has its own band, look.fast.upDeadShare
+          const upper = lookCurY < (target.clientHeight || 2) / 2;
+          const tiltDead = fast && upper && fast.upDeadShare != null ? fast.upDeadShare : (fast && fast.tiltDeadShare != null ? fast.tiltDeadShare : null);
+          if (lookCurY >= 0 && !side) lookDown += stick(lookCurY, target.clientHeight, fast ? fast.tiltRadPerSec : lookCfg.stickRadPerSec, tiltDead);
         }
       }
       lookPx = 0; lookPy = 0;

@@ -68,10 +68,12 @@
         <button class="hb" id="fullBtn" type="button"><svg class="i"><use href="#i-full"/></svg><span class="lab">Full screen</span></button>
       </div>
     </nav>
+    <!-- item 134: the rear-view mirror's button, in the gap between the two groups (view/mirror.js lights and dims it) -->
+    <div class="strip mirrorStrip"><button class="hb" id="mirrorBtn" type="button" title="Rear-view mirror (Q)" aria-label="Rear-view mirror"><svg class="i"><use href="#i-mirror"/></svg></button></div>
     <nav class="cluster r" aria-label="Help and settings">
       <div class="strip">
         <button class="hb two" id="aimHelpBtn" type="button"><svg class="i"><use href="#i-aim"/></svg><span class="lab"><span class="cap">Aim help<i class="colon">: </i></span><span class="val"><b>short</b></span></span></button>
-        <button class="hb two" id="nudgeBtn" type="button" hidden><svg class="i"><use href="#i-nudge"/></svg><span class="lab"><span class="cap">Nudge<i class="colon">: </i></span><span class="val"><b>off</b></span></span></button>
+        <button class="hb two" id="nudgeBtn" type="button" hidden><svg class="i"><use href="#i-nudge"/></svg><span class="lab"><span class="cap">Nudge<i class="colon">: </i></span><span class="val"><b>OFF</b></span></span></button>
         <button class="hb" id="hudSettingsBtn" type="button"><svg class="i"><use href="#i-cog"/></svg><span class="lab">Settings</span></button>
       </div>
     </nav>
@@ -105,6 +107,8 @@
   <!-- item 86: the short note at the start of a game with the nudge on (practice.js shows it, then it fades by itself) -->
   <div id="nudgeNote" role="status" hidden></div>
   <div id="miniFrame" aria-hidden="true"></div>
+  <!-- item 134: laid over the rear-view mirror while it is down, so a click on it never reaches the table -->
+  <div id="mirrorGlass" aria-hidden="true"></div>
   <div id="power"><div class="gauge"><div class="track"><div id="powerFill"></div></div><div class="ticks"></div></div><span class="plbl">Power</span></div>
   <div id="fineNote" hidden>Fine aim on (F)</div>
   <div id="hint"></div>
@@ -173,6 +177,7 @@
     <symbol id="i-full" viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-cog" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.05 2.03"/><circle cx="8" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></symbol>
     <symbol id="i-reset" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-mirror" viewBox="0 0 24 24"><path d="M12 2v4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="2" y="6.8" width="20" height="10.4" rx="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.2 15.2l4.4-6.4M11.4 15.2l2.6-3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".75"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z" fill="currentColor"/></symbol>
     <symbol id="m-left" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/><path d="M6 1.6A4.4 4.4 0 0 0 1.6 6v1H6z" fill="currentColor"/></symbol>
     <symbol id="m-right" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/><path d="M6 1.6A4.4 4.4 0 0 1 10.4 6v1H6z" fill="currentColor"/></symbol>
@@ -237,9 +242,9 @@
         <footer class="tfoot">
           <button class="btn-quiet" id="settingsBtn" type="button"><svg><use href="#i-gear"/></svg>Settings</button>
           <!-- main.js writes the word and the second line -->
-          <button class="btn-quiet" id="muteBtn" type="button"><svg><use href="#i-sound"/></svg><span class="mtext">Sound: <b id="muteWord">on</b><span class="mwhy" id="muteWhy" hidden>(muted by the address)</span></span><i class="jewel"></i></button>
+          <button class="btn-quiet" id="muteBtn" type="button"><svg><use href="#i-sound"/></svg><span class="mtext">Sound: <b id="muteWord">ON</b><span class="mwhy" id="muteWhy" hidden>(muted by the address)</span></span><i class="jewel"></i></button>
           <!-- item 111: the menu music on or off (main.js writes the word) -->
-          <button class="btn-quiet" id="musicBtn" type="button"><svg><use href="#i-music"/></svg><span class="mtext">Menu music: <b id="musicWord">on</b></span><i class="jewel"></i></button>
+          <button class="btn-quiet" id="musicBtn" type="button"><svg><use href="#i-music"/></svg><span class="mtext">Menu Music: <b id="musicWord">ON</b></span><i class="jewel"></i></button>
           <div id="stamp"></div>
         </footer>
       </div>
@@ -359,12 +364,12 @@
             </div>
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-sound"/></svg></span><span class="cname">Sound</span></div>
-              <fieldset class="seg" id="soundChoice" aria-label="Sound"><button type="button" data-v="on">on</button><button type="button" data-v="off">off</button></fieldset>
+              <fieldset class="seg" id="soundChoice" aria-label="Sound"><button type="button" data-v="on">ON</button><button type="button" data-v="off">OFF</button></fieldset>
               <p class="snote" id="soundNote" hidden>Sound is off for this run: muted by the address.</p>
             </div>
             <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-music"/></svg></span><span class="cname">Menu music</span></div>
-              <fieldset class="seg" id="musicChoice" aria-label="Menu music"><button type="button" data-v="on">on</button><button type="button" data-v="off">off</button></fieldset>
+              <div class="ctop"><span class="cic"><svg><use href="#i-music"/></svg></span><span class="cname">Menu Music</span></div>
+              <fieldset class="seg" id="musicChoice" aria-label="Menu Music"><button type="button" data-v="on">ON</button><button type="button" data-v="off">OFF</button></fieldset>
             </div>
           </div>
         </div>
@@ -377,7 +382,7 @@
             </div>
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-fine"/></svg></span><span class="cname">Fine aim</span><span class="chelp">Slow, careful aiming. <kbd>F</kbd> switches it at the table</span></div>
-              <fieldset class="seg" id="fineChoice" aria-label="Fine aim"><button type="button" data-v="off">off</button><button type="button" data-v="on">on</button></fieldset>
+              <fieldset class="seg" id="fineChoice" aria-label="Fine aim"><button type="button" data-v="off">OFF</button><button type="button" data-v="on">ON</button></fieldset>
             </div>
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-aim"/></svg></span><span class="cname">Power pull</span><span class="chelp">How far you pull the mouse back for a full-power shot</span></div>
@@ -394,7 +399,7 @@
             </div>
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-mini"/></svg></span><span class="cname">Small view</span><span class="chelp">The miniature view of the table after a shot.</span></div>
-              <fieldset class="seg" id="miniChoice" aria-label="Small view"><button type="button" data-v="small">small</button><button type="button" data-v="medium">medium</button><button type="button" data-v="large">large</button><button type="button" data-v="off">off</button></fieldset>
+              <fieldset class="seg" id="miniChoice" aria-label="Small view"><button type="button" data-v="small">small</button><button type="button" data-v="medium">medium</button><button type="button" data-v="large">large</button><button type="button" data-v="off">OFF</button></fieldset>
             </div>
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-felt"/></svg></span><span class="cname">Felt color</span></div>
