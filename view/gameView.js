@@ -575,7 +575,9 @@ export function createGameView(canvas, geom, data, controls, opts = {}) {
     }
     cueCutOn += (want - cueCutOn) * Math.min(1, Math.max(0, dt) * (cfg ? cfg.ease : 10));
     // item 33: the lifted cue's see-through, eased in and out; none in the view from above
-    const lf = controls.cue.liftFade, wantFade = cue && cue.visible && mode !== 'top' ? cueLiftWant : 0;
+    // (Jon, 2026-12-03, asked whether the player watching from the side sees a regular cue stick: "Yes they should"):
+    // the standing view of another player's turn draws the raised cue stick solid
+    const lf = controls.cue.liftFade, wantFade = cue && cue.visible && mode !== 'top' && !wasWatch ? cueLiftWant : 0;
     cueFade.value += (wantFade - cueFade.value) * Math.min(1, Math.max(0, dt) * lf.ease);
     cueLiftWant = 0;
     // item 147 (Jon, 2026-12-03: the cue stick gone with a ball touching the cue ball from behind): the cut never
