@@ -4,6 +4,7 @@
 import { bindPageButton, bindSlider, bindPageKey, bindHover } from './input/input.js';
 import { AIM_SPEED_MIN, AIM_SPEED_MAX, POWER_PULL_MIN, POWER_PULL_MAX } from './save.js';
 import { icon } from './menuCards.js';
+import { drawLookPreview, lookSwatches } from './view/lookPreview.js';
 
 // The aim sensitivity slider runs 0 to 100 on a curve (each step is the same share faster), so 1x sits near the
 // middle and the slow end is as easy to set as the fast end.
@@ -29,8 +30,9 @@ export function aimSpeedToSlider(v) {
  * @property {number} [powerPull]   item 102: mouse travel for a full-power pull, pixels
  * @property {string} quality       in use now (the address may have set it for this run)
  * @property {string} felt
- * @property {string} miniSize     the small view from above while the balls roll (item 45)
- * @property {boolean} lookFromAddress   quality or felt was set by the address for this run
+ * @property {string} [table]         item 166: the table look
+ * @property {string} [cue]           item 166: this player's cue stick
+ * @property {boolean} lookFromAddress   quality, felt, table look or cue stick was set by the address for this run
  * @property {boolean} [practiceOpen]   item 62: the practice table is open (its part of the panel shows)
  * @property {string} [practiceBalls]   item 62: the practice table's ball size: 'normal', 'small', 'tiny', 'big' or 'huge' (item 66)
  * @property {string} [practiceTable]   item 65: the practice table's size: '7', '8', '9' or '12'
@@ -83,7 +85,10 @@ export function createSettingsScreen(o) {
     const sums = {
       sound: Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice) + (ui.musicChoice ? ' · music ' + word(ui.musicChoice) : ''),
       aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice) + (s.powerPull ? ' · pull ' + s.powerPull + ' px' : ''),
-      picture: word(ui.qualityChoice) + ' · ' + word(ui.feltChoice) + ' felt',
+      picture: word(ui.qualityChoice) + ' quality',
+      // item 166: "Blue Hour · Pinstripe", the felt only when it is not the table's own ("Classic table · Red felt · Classic cue")
+      looks: ui.tableLookChoice ? (s.table === 'classic' ? 'Classic table' : word(ui.tableLookChoice)) + (s.felt && s.felt !== 'matching' ? ' · ' + word(ui.feltChoice) + ' felt' : '')
+        + ' · ' + (s.cue === 'classic' ? 'Classic cue' : word(ui.cueChoice)) : '',
       // item 79: "normal colors · classic · old" (the wear only when it is not the default, light)
       balls: word(ui.coloursChoice) + ' colors · ' + (s.solids === 'classic' && s.stripes === 'classic' ? 'classic' : word(ui.solidsChoice) + ', ' + word(ui.stripesChoice))
         + (ui.wearChoice && s.ballWear && s.ballWear !== 'strong' ? ' · ' + word(ui.wearChoice) : ''),
@@ -105,7 +110,47 @@ export function createSettingsScreen(o) {
   const fill = r => r.style.setProperty('--p', ((Number(r.value) - Number(r.min)) / (Number(r.max) - Number(r.min)) * 100) + '%');
   for (const b of ui.qualityChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('quality', b.dataset.v); draw(); });
   for (const b of ui.feltChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('felt', b.dataset.v); draw(); });
-  for (const b of ui.miniChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('miniSize', b.dataset.v); draw(); });
+  // item 166: the table look and the cue stick (this player's own, never sent)
+  if (ui.tableLookChoice) for (const b of ui.tableLookChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('tableLook', b.dataset.v); draw(); });
+  if (ui.cueChoice) for (const b of ui.cueChoice.querySelectorAll('button')) bindPageButton(b, () => { o.set('cueStick', b.dataset.v); draw(); });
+  /** @type {Object|null} the looks' data (swatch colours), once loaded */
+  let looksData = null;
+  const hex6 = h => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+  const css = c => 'rgb(' + c.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(',') + ')';
+  /** The cloth colour of a felt name ([r, g, b]), from the data. */
+  const clothRgb = name => { const f = looksData && looksData.felts && looksData.felts.list && looksData.felts.list[name]; return f && f.hex ? hex6(parseInt(f.hex.slice(1), 16)) : null; };
+  /** Sets a round felt swatch's two colours from a cloth colour (lighter at its lamp-lit top, deeper below). */
+  const feltSwatch = (el, rgb) => { if (!el || !rgb) return; el.style.setProperty('--c1', css(rgb.map(v => v * 1.9 + 18))); el.style.setProperty('--c2', css(rgb.map(v => v * 0.8))); };
+  if (ui.tableLookChoice) lookSwatches().then(d => {
+    looksData = d;
+    const T = d && d.looks && d.looks.list, C = d && d.cues && d.cues.list;
+    if (T) for (const b of ui.tableLookChoice.querySelectorAll('button')) {
+      const t = T[b.dataset.v], sw = b.querySelector('.lsw'); if (!t || !sw) continue;
+      const cloth = clothRgb(t.cloth) || [23, 100, 60];
+      sw.style.setProperty('--cloth1', css(cloth.map(v => v * 1.9 + 18))); sw.style.setProperty('--cloth2', css(cloth.map(v => v * 0.8)));
+      if (t.swatch && t.swatch.wood) sw.style.setProperty('--wood', css(t.swatch.wood));
+      if (t.swatch && t.swatch.metal) sw.style.setProperty('--metal', css(t.swatch.metal));
+    }
+    if (C && ui.cueChoice) for (const b of ui.cueChoice.querySelectorAll('button')) {
+      const c = C[b.dataset.v], sw = b.querySelector('.lsw'); if (!c || !c.swatch || !sw) continue;
+      for (const k of ['forearm', 'ring', 'wrap', 'sleeve']) if (c.swatch[k]) sw.style.setProperty('--' + k, c.swatch[k]);
+    }
+    if (open) draw();
+  }).catch(e => console.error('looks:', e));
+  // the preview at the top of the tab: drawn when the tab shows and again when a choice or the window's size changes
+  const prevCanvas = /** @type {HTMLCanvasElement|null} */ (ui.lookPreview || null);
+  let prevKey = '', prevBusy = false, prevAgain = false, prevDrawn = 0;
+  function drawPreview(s) {
+    if (!prevCanvas || !open || tab !== 'looks') return;
+    const r = prevCanvas.getBoundingClientRect(), key = s.table + '|' + s.felt + '|' + s.cue + '|' + Math.round(r.width) + 'x' + Math.round(r.height);
+    if (key === prevKey) return;
+    if (prevBusy) { prevAgain = true; return; }
+    prevBusy = true; prevKey = key;
+    drawLookPreview(prevCanvas, { table: s.table || 'classic', felt: s.felt || 'matching', cue: s.cue || 'classic' })
+      .then(() => { prevDrawn++; }, e => console.error('look preview:', e))
+      .finally(() => { prevBusy = false; if (prevAgain) { prevAgain = false; drawPreview(o.get()); } });
+  }
+  if (prevCanvas && typeof ResizeObserver === 'function') new ResizeObserver(() => { if (open && tab === 'looks') drawPreview(o.get()); }).observe(prevCanvas);
   // items 52 and 55: the balls' look and colours (this player's own)
   /** The choice groups that work the same way: [element, setting name, what the panel shows]. */
   const groups = [[ui.solidsChoice, 'solids'], [ui.stripesChoice, 'stripes'], [ui.coloursChoice, 'ballColours'], [ui.wearChoice, 'ballWear']].filter(g => g[0]);
@@ -157,7 +202,13 @@ export function createSettingsScreen(o) {
     fill(vol); fill(aimS); if (powS) fill(powS);
     for (const b of ui.qualityChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.quality));
     for (const b of ui.feltChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.felt));
-    for (const b of ui.miniChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.miniSize));
+    if (ui.tableLookChoice) for (const b of ui.tableLookChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.table));
+    if (ui.cueChoice) for (const b of ui.cueChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.cue));
+    // Matching shows the chosen table look's own cloth
+    if (looksData && looksData.looks && looksData.looks.list) {
+      const t = looksData.looks.list[s.table] || looksData.looks.list.classic;
+      feltSwatch(ui.feltChoice.querySelector('.sw.matching'), clothRgb((t && t.cloth) || 'green'));
+    }
     ui.lookNote.hidden = !s.lookFromAddress;
     if (ui.practicePart) for (const el of ui.practicePart) if (el) el.hidden = !s.practiceOpen;
     if (ui.ballsChoice) for (const b of ui.ballsChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s.practiceBalls));
@@ -165,6 +216,7 @@ export function createSettingsScreen(o) {
     if (ui.rackChoice) for (const b of ui.rackChoice.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === String(s.practiceRack)));
     for (const [box, name] of groups) for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === s[name]));
     drawTabs(s);
+    drawPreview(s);
   }
   /** The value pressed in a choice group, for window.GAME.debug. @param {HTMLElement} box */
   const pressed = box => (box ? [...box.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '');
@@ -196,7 +248,7 @@ export function createSettingsScreen(o) {
       soundNote: !ui.soundNote.hidden, aim: ui.aimVal.textContent, aimSlider: Number(aimS.value), power: ui.powerVal ? ui.powerVal.textContent : '', powerSlider: powS ? Number(powS.value) : -1, fineAim: value(ui.fineChoice), tab,
       quality: [...ui.qualityChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
       felt: [...ui.feltChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
-      miniSize: [...ui.miniChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(','),
+      tableLook: pressed(ui.tableLookChoice), cueStick: pressed(ui.cueChoice), previewsDrawn: prevDrawn,   // item 166
       lookNote: !ui.lookNote.hidden,
       practicePart: !!(ui.ballsChoice && !ui.ballsChoice.hidden),
       practiceBalls: ui.ballsChoice ? [...ui.ballsChoice.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.v).join(',') : '',

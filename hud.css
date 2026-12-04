@@ -38,17 +38,6 @@
 #hud.edges .cluster.l, #hud.bands .cluster.l { left: 6px; right: auto; }
 #hud.edges .cluster.r, #hud.bands .cluster.r { right: 6px; left: auto; }
 #hud.bands .cluster { top: 4px; }
-/* item 134: the rear-view mirror's button, alone in the 72 px gap between the two groups (also when they go to the
-   window's edges); lit while the mirror is wanted down, dimmed while it cannot show (view/mirror.js); never from above */
-#hud .mirrorStrip { position: absolute; top: 6px; left: 50%; translate: -50% 0; }
-#hud .mirrorStrip .hb { padding: 0 7px; }
-#hud .mirrorStrip .hb .i { width: 17px; height: 17px; }
-#hud .mirrorStrip .hb.on { background: rgba(255,222,170,.16); }
-#hud .mirrorStrip .hb.on .i { color: var(--c-gold-hi); filter: drop-shadow(0 0 3px rgba(255,200,110,.55)); }
-#hud .mirrorStrip .hb.idle { opacity: .45; }
-#hud.above .mirrorStrip { display: none; }
-#mirrorGlass { position: absolute; display: none; pointer-events: auto; cursor: default; }
-#hud.above #mirrorGlass { display: none !important; }
 #hud .strip { display: flex; align-items: center; gap: 1px; padding: 3px; border-radius: 7px; pointer-events: auto;
   background: var(--h-walnut); box-shadow: var(--h-gilt), inset 0 1px 0 rgba(255,220,170,.18); }
 #hud .strip:not(:has(> .hb:not([hidden]))) { display: none; }
@@ -327,11 +316,6 @@
 #spinBox.flat #elevText { grid-area: elev; }
 #spinBox.flat #elevSlider { grid-area: slide; margin: 0; }
 #spinBox.flat #spinReset { grid-area: reset; padding: 4px 8px; }
-
-/* the frame round the small view from above (item 32): none (Jon, item 70); its place and size come from
-   view/gameView.js (data/controls.json camera.mini). The picture itself is drawn into the canvas under it. */
-#miniFrame { position: absolute; left: 12px; bottom: 52px; width: 0; height: 0; pointer-events: none; visibility: hidden; opacity: 0;
-  border: 0 solid transparent; border-radius: 3px; box-shadow: none; }   /* item 101: no square shadow, the corners stay see-through */
 
 /* ---------------------------------------------------------------- the end of a game */
 #overPanel { position: absolute; left: 0; right: 0; top: var(--overTop, 100px); bottom: 10px; display: grid; place-items: center; pointer-events: none; }

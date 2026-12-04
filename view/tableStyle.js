@@ -3,7 +3,8 @@
 // preloadTableStyle). If it cannot be loaded the table is drawn as before (the 'old' style), so a slow or missing
 // file never leaves the table bare. Drawing only: the rules never read any of this.
 import * as THREE from '../lib/three.module.min.js';
-import { freeGpuCopies } from './models.js';
+import { freeGpuCopies, FELT_COLOURS } from './models.js';
+import { preloadCueLooks } from './cueLooks.js';
 
 /**
  * A loaded style.
@@ -37,9 +38,17 @@ function loadImage(url) {
  */
 export function preloadTableStyle() {
   if (loading) return loading;
+  // item 166: the cue stick designs' file loads alongside, so everything that waits for the table's look waits for both
+  const cues = preloadCueLooks();
   loading = fetch(new URL('../data/table-styles.json', import.meta.url))
     .then(r => { if (!r.ok) throw new Error('table-styles.json: ' + r.status); return r.json(); })
+    .then(all => cues.then(() => all))
     .then(all => {
+      // item 166: the table looks and the felt colours (the new cloths join the felt colours by name)
+      looks = { looks: all.looks || null, felts: all.felts || null };
+      if (all.felts && all.felts.list) {
+        for (const [k, f] of Object.entries(all.felts.list)) if (f && typeof f.hex === 'string' && FELT_COLOURS[k] === undefined) FELT_COLOURS[k] = parseInt(f.hex.slice(1), 16);
+      }
       const asked = tableStyleAsked();
       const name = asked && all.styles && all.styles[asked] ? asked : all.default;
       const cfg = all.styles && all.styles[name];
@@ -58,6 +67,11 @@ export function preloadTableStyle() {
 
 /** The style loaded by preloadTableStyle, or null (today's table) if none is loaded (yet). @returns {TableStyle|null} */
 export function loadedTableStyle() { return loaded; }
+
+/** @type {{looks:Object|null, felts:Object|null}|null} item 166: the table looks and felt colours of data/table-styles.json */
+let looks = null;
+/** Item 166: the table looks and the felt colours (data/table-styles.json "looks" and "felts"), once loaded, else null. */
+export function loadedLooks() { return looks; }
 
 // ---------------------------------------------------------------- the pictures, made ready for one picture quality
 

@@ -1,6 +1,6 @@
 // Start-up: settings, sound switch, title screen, and the ways to the table (practice, the local match, online).
 import { GAME_NAME, PLAYTEST, PLAYTEST_DATE } from './version.js';
-import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, MINI_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES, BALL_WEAR_CHOICES, PRACTICE_RACK_CHOICES } from './save.js';
+import { loadSettings, saveSettings, saveChoices, QUALITY_CHOICES, FELT_CHOICES, TABLE_LOOK_CHOICES, CUE_STICK_CHOICES, SOLIDS_CHOICES, STRIPES_CHOICES, BALL_COLOUR_CHOICES, BALL_WEAR_CHOICES, PRACTICE_RACK_CHOICES } from './save.js';
 import { initAudio, setMuted, setVolume, isMuted, isForcedMute, audioState, loadSounds, menuMusic } from './audio/audio.js';
 import { startTitleScene } from './view/titleScene.js';
 import { startTitleDemo } from './titleDemo.js';
@@ -14,10 +14,13 @@ const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const settings = loadSettings();
 // Test switches in the address win over the saved settings for this run only, and are never saved:
-// ?mute=1 (silent), ?quality=low|medium|high, ?felt=green|blue|red|purple|black. A choice made on the settings screen replaces them.
+// ?mute=1 (silent), ?quality=low|medium|high, ?felt=green|blue|... (save.js FELT_CHOICES), item 166: ?tablelook=classic|club-green|...
+// and ?cuestick=classic|teal-flame|... A choice made on the settings screen replaces them.
 const forced = {
   quality: QUALITY_CHOICES.includes(query.get('quality')) ? query.get('quality') : null,
   felt: FELT_CHOICES.includes(query.get('felt')) ? query.get('felt') : null,
+  tableLook: TABLE_LOOK_CHOICES.includes(query.get('tablelook')) ? query.get('tablelook') : null,
+  cueStick: CUE_STICK_CHOICES.includes(query.get('cuestick')) ? query.get('cuestick') : null,
   // items 52 and 55, test switches the same way: ?solids=classic|spots ?stripes=classic|checker ?ballcolours=normal|protan|deutan|tritan
   solids: SOLIDS_CHOICES.includes(query.get('solids')) ? query.get('solids') : null,
   stripes: STRIPES_CHOICES.includes(query.get('stripes')) ? query.get('stripes') : null,
@@ -38,7 +41,8 @@ function ballLook() {
 /** data/ball-colours.json, once loaded (item 55). */
 let ballSets = null;
 /** The picture settings in use now. */
-const look = () => ({ quality: forced.quality || settings.quality, felt: forced.felt || settings.felt, miniSize: settings.miniSize, balls: ballLook() });
+const look = () => ({ quality: forced.quality || settings.quality, felt: forced.felt || settings.felt, table: forced.tableLook || settings.tableLook,
+  cue: forced.cueStick || settings.cueStick, balls: ballLook() });
 
 initAudio({ volume: settings.volume, muted: settings.muted, forcedMute: query.get('mute') === '1' });
 
@@ -85,6 +89,24 @@ const TABLE_CHOICES = ['7', '8', '9', '12'];
 let practiceTable = '';
 
 /**
+ * Item 166: a new table look or cue stick is painted just after the panel has shown the choice (painting one takes a
+ * moment), so the click answers at once; quick clicks paint only the last choice.
+ */
+const looksSoon = { table: /** @type {string|null} */ (null), cue: /** @type {string|null} */ (null), waiting: false };
+function paintLooksSoon() {
+  if (looksSoon.waiting) return;
+  looksSoon.waiting = true;
+  const paint = () => {
+    looksSoon.waiting = false;
+    const t = looksSoon.table, c = looksSoon.cue;
+    looksSoon.table = looksSoon.cue = null;
+    if (t) { if (titleScene) titleScene.setTableLook(t); if (liveTable) liveTable.setTableLook(t); }
+    if (c && liveTable) liveTable.setCueLook(c);
+  };
+  // after the next picture; a hidden tab has no pictures, so a timer stands in
+  if (document.hidden) setTimeout(paint, 0); else requestAnimationFrame(() => setTimeout(paint, 0));
+}
+/**
  * A choice changed (on the settings screen, the title's sound button or the F key): apply it at once and save it.
  * Saving keeps the kept online match as it is in the save now (saveChoices), so another copy of the game on this
  * PC cannot lose it.
@@ -106,9 +128,14 @@ function changeSetting(name, value) {
     settings.felt = value; forced.felt = null;
     if (titleScene) titleScene.setFelt(value);
     if (liveTable) liveTable.setFelt(value);
-  } else if (name === 'miniSize' && MINI_CHOICES.includes(value)) {
-    settings.miniSize = value;
-    if (liveTable) liveTable.setMiniSize(value);
+  } else if (name === 'tableLook' && TABLE_LOOK_CHOICES.includes(value)) {
+    // item 166: this player's table look, at once (never sent)
+    settings.tableLook = value; forced.tableLook = null;
+    looksSoon.table = value; paintLooksSoon();
+  } else if (name === 'cueStick' && CUE_STICK_CHOICES.includes(value)) {
+    // item 166: this player's cue stick, drawn on their own shots (the title's computer players keep today's)
+    settings.cueStick = value; forced.cueStick = null;
+    looksSoon.cue = value; paintLooksSoon();
   } else if ((name === 'solids' && SOLIDS_CHOICES.includes(value)) || (name === 'stripes' && STRIPES_CHOICES.includes(value))
     || (name === 'ballColours' && BALL_COLOUR_CHOICES.includes(value)) || (name === 'ballWear' && BALL_WEAR_CHOICES.includes(value))) {
     // items 52, 55 and 79: this player's own look for the balls, at once (never sent)
@@ -140,7 +167,8 @@ const settingsScreen = createSettingsScreen({
   ui: {
     layer: $('settingsLayer'), volSlider: $('volSlider'), volVal: $('volVal'), soundChoice: $('soundChoice'), soundNote: $('soundNote'), musicChoice: $('musicChoice'),
     aimSlider: $('aimSlider'), aimVal: $('aimVal'), aimTick: $('aimTick'), powerSlider: $('powerSlider'), powerVal: $('powerVal'), fineChoice: $('fineChoice'), qualityChoice: $('qualityChoice'), feltChoice: $('feltChoice'),
-    miniChoice: $('miniChoice'), lookNote: $('lookNote'), doneBtn: $('settingsDone'),
+    tableLookChoice: $('tableLookChoice'), cueChoice: $('cueChoice'), lookPreview: $('lookPreview'),   // item 166
+    lookNote: $('lookNote'), doneBtn: $('settingsDone'),
     solidsChoice: $('solidsChoice'), stripesChoice: $('stripesChoice'), coloursChoice: $('coloursChoice'), wearChoice: $('wearChoice'), coloursPreview: $('coloursPreview'),   // items 52 and 55, and the color preview
     practicePart: [$('tableCard'), $('tableChoice'), $('ballsCard'), $('ballsChoice'), $('rackCard'), $('rackChoice')], ballsChoice: $('ballsChoice'),
     tableChoice: $('tableChoice'),   // item 65
@@ -148,7 +176,7 @@ const settingsScreen = createSettingsScreen({
     tabs: $('settingsTabs'), panes: [...document.querySelectorAll('#settingsPanel .spane')],   // item 69: the sections as tabs
   },
   get: () => ({ volume: settings.volume, muted: settings.muted, music: settings.music, forcedMute: isForcedMute(), aimSpeed: settings.aimSpeed, fineAim: settings.fineAim, powerPull: settings.powerPull,
-    ...look(), ...ballChoices(), lookFromAddress: !!(forced.quality || forced.felt),
+    ...look(), ...ballChoices(), lookFromAddress: !!(forced.quality || forced.felt || forced.tableLook || forced.cueStick),
     // item 62: the "Practice table" part shows only while the practice table is open
     practiceOpen: !!(liveTable && liveTable.isPractice() && liveTable.running()), practiceBalls: liveTable && liveTable.isPractice() ? liveTable.ballSize() : practiceBalls,
     practiceTable: liveTable && liveTable.isPractice() ? liveTable.tableSize() : practiceTable,
@@ -289,9 +317,6 @@ async function openTableNow(mode, link, vsCpu) {
       input.bindButton($('exitBtn'), 'exit');
       input.bindButton($('overTitleBtn'), 'exit');
       input.bindButton($('rematchBtn'), 'rematch');
-      // item 134: the rear-view mirror's button and its glass (bound once here: the table is made again per game)
-      if (controls.camera.mirror && controls.camera.mirror.enabled) { input.bindButton($('mirrorBtn'), 'mirror'); input.bindCatcher($('mirrorGlass'), 'mirror'); }
-      else $('mirrorBtn').hidden = true;
       input.bindSpinPad($('spinPad'));
       input.bindSpinBox($('spinBox'));   // item 54: the cursor on the picture opens it
       input.bindElevation(/** @type {HTMLInputElement} */ ($('elevSlider')));
@@ -324,8 +349,7 @@ async function openTableNow(mode, link, vsCpu) {
         overWait: $('overWait'), rematchBtn: $('rematchBtn'),
         who: [$('who0'), $('who1'), $('who2'), $('who3')], grp: [$('grp0'), $('grp1'), $('grp2'), $('grp3')], sunk: [$('sunk0'), $('sunk1'), $('sunk2'), $('sunk3')], rackBtn: $('rackBtn'),
         hint: $('hint'), power: $('power'), powerFill: $('powerFill'), aimHelpBtn: $('aimHelpBtn'), viewBtn: $('viewBtn'), nudgeBtn: $('nudgeBtn'),
-        spinBox: $('spinBox'), spinPad: $('spinPad'), spinDot: $('spinDot'), elevText: $('elevText'), elevSlider: /** @type {HTMLInputElement} */ ($('elevSlider')),
-        miniFrame: $('miniFrame'), mirrorBtn: $('mirrorBtn'), mirrorGlass: $('mirrorGlass') },
+        spinBox: $('spinBox'), spinPad: $('spinPad'), spinDot: $('spinDot'), elevText: $('elevText'), elevSlider: /** @type {HTMLInputElement} */ ($('elevSlider')) },
       onExit: () => { if (online) online.tableClosed(); showTitle(); },
     });
     liveTable = opened;

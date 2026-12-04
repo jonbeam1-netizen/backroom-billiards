@@ -624,11 +624,7 @@ const CUE_OWN_LIGHT = 0.16;
 export function buildCueModel(length, opts = {}) {
   const q = opts.quality || QUALITY.high;
   const L = length;
-  const marks = [
-    { name: 'ferrule', z: 0.012 }, { name: 'shaft', z: 0.034 }, { name: 'joint', z: L * 0.49 },
-    { name: 'forearm', z: L * 0.49 + 0.024 }, { name: 'wrap', z: L * 0.71 }, { name: 'sleeve', z: L * 0.87 },
-    { name: 'cap', z: L - 0.016 }, { name: 'bumper', z: L - 0.007 },
-  ];
+  const marks = cueMarks(L);
   const M = {}; for (const m of marks) M[m.name] = m.z;
   // the turned outline: [radius, distance from the tip]
   const prof = [
@@ -654,7 +650,30 @@ export function buildCueModel(length, opts = {}) {
   const m = new THREE.Mesh(geo, mat);
   m.name = 'cue';
   g.add(m);
-  g.userData.radiusAt = s => s < 0.3 ? 0.0066 : s < M.joint ? 0.0066 + (0.0105 - 0.0066) * (s - 0.3) / (M.joint - 0.3) : 0.0108 + (0.0148 - 0.0108) * Math.min(1, (s - M.joint) / (L - M.joint));
+  g.userData.radiusAt = cueRadiusAt(L);
+  g.userData.marks = marks;   // item 166: the designs (view/cueLooks.js) are painted to the same parts
   g.userData.dispose = () => { geo.dispose(); mat.dispose(); };
   return g;
+}
+
+/**
+ * Where each part of the cue stick starts, metres from the tip (item 166: shared with the designs and the Settings preview).
+ * @param {number} L  the cue stick's length
+ * @returns {{name:string, z:number}[]}
+ */
+export function cueMarks(L) {
+  return [
+    { name: 'ferrule', z: 0.012 }, { name: 'shaft', z: 0.034 }, { name: 'joint', z: L * 0.49 },
+    { name: 'forearm', z: L * 0.49 + 0.024 }, { name: 'wrap', z: L * 0.71 }, { name: 'sleeve', z: L * 0.87 },
+    { name: 'cap', z: L - 0.016 }, { name: 'bumper', z: L - 0.007 },
+  ];
+}
+/** The cue stick's radius s metres from its tip, near enough for painting on it (item 166). @param {number} L */
+export function cueRadiusAt(L) {
+  const joint = L * 0.49;
+  return s => s < 0.3 ? 0.0066 : s < joint ? 0.0066 + (0.0105 - 0.0066) * (s - 0.3) / (joint - 0.3) : 0.0108 + (0.0148 - 0.0108) * Math.min(1, (s - joint) / (L - joint));
+}
+/** Today's cue stick's colour picture (a canvas, tip at the top), for the Settings preview (item 166). @param {number} L @param {number} H */
+export function classicCuePicture(L, H) {
+  return cached('cue' + H + ':' + L, () => cueTextures(L, H, cueMarks(L))).map.image;
 }

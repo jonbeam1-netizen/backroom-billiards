@@ -5,6 +5,8 @@ import { buildTableModel, buildBallModel, buildCueModel, ballMap, freeUnusedBall
 import { lookForGame, makeRandom } from './textures.js';
 import { createOcclusion } from './occlusion.js';
 import { loadedTableStyle, freeStyleGpuCopies } from './tableStyle.js';
+import { clothFor, freeLookGpuCopies } from './tableLooks.js';
+import { cueLookTextures, applyCueLook, freeCueLookGpuCopies } from './cueLooks.js';
 import { buildStyledTableModel, freeStyledGpuCopies } from './tableStyled.js';
 
 /**
@@ -89,7 +91,8 @@ export function pixelRatioFor(q, w, h) {
  * @param {THREE.WebGLRenderer} renderer
  * @param {import('../rules/types.js').TableGeometry} geom
  * @param {Object} table  data/table.json
- * @param {{cueLength:number, quality?:string, felt?:string, marks?:Object, ballCount?:number}} opts   marks: the tracks from play on the cloth (game view only).
+ * @param {{cueLength:number, quality?:string, felt?:string, tableLook?:string, cueLook?:string, marks?:Object, ballCount?:number}} opts   marks: the tracks from play on the cloth (game view only).
+ *        tableLook, cueLook (item 166): this player's table look and cue stick ('classic': today's); felt may be 'matching' (the look's own cloth)
  *        ballCount: how many balls (the cue ball included): 16, or 23 or 30 on the big table (item 42)
  */
 export function createStage(renderer, geom, table, opts) {
@@ -100,7 +103,11 @@ export function createStage(renderer, geom, table, opts) {
   const occ = createOcclusion(ballCount);
   occ.uniforms.occLampR.value = lamp.lightRadius;
   let q = QUALITY[opts.quality] || QUALITY.high;
-  let feltName = FELT_COLOURS[opts.felt] !== undefined ? opts.felt : 'green';
+  let feltName = FELT_COLOURS[opts.felt] !== undefined || opts.felt === 'matching' ? opts.felt : 'green';
+  // item 166: this player's table look and cue stick; the cue stick shown is their own on their shots, today's otherwise
+  let tableLook = opts.tableLook || 'classic', cueLook = opts.cueLook || 'classic', cueOwn = true;
+  /** The cloth colour now: the felt choice, or with 'matching' the table look's own cloth. */
+  const feltHex = () => clothFor(feltName, tableLook);
   // items 52 and 55: this player's look for the balls, fitted to this game (the solids and stripes looks only with two kinds)
   let look = lookForGame(opts.look, ballCount);
   // item 79: how worn the balls look: this player's setting (in the look), else data/table.json ballWear.use; the test
@@ -125,7 +132,7 @@ export function createStage(renderer, geom, table, opts) {
   let envRT = null;
   function setEnvironment() {
     if (envRT) envRT.dispose();
-    envRT = buildEnvironment(renderer, geom, FELT_COLOURS[feltName], lamp);
+    envRT = buildEnvironment(renderer, geom, feltHex(), lamp);
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.75;
   }
@@ -154,12 +161,13 @@ export function createStage(renderer, geom, table, opts) {
     // item 78: the table's style, when one other than today's is loaded (view/tableStyle.js); else today's table
     const style = loadedTableStyle();
     tableModel = style
-      ? buildStyledTableModel(geom, table, FELT_COLOURS[feltName], style, { quality: q, occlusion: occ, marks: opts.marks })
-      : buildTableModel(geom, table, FELT_COLOURS[feltName], { quality: q, occlusion: occ, marks: opts.marks });
+      ? buildStyledTableModel(geom, table, feltHex(), style, { quality: q, occlusion: occ, marks: opts.marks, look: tableLook })
+      : buildTableModel(geom, table, feltHex(), { quality: q, occlusion: occ, marks: opts.marks });
     scene.add(tableModel.group);
     cue = buildCueModel(opts.cueLength, { quality: q });
     cue.visible = false;
     scene.add(cue);
+    dressCue();
     buildBalls(old);
   }
   /**
@@ -182,6 +190,13 @@ export function createStage(renderer, geom, table, opts) {
     scene.add(ghost);
     freeUnusedBallMaps(new Set(balls.map(b => b.userData.mapKey)));
   }
+  /** Item 166: the cue stick's pictures: this player's design on their own shots, today's for everyone else. */
+  function dressCue() {
+    if (!cue) return;
+    const id = cueOwn ? cueLook : 'classic';
+    if (id === 'classic' && !cue.getObjectByName('cue').material.userData.own) return;   // today's cue stick, never dressed
+    applyCueLook(cue, cueLookTextures(id, q.name, opts.cueLength, cue.userData.marks, cue.userData.radiusAt, q.anisotropy));
+  }
   setEnvironment();
   build();
 
@@ -196,6 +211,27 @@ export function createStage(renderer, geom, table, opts) {
     /** Item 79: the worn look's strength in use ('off' when none). */
     get wear() { return wear ? wear.name : 'off'; },
     get felt() { return feltName; },
+    /** Item 166: the table look, the player's cue stick, and the cue stick drawn now ('classic' on another player's turn). */
+    get tableLook() { return tableModel && tableModel.look ? tableModel.look : tableLook; },
+    get cueLook() { return cueLook; },
+    get cueShown() { return cueOwn ? cueLook : 'classic'; },
+    /** Test only (item 166): the sizes of the look's pictures now: the cloth, the rails' wood and the cue stick, [width, height]. */
+    lookMaps() {
+      const t = tableModel && tableModel.lookMaps ? tableModel.lookMaps() : {}, m = cue && cue.getObjectByName('cue').material.map;
+      return { felt: t.felt || null, wood: t.wood || null, cue: m && m.image ? [m.image.width, m.image.height] : null };
+    },
+    /** Item 166: this player's table look, at once (its pictures swapped onto the table; a 'matching' cloth follows it). @param {string} id */
+    setTableLook(id) {
+      if (typeof id !== 'string' || id === tableLook) return;
+      const before = feltHex();
+      tableLook = id;
+      if (tableModel.setLook) tableModel.setLook(id);
+      if (feltHex() !== before) { tableModel.setFelt(feltHex()); setEnvironment(); }
+    },
+    /** Item 166: this player's cue stick, at once. @param {string} id */
+    setCueLook(id) { if (typeof id !== 'string' || id === cueLook) return; cueLook = id; dressCue(); },
+    /** Item 166: whether the cue stick now is this player's own (their design) or another player's (today's). @param {boolean} own */
+    useOwnCue(own) { own = !!own; if (own === cueOwn) return; cueOwn = own; dressCue(); },
     /** @param {'low'|'medium'|'high'} name */
     setQuality(name) {
       const nq = QUALITY[name];
@@ -210,9 +246,11 @@ export function createStage(renderer, geom, table, opts) {
     chalkInfo() { return tableModel && tableModel.chalkInfo ? tableModel.chalkInfo() : []; },
     /** @param {'green'|'blue'|'red'} name */
     setFelt(name) {
-      if (FELT_COLOURS[name] === undefined || name === feltName) return;
+      if ((FELT_COLOURS[name] === undefined && name !== 'matching') || name === feltName) return;
+      const before = feltHex();
       feltName = name;
-      tableModel.setFelt(FELT_COLOURS[name]);
+      if (feltHex() === before) return;
+      tableModel.setFelt(feltHex());
       setEnvironment();
     },
     /** Items 52 and 55: the balls' look, at once (each ball gets its new picture; nothing else is built again). */
@@ -247,7 +285,7 @@ export function createStage(renderer, geom, table, opts) {
       if (ghost) ghost.material.dispose();
       if (envRT) envRT.dispose();
       // the stored pictures stay, but this renderer's copies of them on the graphics card go (the next one uploads its own)
-      freeModelGpuCopies(); freeStyleGpuCopies(); freeStyledGpuCopies();
+      freeModelGpuCopies(); freeStyleGpuCopies(); freeStyledGpuCopies(); freeLookGpuCopies(); freeCueLookGpuCopies();
     },
   };
 }

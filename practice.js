@@ -27,6 +27,7 @@ import * as rules from './rules/index.js';
 import { buildTable, createGame, step, firstContact, previewShot, canPlaceCue, hashState, cloneState, runReplay } from './rules/index.js';
 import { shortLines } from './rules/preview.js';
 import { createGameView } from './view/gameView.js';
+import { createHoverAhead } from './hoverAhead.js';
 import { createConfetti } from './view/confetti.js';
 import { createPowerGauge3d } from './view/powerGauge3d.js';
 import { playEvents, updateRolling, stopRolling, playWin, stopWin, playRack, setListener } from './audio/audio.js';
@@ -78,7 +79,8 @@ const POWER_HINT = 'Power: move the mouse back to draw the cue · Left click: sh
  * @param {boolean} [o.nudge]                       local match only: the T nudge is on (online: the lobby setting; practice: its button)
  * @param {boolean} [o.ballsBack]                   local match only: false keeps balls shot off the table off (item 46; online: the lobby setting)
  * @param {OnlineLink} [o.online]                   online only
- * @param {{quality?:'low'|'medium'|'high', felt?:'green'|'blue'|'red', miniSize?:string}} [o.look]   this player's picture settings (never sent)
+ * @param {{quality?:'low'|'medium'|'high', felt?:string, table?:string, cue?:string}} [o.look]   this player's picture settings (never sent;
+ *        item 166: table, cue: their table look and cue stick)
  * @param {Object} [o.tracks]                       data/tracks.json: the tracks hard shots leave on the felt (drawing only)
  * @param {Object} [o.bot]                          data/bot.json: the computer player's numbers (item 26)
  * @param {{settings:import('./net/protocol.js').MatchSettings, computers:number}} [o.vsCpu]   item 26, "Play the computer" at
@@ -179,9 +181,11 @@ export function startPractice(o) {
   const picture = o.look || {};
   // items 52 and 55: this player's look for the balls (never sent); it can change while the table is open (setBallLook)
   let ballLook = picture.balls || null;
-  const makeView = () => createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tracks: o.tracks, miniFrame: hud.miniFrame || null, miniSize: picture.miniSize, ballCount, ballLook,
-    mirrorButton: hud.mirrorBtn || null, mirrorGlass: hud.mirrorGlass || null });
+  const makeView = () => createGameView(o.canvas, geom, data, controls, { quality: picture.quality, felt: picture.felt, tableLook: picture.table, cueLook: picture.cue, tracks: o.tracks, ballCount, ballLook });
   let view = makeView();
+  // item 157: the hover camera's look ahead (hoverAhead.js): this player's own shot played to its end on a copy at the
+  // strike, so view/hoverCam.js can frame the whole roll once. data/controls.json camera.hover.enabled false: none of it
+  const hoverAhead = controls.camera.hover && controls.camera.hover.enabled ? createHoverAhead(data, controls.camera.hover) : null;
   // item 106: gold confetti for a win on this screen, behind every button and card (last in #hud, z-index -1)
   const CONFETTI = { low: 350, medium: 550, high: 800 };
   const confetti = createConfetti(/** @type {HTMLElement} */ (document.getElementById('hud')), { count: CONFETTI[view.info().quality] || 550 });
@@ -230,7 +234,8 @@ export function startPractice(o) {
   const onVisibility = () => { if (document.hidden) wasHidden = true; };
   document.addEventListener('visibilitychange', onVisibility);
   let skipping = false;        // item 49: the waiting shots are being worked through at once: no sounds, no drops, no jolts
-  const testLook = { yaw: 0, down: 0 };   // test only: a look-around turn and tilt added on the next frame (as the mouse would)
+  const testLook = { yaw: 0, down: 0 };   // test only: a turn and tilt of the waiting player's standing view, added on the next frame (as the mouse would)
+  let testOwnCue = false;   // test only (item 166): draw this player's own cue stick even on another player's turn, for pictures
 
   function savePrev() {
     for (let i = 0; i < state.balls.length && i < ballCount; i++) { const b = state.balls[i]; prev[i * 3] = b.x; prev[i * 3 + 1] = b.y; prev[i * 3 + 2] = b.z; }
@@ -564,21 +569,40 @@ export function startPractice(o) {
   function queueShot(pull) {
     const shot = shotAction(pull), cb = state.balls[0];
     if (!act(shot, pull)) return false;
+    if (hoverAhead) hoverAhead.start(state, shot);   // item 157: the hover camera's look ahead at this player's own shot
     view.strike(cb.x, cb.y, cb.z, { dirX: shot.dirX, dirZ: shot.dirZ, elevSin: shot.elevSin, elevCos: shot.elevCos, offX: shot.offX, offY: shot.offY, pull });
     if (gauge3d) gauge3d.fired(pull);   // item 136: the 3D gauge's fill drains
     if (controls.spin.resetAfterShot) setSpin(0, 0);
     if (controls.cue.resetAfterShot) setElev(minElev);
     return true;
   }
+  /**
+   * Item 163 (Jon, 2026-12-04, "Every game"): the player with the cue ball in hand puts it down at this PC: practice, the
+   * local match without computers (everyone plays here), or this PC's own player; never a computer player's or another
+   * online player's turn (whoever only watches stays in the standing side view, item 91).
+   */
+  function placingHere() {
+    if (!isMatch) return true;
+    if (online) return state.turn === me;
+    return !isCpu(state.turn);
+  }
+  let placeTurn = -1;          // the player the cue ball in hand was set up for (a skipped turn on the big table can pass it on)
   function startPlacing() {
     ghost = { x: 0, z: geom.lineZ + (geom.halfL - geom.lineZ) * 0.5, ok: true };
     ghost.ok = canPlaceCue(state, data, ghost.x, ghost.z);
-    if (!viewBeforePlace) viewBeforePlace = view.getMode();
-    view.setMode('top');      // the whole table in sight while the cue ball is in hand (also when the view from above is off)
+    placeTurn = state.turn;
+    placeView();
+  }
+  /** The whole table in sight (the view from above, also when it is off) for the player who places here; the others keep their view. */
+  function placeView() {
+    if (placingHere()) {
+      if (!viewBeforePlace) viewBeforePlace = view.getMode();
+      view.setMode('top');
+    } else if (viewBeforePlace) { view.setMode(viewBeforePlace); viewBeforePlace = null; }
     showButtons();
   }
   function endPlacing() {
-    ghost = null;
+    ghost = null; placeTurn = -1;
     if (online) sync.shown.ghost = null;
     if (viewBeforePlace) { view.setMode(viewBeforePlace); viewBeforePlace = null; showButtons(); }
   }
@@ -612,13 +636,14 @@ export function startPractice(o) {
     savePrev();
     const t = state.tick;
     for (const a of acts) record.shots.push({ tick: t, action: a });
+    if (hoverAhead && acts.some(a => a && a.type === 'shoot')) hoverAhead.played(t);   // item 157: the plan is for this roll only if it is this player's own shot
     const events = step(state, data, acts);
     noteNudges(events, t);
     onEvents(events, acts.find(a => a && a.type === 'shoot') || null);
     return events;
   }
 
-  // item 128: what the peek last saw (a shot starting or a new turn lets the peek drop back)
+  // item 128: what the peek last saw (a new turn lets the peek drop back; item 158: a shot of your own does not)
   const peekSeen = { phase: '', turn: -1 };
   let faceDue = false;   // item 130: aiming has started again and the cue has not been turned to face a ball yet
   /**
@@ -640,6 +665,23 @@ export function startPractice(o) {
     if (Math.hypot(tx - cb.x, tz - cb.z) < 1e-4) return null;
     return Math.atan2(tx - cb.x, -(tz - cb.z));
   }
+  /**
+   * Item 165 (Jon, 2026-12-04, Q): small brass arrowheads over the balls this player may hit first now (as item 130:
+   * rules.legalBalls for this PC's player, also while another player has the turn; every ball on the practice table),
+   * for about 3 seconds; Q again ends them. Drawing only, on this screen only (never sent).
+   */
+  function showYourBalls() {
+    if (view.marksOn()) { view.hideMarks(); return; }
+    let ids;
+    if (!isMatch) ids = state.balls.filter(b => b.id !== 0 && b.where === 'table').map(b => b.id);
+    else {
+      const p = me >= 0 ? me : state.turn;   // the local match without computers: the player to shoot
+      ids = rules.legalBalls(p === state.turn ? state : { ...state, turn: p, breakShot: false });
+    }
+    const places = [];
+    state.balls.forEach((b, i) => { if (ids.includes(b.id) && b.where === 'table') places.push(i); });
+    view.showMarks(places);
+  }
   function frame(ms) {
     if (!running) return;
     requestAnimationFrame(frame);
@@ -652,6 +694,9 @@ export function startPractice(o) {
     if (testFreeze > 0) { testClock += dt; if (testClock >= testFreeze) dt = 0; }   // test only: stop the clock at a moment
     const simDt = dt * testSpeed;
 
+    // item 163: the cue ball in hand passed to another player while it is still in hand (a skipped turn on the big
+    // table): the view from above goes to (or leaves) this PC's player as for a new cue ball in hand
+    if (ghost && state.phase === 'place' && state.turn !== placeTurn) { placeTurn = state.turn; placeView(); }
     const fromAbove = view.getMode() === 'top';
     // this player may act now (item 26: never on a computer player's turn at this PC)
     const cpuLocal = !online && isMatch && isCpu(state.turn) && state.phase !== 'over';
@@ -660,18 +705,18 @@ export function startPractice(o) {
     // nothing on the table, the named keys and buttons still work, so R starts the show over and V switches the view)
     const racking = !isMatch && view.racking();
     input.setMode(!free || racking ? 'watch' : state.phase === 'aim' ? (fromAbove ? 'point' : 'aim') : state.phase === 'place' ? 'place' : 'off');
-    // while the balls roll, behind the ball, the mouse looks around (both players online); it never touches the aim
+    // item 156 (2026-12-04): while your own balls roll the mouse no longer looks around; the camera stays behind the ball.
     // item 91: while it is another player's turn (a friend online, or the computer) the view stands at the side of the
     // table; from there the mouse, held down and moved, looks around. The view from above stays the match's own choice.
     const othersTurn = isMatch && state.phase !== 'over' && (online ? (me >= 0 && state.turn !== me) : cpuLocal);
     const watching = othersTurn && !fromAbove && !testQ.get('cam');
     input.setWatchLook(watching);
-    input.setLook(state.phase === 'rolling' && !fromAbove && !testQ.get('cam') && !watching);
     const canSkip = !!online && catchUp;
     input.setSkip(canSkip);
-    // item 128 (Jon, 2026-12-03: Space toggles the peek; "1. yes": it drops back by itself): when the balls start
-    // rolling or the turn passes, the peek ends
-    if ((state.phase === 'rolling' && peekSeen.phase !== 'rolling') || state.turn !== peekSeen.turn) input.dropPeek();
+    // item 128 (Jon, 2026-12-03: Space toggles the peek; "1. yes": it drops back by itself): when the turn passes to
+    // another player, the peek ends. Item 158 (Jon, 2026-12-04: "if i have spacebar toggled it moves the camera back down
+    // which i dont like it should've kept it up"): your own shot keeps it up while the balls roll and into your next turn
+    if (state.turn !== peekSeen.turn) input.dropPeek();
     // item 130 (Jon, 2026-12-03: "face/aim the cue stick better at the start of each turn ... if they are on teh 8ball
     // it should face the 8ball right away"): when aiming starts again after a shot (or after the cue ball is put down),
     // the cue turns once to face the nearest ball this player may hit first (the 8 when on it; any ball on the
@@ -685,10 +730,11 @@ export function startPractice(o) {
     for (const name of inp.pressed) {
       if (name === 'skip') { if (canSkip) skipWaiting(); continue; }
       if (name === 'rematch' && isMatch && state.phase === 'over') { if (online) pressRematch(); else rack(state.winner); continue; }
-      if (name === 'switchView' && !ghost && allowTop && !(online && state.phase === 'place')) { view.setMode(view.getMode() === 'top' ? 'aim' : 'top'); showButtons(); }
+      // (item 163: whoever only watches another player put the cue ball down may switch the view as at any other time)
+      if (name === 'switchView' && !(ghost && placingHere()) && allowTop && !(online && state.phase === 'place' && state.turn === me)) { view.setMode(view.getMode() === 'top' ? 'aim' : 'top'); showButtons(); }
       else if (name === 'aimHelp') { aimHelp = nextAimHelp(aimHelp); showButtons(); }
+      else if (name === 'showBalls') showYourBalls();
       else if (name === 'rack' && !isMatch) rerackPractice();
-      else if (name === 'mirror') view.toggleMirror();   // item 134 (Q, the mirror button, a click on its glass)
       else if (name.startsWith('nudge:')) pressNudge(/** @type {any} */ (name.slice(6)));
       else if (name === 'nudgeSetting' && !isMatch) { practiceNudge = !practiceNudge; pending.push({ type: 'nudgeSetting', on: practiceNudge }); }
       else if (name === 'exit') { if (online) online.leave(); stop(); o.onExit(); return; }
@@ -790,32 +836,35 @@ export function startPractice(o) {
     if (fillShown !== fillPct) { fillShown = fillPct; hud.powerFill.style.height = fillPct; hud.powerFill.classList.toggle('lit', pull > 0); }
     if (gauge3d) gauge3d.frame(dt, pull, mine);   // item 136: the same pull, drawn in 3D (only when something changed)
     const peekHint = fromAbove || canSkip ? '' : ' · Space: peek';   // item 128: a press peeks, the next comes back   // while shots wait, Space skips (no hint, item 49)
-    const mirrorHint = view.mirrorAvailable() ? ' · Q: mirror' : '';   // item 134
     const waiting = !free ? watchHint() : '';
     showNudgeBtn();
     const nudgeHint = nudgeOn() && state.phase === 'rolling' ? 'W A S D: nudge the table' : '';
-    const hintText = state.phase === 'rolling' && inp.looking
-      ? (inp.lookCaptured ? 'Mouse: look around · Click: let go of the mouse' : 'Mouse at the left or right edge: look around · Bottom edge: look down') + peekHint + mirrorHint
+    const hintText = state.phase === 'rolling' && free && !watching
+      ? peekHint.replace(/^ · /, '')   // your own roll: only the peek (item 156: no looking around)
       : !free ? (watching ? (waiting ? waiting + ' · ' : '') + 'Hold the left mouse button and move: look around' : waiting + (waiting && state.phase === 'aim' ? peekHint : ''))
       : state.phase === 'place'
         ? 'Cue ball in hand' + (state.placeBehindLine ? ' behind the line' : '') + ': move it with the mouse, click to put it down'
         : aiming
-          ? (inp.idle ? 'Left click: power · Right click (hold): aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue'
+          ? (inp.idle ? 'Left click: power · Right click (hold): aim · Cue ball picture or W A S D: where the tip hits · Wheel: raise cue' + (isMatch ? ' · Q: your balls' : ' · Q: show balls')
             : inp.power ? (inp.clickToPower ? 'Power: move the mouse back to draw the cue · Left click: shoot · Right click or Esc: let go'
               : POWER_HINT)
             : (inp.pointing ? 'Aiming: the cue points at the mouse' : inp.free ? 'Aiming: mouse left or right of the middle turns' : 'Aiming: move the mouse')
-              + (inp.clickToPower ? ' · Let go of the right click: stop aiming' : ' · Let go of the right click: back to power')) + peekHint + mirrorHint
+              + (inp.clickToPower ? ' · Let go of the right click: stop aiming' : ' · Let go of the right click: back to power')) + peekHint
           : '';
     // the nudge is only for while the balls roll, so its line shows only then
     const fullHint = nudgeHint ? (hintText ? hintText + ' · ' + nudgeHint : nudgeHint) : hintText;
     showHint(fullHint);
     tickNudgeNote(dt);   // item 86: the start note's time (the real clock, while the table is on screen)
     layoutHud();   // item 67: only does anything when the window, the view, the table or what is shown changes
+    // item 153: from above the gauge follows the cue stick (seen: shown and, with the fade, faded in at all)
+    if (fromAbove) placeTopPower(dt, mine && (!(UF && UF.enabled) || powerUse > 0), state.balls[0].x, state.balls[0].z, shownYaw);
 
+    if (hoverAhead) hoverAhead.work();   // item 157: the look ahead, a few milliseconds a picture
     if (skipping) stopRolling(); else updateRolling(state.balls, geom.ballRadius, 1, geom.railTopHeight);   // item 113: the rolling sound follows the balls
     view.render({ state, prev, alpha: acc / TICK, dt, dirX, dirZ, elevSin: e.sin, elevCos: e.cos, offX, offY,
       pull, aimHelp: AIM_HELP[aimHelp], contact, preview, ghost: state.phase === 'place' ? shownGhost : null,
-      peek: inp.peek, lookDelta: inp.lookDelta + testLook.yaw, lookDown: inp.lookDown + testLook.down, watch: watching });
+      peek: inp.peek, lookDelta: inp.lookDelta + testLook.yaw, lookDown: inp.lookDown + testLook.down, watch: watching, cueOwn: !othersTurn || testOwnCue,
+      hover: hoverAhead && !skipping ? hoverAhead.forView(state) : null });
     testLook.yaw = 0; testLook.down = 0;
     setListener(view.cameraPose());   // item 32: the off-table recordings are heard from the camera
   }
@@ -964,7 +1013,7 @@ export function startPractice(o) {
     return text.split(' · ').map(seg => {
       let h = esc(seg)
         .replace(/W A S D/g, '<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>')
-        .replace(/\bEsc\b/g, '<kbd>Esc</kbd>').replace(/\bSpace\b/g, '<kbd>Space</kbd>').replace(/^V:/, '<kbd>V</kbd>:').replace(/^Q:/, '<kbd>Q</kbd>:');
+        .replace(/\bEsc\b/g, '<kbd>Esc</kbd>').replace(/\bSpace\b/g, '<kbd>Space</kbd>').replace(/^V:/, '<kbd>V</kbd>:');
       const ic = HINT_ICONS.find(q => q[0].test(seg));
       if (ic) h = '<svg class="ic' + (ic[2] ? ' ' + ic[2] : '') + '"><use href="#' + ic[1] + '"/></svg>' + h;
       return h;
@@ -985,7 +1034,7 @@ export function startPractice(o) {
    * What the HUD shows now: the names' fit step and whether they fit their room (x0, x1), where the message line went,
    * the layout ('behind', or from above 'cols' or 'bands') and the table's box on the screen from above.
    */
-  const bar = { key: '', level: 0, lastFit: true, room: /** @type {number[]|null} */ (null), msgPlace: 'top', mode: 'behind', mirrorTop: 0,
+  const bar = { key: '', level: 0, lastFit: true, room: /** @type {number[]|null} */ (null), msgPlace: 'top', mode: 'behind',
     table: /** @type {{x0:number,y0:number,x1:number,y1:number}|null} */ (null), namesPlace: '' };
   const FIT_STEPS = 7;    // the last fit step (hud.css)
   /** @type {{g:string, left:number, down:number}[]} */
@@ -1038,7 +1087,8 @@ export function startPractice(o) {
    */
   const FIT = Object.assign({ gap: 6, edge: 6, gutter: 40, colMax: 160, bandGap: 5, msgLines: 2, spinMax: 96, spinMin: 56, flatBall: 64,
     powerMax: 130, powerMin: 56, behindPowerMin: 40, behindPowerUp: 150,
-    behindPowerShare: 0.2, behindPowerCueGap: 72, behindPowerCueShare: 0.075, behindPowerCueLeast: 58, behindPowerHintGap: 14, behindPowerHighest: 0.5, behindPowerLeast: 70 }, controls.hudFit || {});
+    behindPowerShare: 0.2, behindPowerCueGap: 72, behindPowerCueShare: 0.075, behindPowerCueLeast: 58, behindPowerHintGap: 14, behindPowerHighest: 0.5, behindPowerLeast: 70,
+    topPowerScale: 0.7, topPowerLeast: 48, topPowerCueGap: 26, topPowerBack: 10, topPowerEaseSec: 0.12 }, controls.hudFit || {});
   /** Behind the ball: the highest a pocket reaches at the window's right edge, as a share of its height (measured 0.31). */
   const BEHIND_POCKET_TOP = 0.28;
   /** Pixels kept clear round a pocket, and between two things. */
@@ -1076,8 +1126,22 @@ export function startPractice(o) {
     clearPlaces();
     if (top) layoutAbove(W, H); else layoutBehind(W, H);
     placeNudgeNote(W, H, top);   // item 86
-    // item 134: the rear-view mirror hangs below the lowest part at the top (the start note too, while it shows)
-    if (!top) view.setMirrorTop(Math.max(bar.mirrorTop || 0, nudgeNote.on && !hud.nudgeNote.hidden ? hud.nudgeNote.getBoundingClientRect().bottom : 0));
+    if (!top && hoverAhead) view.setHoverRoom(hoverRoom(W, H));   // item 157
+  }
+  /**
+   * Item 157: the room the HUD leaves for the hover camera behind the ball while the balls roll, in pixels from each
+   * edge: under the buttons, the names, the message line and the nudge note at the top, over the help line at the
+   * bottom (the power gauge and the cue ball picture are hidden during the roll).
+   */
+  function hoverRoom(W, H) {
+    let top = 0;
+    const boxes = clusterBoxes().concat(nameBoxes());
+    if (hud.matchMsg.textContent) boxes.push(boxOf(hud.matchMsg.getBoundingClientRect()));
+    if (hud.nudgeNote && nudgeNote.on && !hud.nudgeNote.hidden) boxes.push(boxOf(hud.nudgeNote.getBoundingClientRect()));
+    for (const b of boxes) if (b.y1 > b.y0 && b.y1 < H / 2) top = Math.max(top, b.y1);
+    const hb = hud.hint.getBoundingClientRect();
+    const bottom = hb.height > 0 && hb.top > H / 2 ? H - hb.top : 0;
+    return { left: 8, top: top + 6, right: 8, bottom: bottom + 6 };
   }
   /** Everything back where index.html and hud.css put it (before each layout, and when the table closes). */
   function clearPlaces(keepAbove) {
@@ -1114,9 +1178,8 @@ export function startPractice(o) {
       hudEl.classList.remove('edges', 'tight', 'compact', 'compact2');
       for (const c of s.split(' ').filter(Boolean)) hudEl.classList.add(c);
       used = s;
-      const [L, R] = clusterBoxes(), mb = hud.mirrorBtn && !hud.mirrorBtn.hidden ? boxOf(hud.mirrorBtn.parentElement.getBoundingClientRect()) : null;
-      // item 134: and clear of the mirror's button in the middle
-      if (L.x0 >= FIT.edge - 0.5 && R.x1 <= W - FIT.edge + 0.5 && L.x1 + 8 <= R.x0 && (!mb || mb.x1 <= mb.x0 || (L.x1 + 6 <= mb.x0 && mb.x1 + 6 <= R.x0))) return s || 'either side of the middle';
+      const [L, R] = clusterBoxes();
+      if (L.x0 >= FIT.edge - 0.5 && R.x1 <= W - FIT.edge + 0.5 && L.x1 + 8 <= R.x0) return s || 'either side of the middle';
     }
     return used + ' (tight)';
   }
@@ -1169,12 +1232,6 @@ export function startPractice(o) {
       small: { x0: ox - pw * k - ring, y0: oy - pw * k / 2 - ring, x1: ox + ring, y1: oy + pw * k / 2 + ring } };
   }
   function putSpin(L, T) { const s = hud.spinBox.style; s.left = L + 'px'; s.top = T + 'px'; s.right = 'auto'; s.bottom = 'auto'; s.translate = '0 0'; }
-  /** The small view from above (behind the ball while the balls roll) as a box, or null while it has no size. */
-  function miniBox(H) {
-    const m = view.info().mini;
-    if (!m || !m.rect || !m.rect[2]) return null;
-    return { x0: m.rect[0], y0: H - m.rect[1] - m.rect[3], x1: m.rect[0] + m.rect[2], y1: H - m.rect[1] };
-  }
   /**
    * "Fine aim on (F)": the first place on the list that is inside the window, clear of the table (from above) and of
    * the things listed; else the first.
@@ -1228,7 +1285,6 @@ export function startPractice(o) {
       if (mh) { placed.push(boxOf(m.getBoundingClientRect())); overTop = y + 11 + mh; }
       y += 11 + Math.max(mh, 31);
     } else places.names = 'none';
-    bar.mirrorTop = y;   // item 134: the rear-view mirror hangs below everything above here (layoutHud)
     hud.overPanel.style.setProperty('--overTop', Math.round(overTop + 8) + 'px');
     places.hint = 'along the bottom';
     const hintTop = H - 6 - measureHint(el => el.getBoundingClientRect().height);
@@ -1236,7 +1292,6 @@ export function startPractice(o) {
     spinBehind(W, H, placed);
     // (its place as spinBehind left it: at its top left, or round the middle of the right edge as hud.css puts it)
     const sb = hud.spinBox, spinOpen = spinBoxes(sb.offsetLeft, sb.style.top ? sb.offsetTop : sb.offsetTop - sb.offsetHeight / 2).open;
-    const mini = miniBox(H);
     const el = hud.power, s = el.style;
     const ghMax = parseFloat(getComputedStyle(el).getPropertyValue('--gaugeH')) || 200;
     let gh = ghMax, pw = null;
@@ -1244,11 +1299,9 @@ export function startPractice(o) {
     // felt just left of the cue's butt (the cue runs up the middle of the screen from the bottom), its bottom a little
     // over the help line. As tall as before at 1080 px high (behindPowerShare of the height), smaller in smaller
     // windows. Its nearest edge stays behindPowerCueGap px from the middle (the cue shifts a little with spin and when
-    // raised), and it keeps clear of the small view from above (bottom left while the balls roll: the gauge fades
-    // after the shot, but they show together for a moment), the cue ball picture and everything above. When the left
-    // side is taken (a large small view in a narrow window) it goes the same way right of the cue; when neither fits
-    // (a very low window), to the top of the left edge as before.
-    const low = lowPowerPlace(W, H, hintTop, ghMax, placed.concat(mini ? [mini] : [], [spinOpen]));
+    // raised), and it keeps clear of the cue ball picture and everything above. When the left side is taken it goes
+    // the same way right of the cue; when neither fits (a very low window), to the top of the left edge as before.
+    const low = lowPowerPlace(W, H, hintTop, ghMax, placed.concat([spinOpen]));
     if (low) { gh = low.gh; pw = low.box; places.power = low.name; }
     else {
       // the place before item 141: the top of the left edge. Behind the ball the pockets turn with the aim and reach
@@ -1278,18 +1331,16 @@ export function startPractice(o) {
       pw = powerBox();
     }
     // "Fine aim on (F)": low beside the cue, on the gauge's far side from the cue (else over it); at the left edge,
-    // beside the gauge, else over or under it. Clear of the small view from above (it shows while the balls roll), the
-    // cue ball picture, and (low) the cue's strip up the middle.
+    // beside the gauge, else over or under it. Clear of the cue ball picture and (low) the cue's strip up the middle.
     const away = pw.x1 <= W / 2 ? -1 : 1, cueStrip = { x0: W / 2 - FIT.behindPowerCueLeast + 8, y0: H / 2, x1: W / 2 + FIT.behindPowerCueLeast - 8, y1: H };
     placeFine(low ? [
       { name: 'beside the power gauge, away from the cue', at: (fw, fh) => ({ x: away < 0 ? pw.x0 - 10 - fw : pw.x1 + 10, y: (pw.y0 + pw.y1) / 2 - fh / 2 }) },
       { name: 'over the power gauge', at: (fw, fh) => ({ x: away < 0 ? pw.x1 - fw : pw.x0, y: pw.y0 - 8 - fh }) },
-      { name: 'over the power gauge, above the small view', at: (fw, fh) => ({ x: away < 0 ? pw.x1 - fw : pw.x0, y: Math.min(pw.y0 - 8, mini ? mini.y0 - THING_GAP - 2 : pw.y0 - 8) - fh }) },
     ] : [
       { name: 'beside the power gauge', at: (fw, fh) => ({ x: pw.x1 + 10, y: pw.y0 + Math.min(gh, 60) / 2 - fh / 2 }) },
       { name: 'over the power gauge', at: (fw, fh) => ({ x: Math.max(FIT.edge, (pw.x0 + pw.x1) / 2 - fw / 2), y: pw.y0 - 6 - 8 - fh }) },
       { name: 'under the power gauge', at: (fw, fh) => ({ x: Math.max(FIT.edge, (pw.x0 + pw.x1) / 2 - fw / 2), y: pw.y1 + 8 }) },
-    ], placed.concat(mini ? [mini] : [], [spinOpen], low ? [cueStrip] : []), null, W, H);
+    ], placed.concat([spinOpen], low ? [cueStrip] : []), null, W, H);
   }
   /** The power gauge on the screen as a box: the element and, when it is drawn in 3D, its canvas (a little wider). */
   function powerBox() {
@@ -1479,7 +1530,8 @@ export function startPractice(o) {
     } else places.hint = 'under the table, in the middle';
     hud.overPanel.style.setProperty('--overTop', Math.round(t.top) + 'px');
     const placed = clusterBoxes().filter(b => b.y1 > b.y0).concat(isMatch ? nameBoxes() : []);
-    // the power gauge in the dark left of the table, as tall as there is room for (powerMax at most)
+    // the power gauge's old place (before item 153) in the dark left of the table, as tall as there is room for
+    // (powerMax at most): still worked out, as the place the "Fine aim on (F)" line keeps to
     const el = hud.power, s = el.style;
     s.setProperty('--gaugeH', FIT.powerMax + 'px');
     let extra = el.offsetHeight - FIT.powerMax + 6;   // its upright label, and the crown over its top
@@ -1494,20 +1546,21 @@ export function startPractice(o) {
     const pwW = el.offsetWidth;
     s.left = Math.round(Math.max(3, r.x0 / 2 - pwW / 2)) + 'px';
     s.top = Math.round(top + 6) + 'px';
-    places.power = t.mode === 'cols' ? 'left of the table, under the buttons' : 'in the gutter left of the table';
     const pw = boxOf(el.getBoundingClientRect());
     placed.push(pw);
     // "Fine aim on (F)"
     const cl = clusterBoxes();
     const fineBox = placeFine(t.mode === 'cols' ? [
-      { name: 'under the power gauge', at: (fw, fh) => ({ x: Math.max(e, Math.min(r.x0 - g - fw, (pw.x0 + pw.x1) / 2 - fw / 2)), y: pw.y1 + 8 }) },
-      { name: 'over the power gauge', at: (fw, fh) => ({ x: Math.max(e, Math.min(r.x0 - g - fw, (pw.x0 + pw.x1) / 2 - fw / 2)), y: pw.y0 - 6 - 8 - fh }) },
+      { name: 'left of the table, low', at: (fw, fh) => ({ x: Math.max(e, Math.min(r.x0 - g - fw, (pw.x0 + pw.x1) / 2 - fw / 2)), y: pw.y1 + 8 }) },
+      { name: 'left of the table', at: (fw, fh) => ({ x: Math.max(e, Math.min(r.x0 - g - fw, (pw.x0 + pw.x1) / 2 - fw / 2)), y: pw.y0 - 6 - 8 - fh }) },
     ] : [
       { name: 'between the buttons', at: (fw, fh) => ({ x: (cl[0].x1 + cl[1].x0) / 2 - fw / 2, y: (cl[0].y0 + cl[0].y1) / 2 - fh / 2 }) },
       { name: 'under the buttons, left', at: (fw, fh) => ({ x: e, y: Math.max(cl[0].y1, cl[1].y1) + FIT.bandGap }) },
       { name: 'under the buttons, right', at: (fw, fh) => ({ x: (t.spin ? t.spin.small.x0 : W - e) - THING_GAP - 2 - fw, y: Math.max(cl[0].y1, cl[1].y1) + FIT.bandGap }) },
     ], placed, r, W, H);
     if (fineBox) placed.push(fineBox);
+    topPowerSize(W, H);
+    places.power = 'beside the cue stick, on the table (item 153)';
     // the cue ball picture
     if (t.mode === 'cols') {
       // right of the table, under the buttons: the open card as wide as the dark there allows (a smaller ball if need be)
@@ -1523,6 +1576,75 @@ export function startPractice(o) {
       putSpin(Math.round(L), Math.round(T));
       places.spin = 'right of the table, under the buttons' + (ball < FIT.spinMax ? ', smaller (' + ball + ' px ball)' : '');
     }
+  }
+  // ---- item 153 (Jon, 2026-12-04: "when in top view the power meter should still be by the cue stick but maybe a little
+  // smaller"): from above the power gauge sits on the table beside the cue stick, as behind the ball (item 141), a
+  // little smaller (hudFit.topPowerScale of its size behind the ball). Its place follows the cue stick each picture
+  // (placeTopPower): beside it, on the player's left (as behind the ball) or else the right, kept clear of the cue
+  // stick's line (so also of the cue ball and the straight aim line ahead of it) and inside the table's box on the
+  // screen (or, where neither side is clear there, as at a corner, inside the window). It glides there
+  // (hudFit.topPowerEaseSec) and jumps only while it cannot be seen.
+  const topPower = { x: 0, y: 0, side: 1, shown: false, ext: { x0: 0, y0: 0, x1: 0, y1: 0 }, gh: 0, clear: 0 };
+  /** The gauge's size from above (set with the layout): topPowerScale of its height behind the ball. */
+  function topPowerSize(W, H) {
+    const el = hud.power, s = el.style;
+    el.classList.remove('bare');
+    s.removeProperty('--gaugeH');
+    hudEl.classList.remove('above');   // its height behind the ball, as hud.css gives it for this window
+    const behindMax = parseFloat(getComputedStyle(el).getPropertyValue('--gaugeH')) || 200;
+    hudEl.classList.add('above');
+    const gh = Math.max(FIT.topPowerLeast, Math.round(Math.min(behindMax, Math.round(H * FIT.behindPowerShare)) * FIT.topPowerScale));
+    s.setProperty('--gaugeH', gh + 'px');
+    topPower.gh = gh;
+    s.left = topPower.x.toFixed(1) + 'px'; s.top = topPower.y.toFixed(1) + 'px';
+  }
+  /**
+   * Item 153: the gauge's place from above for this picture, beside the cue stick.
+   * @param {number} dt  @param {boolean} seen  the gauge can be seen now (else it jumps to its place)
+   * @param {number} cbx  @param {number} cbz  the cue ball on the table  @param {number} yawNow  the aim
+   */
+  function placeTopPower(dt, seen, cbx, cbz, yawNow) {
+    if (view.getMode() !== 'top' || !bar.table) { topPower.shown = false; return; }
+    const r = bar.table, s = hud.power.style;
+    // its box now, from its top left (the label, and the 3D canvas round the tube, which may show only once drawn)
+    const pb = powerBox(), L0 = parseFloat(s.left) || 0, T0 = parseFloat(s.top) || 0;
+    const ex = topPower.ext = { x0: pb.x0 - L0, y0: pb.y0 - T0, x1: pb.x1 - L0, y1: pb.y1 - T0 };
+    const Wd = window.innerWidth, Hd = window.innerHeight, m = FIT.edge;
+    const a = view.tableToScreen(cbx, cbz), b = view.tableToScreen(cbx - Math.sin(yawNow) * 0.3, cbz + Math.cos(yawNow) * 0.3);
+    let ux = b.x - a.x, uy = b.y - a.y;
+    const pxPerM = Math.hypot(ux, uy) / 0.3;
+    if (!(pxPerM > 1e-6)) return;
+    ux /= pxPerM * 0.3; uy /= pxPerM * 0.3;            // along the cue stick, from the cue ball toward the butt
+    const hw = (ex.x1 - ex.x0) / 2, hh = (ex.y1 - ex.y0) / 2, cx0 = (ex.x0 + ex.x1) / 2, cy0 = (ex.y0 + ex.y1) / 2;
+    const eu = Math.abs(ux) * hw + Math.abs(uy) * hh;   // the box's half size along the cue stick
+    const back = geom.ballRadius * pxPerM + FIT.topPowerBack + eu;
+    /**
+     * Where the box's middle goes on side sd (1: the player's left, -1: the right), kept inside the box b, and how clear
+     * of the cue's line it is.
+     */
+    const at = (sd, b) => {
+      const nx = -uy * sd, ny = ux * sd, en = Math.abs(nx) * hw + Math.abs(ny) * hh;
+      let x = a.x + ux * back + nx * (FIT.topPowerCueGap + en), y = a.y + uy * back + ny * (FIT.topPowerCueGap + en);
+      x = b.x1 - b.x0 > 2 * hw ? Math.max(b.x0 + hw, Math.min(b.x1 - hw, x)) : (b.x0 + b.x1) / 2;
+      y = b.y1 - b.y0 > 2 * hh ? Math.max(b.y0 + hh, Math.min(b.y1 - hh, y)) : (b.y0 + b.y1) / 2;
+      return { x, y, sd, clear: (x - a.x) * nx + (y - a.y) * ny - en };   // pixels between the cue's line and the box
+    };
+    // this side, then the other, inside the table's box; then the same inside the window; the first clear one wins
+    const win = { x0: m, y0: m, x1: Wd - m, y1: Hd - m }, need = FIT.topPowerCueGap * 0.5;
+    const tries = [at(topPower.side, r), at(-topPower.side, r), at(topPower.side, win), at(-topPower.side, win)];
+    const p = tries.find(q => q.clear >= need) || tries.reduce((best, q) => (q.clear > best.clear ? q : best));
+    topPower.side = p.sd;
+    const wantX = p.x - cx0, wantY = p.y - cy0;          // the element's top left
+    if (!seen || !topPower.shown) { topPower.x = wantX; topPower.y = wantY; }
+    else {
+      const k = 1 - Math.exp(-Math.max(0, dt) / Math.max(0.01, FIT.topPowerEaseSec));
+      topPower.x += (wantX - topPower.x) * k; topPower.y += (wantY - topPower.y) * k;
+    }
+    topPower.shown = seen;
+    topPower.clear = p.clear;
+    const l = topPower.x.toFixed(1) + 'px', t = topPower.y.toFixed(1) + 'px';
+    if (s.left !== l) s.left = l;
+    if (s.top !== t) s.top = t;
   }
   /** The bottom line for the player who waits. */
   function watchHint() {
@@ -2106,7 +2228,7 @@ export function startPractice(o) {
   if (online) {
     if (online.resume) { newGame(online.resume.opts); startNudgeNote(false); carryOn(online.resume); }   // item 86: carrying on is not a start
     else startOnlineGame(online.game, online.opts);
-  } else rack();
+  } else rack(vsCpu ? 0 : undefined);   // item 164: against the computer you break the first game (a rematch: the winner)
   showButtons();
 
   // ---- test only (look stage): set up a moment to look at, from the address
@@ -2136,6 +2258,10 @@ export function startPractice(o) {
   window.GAME.debug.practice = {
     state: () => state,
     view: () => view.info(),
+    /** Item 157: the hover camera's look ahead (the last shot's). */
+    hoverAhead: () => (hoverAhead ? hoverAhead.info() : null),
+    /** Test only (item 157): the camera of the last picture and the balls on the screen. */
+    camNow: () => view.camNow(),
     events: () => ({ count: eventCount, last: lastEvents }),
     record: () => record,
     /** The table's shape: pockets, the line, the half length and width. */
@@ -2166,28 +2292,17 @@ export function startPractice(o) {
       times.sort((p, q) => p - q);
       return { n: times.length, minMs: times[0], medianMs: times[times.length >> 1], maxMs: times[times.length - 1] };
     },
+    /** Item 165, test only: press Q (the arrowheads over your balls), and what shows now. */
+    showBalls() { showYourBalls(); return view.marksInfo(); },
+    marks: () => view.marksInfo(),
+    /** Test only (items 163 and 164): a local match starts a new game now, broken by this player (as a rematch is by its winner). */
+    rackFor(p) { if (!isMatch || online || !(p >= 0 && p < players)) return false; rack(p); return state.breaker; },
     /** Test only: stop the clock this many seconds from now (the picture keeps drawing); 0 lets it run again. */
     freeze(sec) { testFreeze = sec > 0 ? testClock + sec : 0; },
-    /** Test only: turn (right) and tilt (down) the view by these degrees on the next frame, as the mouse would while the balls roll. */
+    /** Test only: turn (right) and tilt (down) the waiting player's standing view by these degrees on the next frame, as the mouse would (item 91; nothing elsewhere since item 156). */
     look(yawDeg, downDeg) { testLook.yaw += (yawDeg || 0) * Math.PI / 180; testLook.down += (downDeg || 0) * Math.PI / 180; },
     /** Test only: show this pull (0 to 1) instead of the mouse's; -1 gives the mouse back. */
     setPull(p) { debugPull = p; },
-    /** Test only: true keeps the small view from above away while the balls roll (to measure what it costs). */
-    blockMini(on) { view.blockMini(on); },
-    /** Item 134: the rear-view mirror now (available, down, pinned, auto, swing, rect: the glass in CSS px from the top left), or null when switched off. */
-    mirror: () => view.mirrorInfo(),
-    /** Item 134: as Q or the mirror button. Returns the mirror's state after it. */
-    mirrorToggle() { view.toggleMirror(); return view.mirrorInfo(); },
-    /** Item 134, test only: the player's choice set directly (true down, false up). */
-    mirrorDown(on) { view.mirrorSetDown(on); return view.mirrorInfo(); },
-    /** Item 134, test only: hold the mirror's swing at x (0 folded to 1 down); null lets it move again. */
-    mirrorHold(x) { view.mirrorHold(x); return view.mirrorInfo(); },
-    /** Item 134, test only: try other numbers for the mirror's look (as data/controls.json camera.mirror), until the page is loaded again. */
-    mirrorTune(patch) { return view.mirrorTune(patch); },
-    /** Item 138 mock-ups, test only: the mirror looks back from in front of the cue ball ({ahead, up, fovDeg, low}); null: normal. */
-    mirrorTestEye(t) { view.mirrorTestEye(t); return view.mirrorInfo(); },
-    /** Item 134, test only: milliseconds for one mirror (its picture behind you and the mirror over it), averaged over n (the graphics card waited for). */
-    mirrorCost(n) { return view.mirrorTime(n || 40); },
     /** Test only: the parts drawn at a point of the picture (x, y from 0 to 1 from the top left), nearest first. */
     pick(x, y) { return view.pick(x, y); },
     /** Test only: the colour drawn at a point of the picture. */
@@ -2204,6 +2319,8 @@ export function startPractice(o) {
     power3d: () => (gauge3d ? gauge3d.info() : null),
     /** Item 136, test only: milliseconds for one drawing of the 3D gauge, averaged over n (the graphics card waited for). */
     power3dCost(n) { return gauge3d ? gauge3d.time(n || 40) : null; },
+    /** Test only (item 166): draw this player's own cue stick on every turn (for pictures of it in the standing view). */
+    ownCueAlways(on) { testOwnCue = !!on; },
     /** Test only: a fingerprint of the tracks hard shots left on the felt (both players online must have the same). */
     tracks: () => view.tracksPrint(),
     /** Shoot with a pull of 0 to 1, as if the mouse had done it. Online: only on your turn (returns false otherwise). */
@@ -2308,7 +2425,8 @@ export function startPractice(o) {
         halves: barHalves.map(box), msg: hud.matchMsg.textContent, msgLines: [...rg.getClientRects()].filter(r => r.width > 0.5).map(r => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom })),
         msgBox: box(hud.matchMsg), msgFont: Math.min(...[hud.matchMsg, ...hud.matchMsg.querySelectorAll('*')].filter(e => e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) > 0).map(e => parseFloat(getComputedStyle(e).fontSize))),
         hint: box(hud.hint), power: box(hud.power), buttons: box(hud.matchBar.ownerDocument.querySelector('.hudrow')),
-        above: view.pocketsFromAbove(), table: view.getMode() === 'top' ? tableRect() : null, aboveRoom: view.aboveRoom(), places: { ...places } };
+        above: view.pocketsFromAbove(), table: view.getMode() === 'top' ? tableRect() : null, aboveRoom: view.aboveRoom(), places: { ...places },
+        topPower: { side: topPower.side, clear: +topPower.clear.toFixed(1), gh: topPower.gh, shown: topPower.shown } };   // item 153
     },
     /** Item 67, test only: the pockets as the camera in use shows them now (behind the ball too). */
     pocketsOnScreen: () => view.pocketsOnScreen(),
@@ -2334,8 +2452,9 @@ export function startPractice(o) {
     // (kept in `picture` too, so a view built again for another ball or table size keeps them)
     setQuality(name) { if (running) { view.setQuality(name); picture.quality = name; if (gauge3d) gauge3d.setQuality(view.info().quality); } },
     setFelt(name) { if (running) { view.setFelt(name); picture.felt = name; } },
-    /** Item 45: the small view from above's size (this player's own). */
-    setMiniSize(name) { if (running) { view.setMiniSize(name); picture.miniSize = name; bar.key = ''; } },   // item 141: the power gauge keeps clear of the small view
+    /** Item 166: this player's table look and cue stick, at once. Never sent. @param {string} id */
+    setTableLook(id) { if (running) { view.setTableLook(id); picture.table = id; } },
+    setCueLook(id) { if (running) { view.setCueLook(id); picture.cue = id; } },
     /**
      * Items 52 and 55: this player's look for the balls, at once: the balls and the small balls by the names. Never sent.
      * @param {import('./view/textures.js').BallLook|null} look

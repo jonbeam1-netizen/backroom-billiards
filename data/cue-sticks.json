@@ -1,0 +1,34 @@
+{
+  "_about": "Item 166, drawing only, each player's own (never sent): the cue stick designs offered in Settings > Table and cue stick. The shapes of each design (points, blades, rings, inlays) are drawn by view/cueLooks.js; its colours are here. classic: today's cue stick, exactly (view/textures.js cueTextures). Your own pick is drawn for your own shots; another player's cue stick (a friend online, the computer) and the title's game keep classic. sizes: the pictures painted on the cue stick for each picture quality, W round it and H from the tip to the butt (a design with wide: 2 is painted twice as wide round, for its fine lines). preview: the size painted for the Settings picture. bump: how strongly a wrap's relief shades. swatch: the colours of its small picture in the list (the forearm, the rings, the wrap, the sleeve).",
+  "order": ["classic", "teal-flame", "pinstripe", "oxblood", "parquet", "brass-snakeskin", "green-room"],
+  "sizes": {
+    "high":   { "W": 256, "H": 4096 },
+    "medium": { "W": 192, "H": 3072 },
+    "low":    { "W": 128, "H": 2048 }
+  },
+  "preview": { "W": 128, "H": 2048 },
+  "bump": 1.2,
+  "list": {
+    "classic": { "name": "Classic",
+      "swatch": { "forearm": "#3a1a0e", "ring": "#d9d2c2", "wrap": "#1a1714", "sleeve": "#30150b" } },
+    "teal-flame": { "name": "Teal Flame", "design": "tealFlame",
+      "colours": { "wood": [[6, 40, 48], [14, 82, 90], [40, 128, 128]], "accent": "#1c7a80", "gold": "#c39a48", "wrap": [24, 23, 22], "fleck": [204, 196, 176] },
+      "swatch": { "forearm": "#16656b", "ring": "#e8dcc0", "wrap": "#1a1918", "sleeve": "#16656b" } },
+    "pinstripe": { "name": "Pinstripe", "design": "pinstripe", "wide": 2,
+      "_aboutColours": "Jon, 2026-12-04: bold red and turquoise stripes, each about twice the mock-up's width, rich but not neon, with a hair of gold at the blade's edge and a fine white line between the two (\"you can add a white line too\"). red, turquoise: the stripes; white: the fine line; gold: the hair at each blade's edge; wood: the black wood (dark, mid, light).",
+      "colours": { "wood": [[8, 7, 7], [15, 13, 12], [30, 25, 22]], "red": "#b0122a", "turquoise": "#0fa597", "white": "#f3eee2", "gold": "#d6ad55" },
+      "swatch": { "forearm": "#121010", "ring": "#c9a55c", "wrap": "#b0122a", "sleeve": "#0fa597" } },
+    "oxblood": { "name": "Oxblood", "design": "oxblood",
+      "colours": { "wood": [[40, 6, 8], [86, 16, 18], [130, 36, 32]], "accent": "#7c1d1f", "gold": "#c39a48", "leather": [[46, 22, 10], [86, 44, 20], [118, 66, 34]] },
+      "swatch": { "forearm": "#5e1214", "ring": "#c9a55c", "wrap": "#6a3618", "sleeve": "#5e1214" } },
+    "parquet": { "name": "Parquet", "design": "parquet",
+      "colours": { "honey": [[170, 120, 56], [208, 162, 90], [234, 200, 136]], "rose": [[38, 14, 9], [82, 34, 19], [120, 56, 30]], "roseInlay": "#5a2414", "maple": "#e2c48c", "wrap": [206, 190, 156], "fleck": [126, 90, 52] },
+      "swatch": { "forearm": "#cfa05a", "ring": "#2a1a10", "wrap": "#cdbd9c", "sleeve": "#52221a" } },
+    "brass-snakeskin": { "name": "Brass & Snakeskin", "design": "brassSnake",
+      "colours": { "wood": [[30, 17, 10], [60, 37, 22], [96, 64, 38]], "snake": { "pale": [176, 160, 126], "mid": [138, 114, 80], "edge": [24, 18, 13], "saddle": [70, 46, 28] } },
+      "swatch": { "forearm": "#3c2516", "ring": "#c9a55c", "wrap": "#8a7250", "sleeve": "#3c2516" } },
+    "green-room": { "name": "Green Room", "design": "greenRoom",
+      "colours": { "wood": [[4, 26, 16], [11, 58, 36], [34, 100, 62]], "accent": "#1b5a3a", "croc": [[3, 3, 3], [13, 12, 12], [27, 26, 25]] },
+      "swatch": { "forearm": "#0f3a24", "ring": "#c9a55c", "wrap": "#111010", "sleeve": "#0f3a24" } }
+  }
+}

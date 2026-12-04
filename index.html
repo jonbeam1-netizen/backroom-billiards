@@ -68,8 +68,6 @@
         <button class="hb" id="fullBtn" type="button"><svg class="i"><use href="#i-full"/></svg><span class="lab">Full screen</span></button>
       </div>
     </nav>
-    <!-- item 134: the rear-view mirror's button, in the gap between the two groups (view/mirror.js lights and dims it) -->
-    <div class="strip mirrorStrip"><button class="hb" id="mirrorBtn" type="button" title="Rear-view mirror (Q)" aria-label="Rear-view mirror"><svg class="i"><use href="#i-mirror"/></svg></button></div>
     <nav class="cluster r" aria-label="Help and settings">
       <div class="strip">
         <button class="hb two" id="aimHelpBtn" type="button"><svg class="i"><use href="#i-aim"/></svg><span class="lab"><span class="cap">Aim help<i class="colon">: </i></span><span class="val"><b>short</b></span></span></button>
@@ -106,9 +104,6 @@
   <div id="matchMsg" role="status" hidden></div>
   <!-- item 86: the short note at the start of a game with the nudge on (practice.js shows it, then it fades by itself) -->
   <div id="nudgeNote" role="status" hidden></div>
-  <div id="miniFrame" aria-hidden="true"></div>
-  <!-- item 134: laid over the rear-view mirror while it is down, so a click on it never reaches the table -->
-  <div id="mirrorGlass" aria-hidden="true"></div>
   <div id="power"><div class="gauge"><div class="track"><div id="powerFill"></div></div><div class="ticks"></div></div><span class="plbl">Power</span></div>
   <div id="fineNote" hidden>Fine aim on (F)</div>
   <div id="hint"></div>
@@ -165,7 +160,7 @@
     <symbol id="i-fine" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></g><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-picture" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4.5 17.5l5-6 3.6 4 2.4-2.6 4 4.6z" fill="currentColor"/><circle cx="16.5" cy="8.6" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-quality" viewBox="0 0 24 24"><path d="M12 2.5l2.4 6.6 6.9.3-5.4 4.3 1.9 6.7L12 16.5l-5.8 3.9 1.9-6.7-5.4-4.3 6.9-.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 6.8l1.3 3.6 3.8.2-3 2.4 1 3.7L12 14.6l-3.1 2.1 1-3.7-3-2.4 3.8-.2z" fill="currentColor"/></symbol>
-    <symbol id="i-mini" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="12.5" y="11.5" width="7" height="6" rx=".8" fill="currentColor"/></symbol>
+    <symbol id="i-cuetable" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="16" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="5.3" y="7.3" width="10.4" height="5.4" rx=".6" fill="currentColor" opacity=".45"/><path d="M21.6 9.2L9.4 21.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M12.6 18.2l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"/></symbol>
     <symbol id="i-felt" viewBox="0 0 24 24"><path d="M3 7.5c3-2 6 2 9 0s6 2 9 0v11c-3 2-6-2-9 0s-6-2-9 0z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 12.8c3-2 6 2 9 0s6 2 9 0v5.7c-3 2-6-2-9 0s-6-2-9 0z" fill="currentColor"/></symbol>
     <symbol id="i-balls2" viewBox="0 0 24 24"><circle cx="8.3" cy="13.5" r="5.8" fill="currentColor"/><circle cx="8.3" cy="13.5" r="2.2" fill="#2a120a"/><circle cx="16.8" cy="9.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12.2 7.6h9.2M12.2 11.4h9.2" stroke="currentColor" stroke-width="1.6"/></symbol>
     <symbol id="i-colours" viewBox="0 0 24 24"><circle cx="8" cy="9" r="4.4" fill="currentColor"/><circle cx="16" cy="9" r="4.4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="16" r="4.4" fill="currentColor" opacity=".55"/></symbol>
@@ -177,7 +172,6 @@
     <symbol id="i-full" viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-cog" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.05 2.03"/><circle cx="8" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></symbol>
     <symbol id="i-reset" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-mirror" viewBox="0 0 24 24"><path d="M12 2v4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="2" y="6.8" width="20" height="10.4" rx="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.2 15.2l4.4-6.4M11.4 15.2l2.6-3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".75"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z" fill="currentColor"/></symbol>
     <symbol id="m-left" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/><path d="M6 1.6A4.4 4.4 0 0 0 1.6 6v1H6z" fill="currentColor"/></symbol>
     <symbol id="m-right" viewBox="0 0 12 16"><rect x="1" y="1" width="10" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 1v6M1 7h10" stroke="currentColor" stroke-width="1.1"/><path d="M6 1.6A4.4 4.4 0 0 1 10.4 6v1H6z" fill="currentColor"/></symbol>
@@ -350,6 +344,7 @@
           <button class="tab" type="button" role="tab" data-tab="sound"><span class="ticon"><svg><use href="#i-sound"/></svg></span><span class="ttext"><span class="tname">Sound</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="aiming"><span class="ticon"><svg><use href="#i-aim"/></svg></span><span class="ttext"><span class="tname">Aiming</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="picture"><span class="ticon"><svg><use href="#i-picture"/></svg></span><span class="ttext"><span class="tname">Picture</span><span class="tsum"></span></span></button>
+          <button class="tab" type="button" role="tab" data-tab="looks"><span class="ticon"><svg><use href="#i-cuetable"/></svg></span><span class="ttext"><span class="tname">Table and cue stick</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="balls"><span class="ticon"><svg><use href="#i-balls2"/></svg></span><span class="ttext"><span class="tname">Ball Appearance</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="practice"><span class="ticon"><svg><use href="#i-practice"/></svg></span><span class="ttext"><span class="tname">Practice table</span><span class="tsum"></span></span></button>
         </div>
@@ -397,15 +392,28 @@
               <div class="ctop"><span class="cic"><svg><use href="#i-quality"/></svg></span><span class="cname">Picture quality</span></div>
               <fieldset class="seg" id="qualityChoice" aria-label="Picture quality"><button type="button" data-v="low">low</button><button type="button" data-v="medium">medium</button><button type="button" data-v="high">high</button></fieldset>
             </div>
-            <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-mini"/></svg></span><span class="cname">Small view</span><span class="chelp">The miniature view of the table after a shot.</span></div>
-              <fieldset class="seg" id="miniChoice" aria-label="Small view"><button type="button" data-v="small">small</button><button type="button" data-v="medium">medium</button><button type="button" data-v="large">large</button><button type="button" data-v="off">OFF</button></fieldset>
+            <p class="snote" id="lookNote" hidden>The address set some picture choices for this run.</p>
+          </div>
+        </div>
+        <!-- item 166: this player's table look, felt color and cue stick (never sent) -->
+        <div class="spane" data-pane="looks" role="tabpanel">
+          <div class="phead"><h3><i></i>Table and cue stick</h3></div>
+          <div class="looks">
+            <div class="lprev"><canvas id="lookPreview" aria-hidden="true"></canvas></div>
+            <div class="lcols">
+              <div class="lcol">
+                <div class="lhead">Table</div>
+                <fieldset class="lpick" id="tableLookChoice" aria-label="Table"><button type="button" data-v="classic"><i class="lsw tbl"></i><span>Classic</span></button><button type="button" data-v="club-green"><i class="lsw tbl"></i><span>Club Green</span></button><button type="button" data-v="burgundy-ebony"><i class="lsw tbl"></i><span>Burgundy &amp; Ebony</span></button><button type="button" data-v="blue-hour"><i class="lsw tbl"></i><span>Blue Hour</span></button><button type="button" data-v="tobacco"><i class="lsw tbl"></i><span>Tobacco</span></button><button type="button" data-v="black-tie"><i class="lsw tbl"></i><span>Black Tie</span></button></fieldset>
+              </div>
+              <div class="lcol">
+                <div class="lhead">Felt color</div>
+                <fieldset class="lpick two" id="feltChoice" aria-label="Felt color"><button type="button" data-v="matching"><i class="sw matching"></i><span>Matching</span></button><button type="button" data-v="green"><i class="sw green"></i><span>Green</span></button><button type="button" data-v="blue"><i class="sw blue"></i><span>Blue</span></button><button type="button" data-v="red"><i class="sw red"></i><span>Red</span></button><button type="button" data-v="purple"><i class="sw purple"></i><span>Purple</span></button><button type="button" data-v="black"><i class="sw black"></i><span>Black</span></button><button type="button" data-v="club-green"><i class="sw club-green"></i><span>Club Green</span></button><button type="button" data-v="burgundy"><i class="sw burgundy"></i><span>Burgundy</span></button><button type="button" data-v="slate-blue"><i class="sw slate-blue"></i><span>Slate Blue</span></button><button type="button" data-v="tobacco"><i class="sw tobacco"></i><span>Tobacco</span></button><button type="button" data-v="charcoal"><i class="sw charcoal"></i><span>Charcoal</span></button></fieldset>
+              </div>
+              <div class="lcol">
+                <div class="lhead">Cue stick</div>
+                <fieldset class="lpick" id="cueChoice" aria-label="Cue stick"><button type="button" data-v="classic"><i class="lsw cue"></i><span>Classic</span></button><button type="button" data-v="teal-flame"><i class="lsw cue"></i><span>Teal Flame</span></button><button type="button" data-v="pinstripe"><i class="lsw cue"></i><span>Pinstripe</span></button><button type="button" data-v="oxblood"><i class="lsw cue"></i><span>Oxblood</span></button><button type="button" data-v="parquet"><i class="lsw cue"></i><span>Parquet</span></button><button type="button" data-v="brass-snakeskin"><i class="lsw cue"></i><span>Brass &amp; Snakeskin</span></button><button type="button" data-v="green-room"><i class="lsw cue"></i><span>Green Room</span></button></fieldset>
+              </div>
             </div>
-            <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-felt"/></svg></span><span class="cname">Felt color</span></div>
-              <fieldset class="seg" id="feltChoice" aria-label="Felt color"><button type="button" data-v="green"><i class="sw green"></i>green</button><button type="button" data-v="blue"><i class="sw blue"></i>blue</button><button type="button" data-v="red"><i class="sw red"></i>red</button><button type="button" data-v="purple"><i class="sw purple"></i>purple</button><button type="button" data-v="black"><i class="sw black"></i>black</button></fieldset>
-            </div>
-            <p class="snote" id="lookNote" hidden>The address set the picture quality or felt color for this run.</p>
           </div>
         </div>
         <div class="spane" data-pane="balls" role="tabpanel">

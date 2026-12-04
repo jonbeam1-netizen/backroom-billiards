@@ -40,7 +40,7 @@ export function startTitleScene(canvas, opts = {}) {
     const data = { table, physics };
     geom = buildTable(data, table.defaultSize);
     const state = createGame(data, { size: table.defaultSize, seed: 20261123, mode: 'practice' });
-    stage = createStage(renderer, geom, table, { cueLength: controls.cue.length, quality: opts.quality || 'high', felt: opts.felt || 'green', look: wearOnly(opts.balls) });
+    stage = createStage(renderer, geom, table, { cueLength: controls.cue.length, quality: opts.quality || 'high', felt: opts.felt || 'green', tableLook: opts.table, look: wearOnly(opts.balls) });
     stage.occ.uniforms.occInvView.value = camera.matrixWorld;
     resize();
     const R = table.ball.radius;
@@ -71,12 +71,14 @@ export function startTitleScene(canvas, opts = {}) {
 
   return {
     info: () => ({ three: THREE.REVISION, frames, size: [canvas.clientWidth, canvas.clientHeight], calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
-      quality: stage ? stage.quality : opts.quality || 'high', felt: stage ? stage.felt : opts.felt || 'green', pixelRatio: renderer.getPixelRatio(),
+      quality: stage ? stage.quality : opts.quality || 'high', felt: stage ? stage.felt : opts.felt || 'green', tableLook: stage ? stage.tableLook : opts.table || 'classic', pixelRatio: renderer.getPixelRatio(),
       ballWear: stage ? stage.wear : null, ballMaps: stage ? stage.balls.map(b => b.userData.mapKey) : [] }),
     /** Picture quality, at once (or as soon as the picture is built). @param {'low'|'medium'|'high'} name */
     setQuality(name) { opts = { ...opts, quality: name }; if (stage) { stage.setQuality(name); resize(); } },
     /** Felt colour, at once (or as soon as the picture is built). @param {'green'|'blue'|'red'} name */
     setFelt(name) { opts = { ...opts, felt: name }; if (stage) stage.setFelt(name); },
+    /** Item 166: this player's table look, at once (the title's cue sticks stay today's: computer players). @param {string} id */
+    setTableLook(id) { opts = { ...opts, table: id }; if (stage) stage.setTableLook(id); },
     /** Item 79: the ball wear, at once (or as soon as the picture is built). @param {import('./textures.js').BallLook|null} look */
     setBallLook(look) { opts = { ...opts, balls: look }; if (stage) stage.setBallLook(wearOnly(look)); },
     /** Stop drawing and free the picture (the game screen takes over). */

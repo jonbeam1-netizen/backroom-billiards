@@ -7,6 +7,7 @@ import * as THREE from '../lib/three.module.min.js';
 import { QUALITY, freeGpuCopies, mergeGeometries, heightShade, arc, bedOutline, revolve, patchFeltMarks } from './models.js';
 import { makeNoise, segDist, makeRandom, radialTexture } from './textures.js';
 import { styleTextures } from './tableStyle.js';
+import { tableLookDef, lookTextures, drawFeltDesign, hasFeltDesign, feltDesignSize } from './tableLooks.js';
 import { roundedCushion, pocketParts } from './pocketParts.js';
 
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -502,11 +503,31 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
   const rnd = makeRandom(4242);
   const F = cfg.felt, PK = cfg.pockets;
 
+  // ---- item 166: this player's table look (view/tableLooks.js; null: today's table)
+  let lookId = opts.look || 'classic', lookDef = tableLookDef(lookId);
+  /** @type {THREE.Material|null} */ let throatMat = null;
+  /** @type {THREE.MeshStandardMaterial|null} */ let insideMat = null;
+
   // ---- the cloth
   const fields = cached('felt:' + style.name + ':' + q.feltW + ':' + geom.size + ':' + (geom.ballRadius || 0), () => feltFields(geom, q.feltW, F));
   const feltCanvas = paintFelt(fields, feltColour, F);
-  const feltTex = keep(new THREE.CanvasTexture(feltCanvas));
-  feltTex.colorSpace = THREE.SRGBColorSpace; feltTex.anisotropy = q.anisotropy;
+  // item 166: a look's cloth design is drawn over the cloth on a finer picture (its lines are a millimetre or two)
+  /** @type {HTMLCanvasElement|null} */ let designCanvas = null;
+  /** The bed's cloth picture: the painted cloth, or with a design the cloth scaled up and the design drawn over it. */
+  const bedCanvas = () => {
+    if (!hasFeltDesign(lookDef)) return feltCanvas;
+    const W = Math.max(feltDesignSize(q.name), fields.W), H = W * 2;
+    if (!designCanvas || designCanvas.width !== W) { designCanvas = document.createElement('canvas'); designCanvas.width = W; designCanvas.height = H; }
+    const g = designCanvas.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.imageSmoothingQuality = 'high';
+    g.drawImage(feltCanvas, 0, 0, W, H);
+    g.setTransform(W / (2 * ox), 0, 0, H / (2 * oz), W / 2, H / 2);   // draw in metres, the table's middle at 0, 0
+    drawFeltDesign(g, lookDef, { ox, oz, hw, hl });
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    return designCanvas;
+  };
+  const makeFeltTex = canvas => { const t = keep(new THREE.CanvasTexture(canvas)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = q.anisotropy; return t; };
+  let feltTex = makeFeltTex(bedCanvas());
   const bedDetail = keep(tx.felt.clone()); bedDetail.repeat.set(ox * 2 / F.tile, oz * 2 / F.tile); bedDetail.anisotropy = q.anisotropy; bedDetail.needsUpdate = true;
   const cushDetail = keep(tx.felt.clone()); cushDetail.repeat.set(1 / F.tile, 1 / F.tile); cushDetail.anisotropy = q.anisotropy; cushDetail.needsUpdate = true;
   const fc = new THREE.Color(feltColour);
@@ -633,7 +654,7 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
     if (throats.length) {
       // the same leather, but NOT drawn in front of what it lies behind: as part of the liners its top edge showed as a
       // thin black line in front of the cloth's rolled rim (Jon, 2026-11-29: "theres a black line very thin")
-      const throatMat = keep(liner.clone()); throatMat.polygonOffset = false;
+      throatMat = keep(liner.clone()); throatMat.polygonOffset = false;
       const t = new THREE.Mesh(keep(mergeGeometries(throats)), throatMat);
       t.name = 'throats';
       group.add(t);
@@ -776,7 +797,7 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
       }
     }
     const insideTex = keep(chalkFloorTexture(K, chalkCups)); insideTex.colorSpace = THREE.SRGBColorSpace; insideTex.anisotropy = q.anisotropy;
-    const insideMat = keep(new THREE.MeshStandardMaterial({ map: insideTex, roughness: 0.42, metalness: 0.5, envMapIntensity: 1.3 }));
+    insideMat = keep(new THREE.MeshStandardMaterial({ map: insideTex, roughness: 0.42, metalness: 0.5, envMapIntensity: 1.3 }));
     const chalkTex = keep(chalkAtlas(K, chalkCups)); chalkTex.colorSpace = THREE.SRGBColorSpace; chalkTex.anisotropy = q.anisotropy;
     const chalkMat = keep(new THREE.MeshStandardMaterial({ map: chalkTex, roughness: 0.95, metalness: 0, emissive: 0xffffff, emissiveMap: chalkTex, emissiveIntensity: K.ownLight }));
     {
@@ -851,13 +872,55 @@ export function buildStyledTableModel(geom, table, feltColour, style, opts = {})
     group.add(m);
   }
 
+  /**
+   * Item 166: puts the look's pictures on the finished table's materials (the rails' stain and design, the metal, the
+   * leather, the chalk cups' worn brass), or the style's own back for today's table. Pictures only: nothing is built again.
+   */
+  function applyLook() {
+    const lt = lookDef ? lookTextures(style, tx, lookId, lookDef, q.name, q.anisotropy, leatherC) : null;
+    wood.map = (lt && lt.wood) || tx.wood;
+    const wm = (lt && lt.woodMetal) || null;
+    if (!!wood.metalnessMap !== !!wm) wood.needsUpdate = true;
+    wood.metalnessMap = wm; wood.metalness = wm ? 1 : 0;
+    metal.map = (lt && lt.metal) || tx.metalColour;
+    liner.map = (lt && lt.liner) || leatherC;
+    if (throatMat) throatMat.map = liner.map;
+    if (insideMat) {
+      const m = lookDef && lookDef.metal;
+      if (m) insideMat.color.setRGB(Math.pow(m[0] / 176, 2.2), Math.pow(m[1] / 136, 2.2), Math.pow(m[2] / 70, 2.2)); else insideMat.color.setRGB(1, 1, 1);
+    }
+  }
+  if (lookDef) applyLook();
+
   return {
     group,
     feltMaterials: [felt, cushionFelt],
+    /** Item 166: the table look in use ('classic': today's table). */
+    get look() { return lookId; },
+    /**
+     * Item 166: another table look, at once: the materials take its pictures in the same frame, so no wrong table shows.
+     * The cloth's colour is set apart (setFelt); a cloth design is drawn over whatever colour it has.
+     * @param {string} id
+     */
+    setLook(id) {
+      if (id === lookId) return;
+      lookId = id; lookDef = tableLookDef(id);
+      applyLook();
+      const canvas = bedCanvas();
+      if (canvas !== feltTex.image) { const old = feltTex; feltTex = makeFeltTex(canvas); felt.map = feltTex; old.dispose(); }
+      else feltTex.needsUpdate = true;
+    },
+    /** Test only (item 166): the sizes of the pictures a look paints: the cloth's and the rails' wood, [width, height]. */
+    lookMaps() {
+      const size = t => (t && t.image ? [t.image.width, t.image.height] : null);
+      return { felt: size(felt.map), wood: size(wood.map) };
+    },
     /** Change the cloth colour. */
     setFelt(hex) {
       const c = new THREE.Color(hex);
-      paintFelt(fields, hex, F, feltCanvas); feltTex.needsUpdate = true;
+      paintFelt(fields, hex, F, feltCanvas);
+      if (bedCanvas() !== feltTex.image) { const old = feltTex; feltTex = makeFeltTex(bedCanvas()); felt.map = feltTex; old.dispose(); }
+      feltTex.needsUpdate = true;
       cushionFelt.color.copy(c).multiplyScalar(F.cushion);
       for (const m of [felt, cushionFelt]) if (m.sheenColor) m.sheenColor.copy(sheenOf(c));
     },

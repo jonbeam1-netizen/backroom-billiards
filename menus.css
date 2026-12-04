@@ -418,7 +418,7 @@ html { font-size: 15px; }
 #settingsLayer { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: .55rem .7rem; box-sizing: border-box;
   background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(10,5,3,.45), rgba(4,2,1,.72) 80%); }
 body.settings-open #title, body.settings-open #hint, body.settings-open #fineNote { visibility: hidden; }
-.club.mid { width: min(58rem, calc(100vw - 1.4rem)); height: min(35rem, calc(100vh - 1.1rem)); }
+.club.mid { width: min(65rem, calc(100vw - 1.4rem)); height: min(38rem, calc(100vh - 1.1rem)); }   /* item 166: a little larger for the sixth tab and its lists */
 .club.mid .leather { display: grid; grid-template-columns: 16.5rem 1fr; grid-template-rows: minmax(0, 1fr) auto; column-gap: 1.9rem; padding: 1.45rem 2.2rem 1.15rem; }
 .club.mid .bar { grid-column: 1 / -1; }
 .club .sleft { display: flex; flex-direction: column; min-height: 0; }
@@ -481,6 +481,52 @@ body.settings-open #title, body.settings-open #hint, body.settings-open #fineNot
 .club .seg button[aria-pressed="true"] .sw { box-shadow: 0 0 0 1.5px #8c6424, 0 1px 2px rgba(0,0,0,.4); }
 .club .sw.green { --c1: #4fa463; --c2: #1f5a2c; } .club .sw.blue { --c1: #4c7fc0; --c2: #1b3a6b; } .club .sw.red { --c1: #b44a4a; --c2: #5e1717; }
 .club .sw.purple { --c1: #8a5bb4; --c2: #3c1f5a; } .club .sw.black { --c1: #4a4a4a; --c2: #111; }
+/* item 166: the cloths of the table looks; Matching takes the table look's own cloth (set by settingsScreen.js) */
+.club .sw.club-green { --c1: #3f8f62; --c2: #123f28; } .club .sw.burgundy { --c1: #8e2f3d; --c2: #3a0a12; } .club .sw.slate-blue { --c1: #4a75a3; --c2: #142e4a; }
+.club .sw.tobacco { --c1: #a8814e; --c2: #4a341b; } .club .sw.charcoal { --c1: #4a4f58; --c2: #14161a; } .club .sw.matching { --c1: #4fa463; --c2: #1f5a2c; }
+
+/* ---------------------------------------------------------------- item 166: Table and cue stick */
+.club .looks { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .75rem; padding-top: .75rem; }
+/* the preview: a lamp-lit dark recess in the leather, the table and the cue stick drawn in it (settingsScreen.js) */
+.club .lprev { position: relative; flex: 1 1 9rem; min-height: 6.5rem; border-radius: .5rem; overflow: hidden;
+  background: radial-gradient(ellipse 60% 90% at 50% 30%, #2b1a10 0%, #160c07 55%, #0a0503 100%);
+  box-shadow: inset 0 2px 8px rgba(0,0,0,.8), inset 0 0 0 1px rgba(0,0,0,.6), 0 0 0 1px rgba(214,176,108,.38), 0 1px 0 rgba(255,210,160,.08); }
+.club .lprev canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.club .lcols { flex: none; display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1.62fr) minmax(0, 1.1fr); gap: .65rem; }
+.club .lcol { min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+.club .lhead { display: flex; align-items: center; gap: .5rem; font: 400 max(12px, .8rem)/1.2 var(--c-serif); letter-spacing: .2em; text-transform: uppercase;
+  color: var(--c-gold-hi); text-shadow: 0 1px 1px rgba(0,0,0,.7); white-space: nowrap; }
+.club .lhead::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--c-gold-line), rgba(214,176,108,.05)); }
+/* a list: the same sunken tray as the other choices, one choice a row; the chosen one the smoked-ivory tile */
+.club .lpick { display: grid; grid-template-rows: repeat(7, auto); align-content: start; gap: .12rem; padding: .22rem; border-radius: .5rem;
+  background: linear-gradient(180deg, #150405, #230a0c);
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.75), inset 0 0 0 1px rgba(0,0,0,.55), 0 1px 0 rgba(255,210,160,.10); }
+.club .lpick.two { grid-template-rows: repeat(6, auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: .12rem; }
+.club .lpick button { position: relative; display: flex; align-items: center; gap: .45rem; min-width: 0; cursor: pointer; text-align: left;
+  font: 600 max(12px, .86rem)/1.15 var(--c-sans); color: #b39d77; padding: .36rem .45rem; border: 0; border-radius: .34rem; background: transparent;
+  transition: background .2s, color .2s, box-shadow .25s, transform .08s; }
+.club .lpick button span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.club .lpick button:hover { background: rgba(255,222,170,.08); color: #f0e2c4; }
+.club .lpick button:active { transform: translateY(1px); }
+.club .lpick button[aria-pressed="true"] { color: var(--c-ink); font-weight: 700; background: var(--c-ivory-chosen);
+  box-shadow: inset 0 1px 0 rgba(255,250,235,.55), inset 0 -1px 0 rgba(100,70,25,.5), 0 0 0 1px #b8913f, 0 0 14px rgba(255,196,100,.3), 0 2px 3px rgba(0,0,0,.55); }
+.club .lpick button[aria-pressed="true"]:hover { color: #1d0d06; background: var(--c-ivory-chosen); }
+.club .lpick button[aria-pressed="true"] .sw { box-shadow: 0 0 0 1.5px #8c6424, 0 1px 2px rgba(0,0,0,.4); }
+/* the table swatch: the cloth in its rails, a brass dot at each corner (colours from data/table-styles.json) */
+.club .lsw { flex: none; display: block; }
+.club .lsw.tbl { position: relative; width: 1.55rem; height: 1.05rem; border-radius: .2rem;
+  background: var(--c-feltnoise) 0 0/30px 30px, radial-gradient(ellipse at 45% 35%, var(--cloth1, #4fa463), var(--cloth2, #1f5a2c) 85%);
+  box-shadow: inset 0 0 0 .2rem var(--wood, #5c2a16), inset 0 0 0 calc(.2rem + 1px) rgba(0,0,0,.45), 0 0 0 1px rgba(214,176,108,.7), 0 1px 2px rgba(0,0,0,.6); }
+.club .lsw.tbl::before { content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: radial-gradient(circle at .13rem .13rem, var(--metal, #deac5c) .09rem, transparent .12rem), radial-gradient(circle at calc(100% - .13rem) .13rem, var(--metal, #deac5c) .09rem, transparent .12rem),
+    radial-gradient(circle at .13rem calc(100% - .13rem), var(--metal, #deac5c) .09rem, transparent .12rem), radial-gradient(circle at calc(100% - .13rem) calc(100% - .13rem), var(--metal, #deac5c) .09rem, transparent .12rem); }
+/* the cue stick swatch: its butt, forearm to the cap, lit from above (colours from data/cue-sticks.json) */
+.club .lsw.cue { width: 1.7rem; height: .5rem; border-radius: .12rem .3rem .3rem .12rem;
+  background: linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,.05) 40%, rgba(0,0,0,.05) 60%, rgba(0,0,0,.42)),
+    linear-gradient(90deg, var(--forearm, #3a1a0e) 0 40%, var(--ring, #d9d2c2) 40% 44%, var(--wrap, #1a1714) 44% 72%, var(--ring, #d9d2c2) 72% 76%, var(--sleeve, #30150b) 76% 93%, #0e0e0e 93%);
+  box-shadow: 0 0 0 1px rgba(214,176,108,.6), 0 1px 2px rgba(0,0,0,.6); }
+.club .lpick button[aria-pressed="true"] .lsw { box-shadow: 0 0 0 1px #8c6424, 0 1px 2px rgba(0,0,0,.4); }
+.club .lpick button[aria-pressed="true"] .lsw.tbl { box-shadow: inset 0 0 0 .2rem var(--wood, #5c2a16), inset 0 0 0 calc(.2rem + 1px) rgba(0,0,0,.45), 0 0 0 1px #8c6424, 0 1px 2px rgba(0,0,0,.4); }
 /* the little balls for the solids and stripes looks */
 .club .ball { width: 1.5rem; height: 1.5rem; flex: none; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.25); }
 .club .ball svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
@@ -558,6 +604,9 @@ body.settings-open #title, body.settings-open #hint, body.settings-open #fineNot
   .club.mid .leather { grid-template-columns: 15rem 1fr; column-gap: 1.45rem; padding: 1.15rem 1.4rem .8rem; }
   .club .spane .seg button { padding: .55rem .3rem; gap: .35rem; }
   .club .tab { padding-right: .4rem; }
+  .club .lpick button { padding: .3rem .36rem; gap: .36rem; }
+  .club .lcols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.52fr) minmax(0, 1.2fr); gap: .5rem; }
+  .club .looks { gap: .6rem; padding-top: .6rem; }
 }
 /* a narrow window: one column; the panel keeps to the window and its inside scrolls */
 @media (max-width: 640px) {
@@ -575,8 +624,8 @@ body.settings-open #title, body.settings-open #hint, body.settings-open #fineNot
   .club .card { flex: none; }
   .club .mright { margin-top: 1rem; }
   .club .sright { margin-top: .8rem; }
-  .club .tabs { flex-direction: row; flex-wrap: wrap; }
-  .club .tab { width: auto; flex: 1 1 8rem; min-height: 2.6rem; }
+  .club .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }   /* item 166: six tabs, two rows of three */
+  .club .tab { width: auto; min-width: 0; min-height: 2.6rem; }
   .club .tab .tsum { display: none; }
   .club .tab[aria-selected="true"]::after { display: none; }
   .club .cards { overflow: visible; }
@@ -587,6 +636,9 @@ body.settings-open #title, body.settings-open #hint, body.settings-open #fineNot
   .club .seg { flex-wrap: wrap; }
   .club .tile.wide { grid-template-columns: auto 1fr; }
   .club .tile.wide .tdesc { grid-column: 1 / -1; }
+  .club .looks { flex: none; }
+  .club .lprev { flex: none; height: 9rem; }
+  .club .lcols { grid-template-columns: 1fr; }
 }
 /* a low window: the two columns stay, the panel keeps to the window and its inside scrolls */
 @media (max-height: 430px) and (min-width: 641px) {
@@ -594,4 +646,6 @@ body.settings-open #title, body.settings-open #hint, body.settings-open #fineNot
   .club .seats, .club .cardwrap, .club .ccols, .club .cstack, .club .spane, .club .cards { flex: none; min-height: auto; overflow: visible; }
   .club .seat { flex: none; height: 3rem; }
   .club .card { flex: none; }
+  .club .looks { flex: none; }
+  .club .lprev { flex: none; height: 8rem; }
 }

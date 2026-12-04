@@ -100,7 +100,7 @@ export function startTitleDemo(canvas, opts = {}) {
       rollGain = audio.titleDemo && typeof audio.titleDemo.rollGain === 'number' ? audio.titleDemo.rollGain : 0.22;
       tableSize = String(T.game.size || table.defaultSize);
       geom = buildTable(data, tableSize);
-      view = createGameView(canvas, geom, data, controls, { quality: opts.quality || 'high', felt: opts.felt || 'green', tracks, ballLook: wearOnly(opts.balls), ballCount: 16 });
+      view = createGameView(canvas, geom, data, controls, { quality: opts.quality || 'high', felt: opts.felt || 'green', tableLook: opts.table, tracks, ballLook: wearOnly(opts.balls), ballCount: 16 });
       cue.elevSin = cueRest.elevSin = physics.shot.defaultElevSin; cue.elevCos = cueRest.elevCos = physics.shot.defaultElevCos;
       newGame(-1);
       loadSounds(audio);   // the recordings (a muted run, ?mute=1, never loads them)
@@ -454,7 +454,7 @@ export function startTitleDemo(canvas, opts = {}) {
       const v = view ? view.info() : null;
       return { three: THREE.REVISION, demo: true, frames, size: [canvas.clientWidth, canvas.clientHeight],
         calls: v ? v.calls : 0, triangles: v ? v.triangles : 0,
-        quality: v ? v.quality : opts.quality || 'high', felt: v ? v.felt : opts.felt || 'green', pixelRatio: v ? v.pixelRatio : 1,
+        quality: v ? v.quality : opts.quality || 'high', felt: v ? v.felt : opts.felt || 'green', tableLook: v ? v.tableLook : opts.table || 'classic', cueShown: v ? v.cueShown : 'classic', pixelRatio: v ? v.pixelRatio : 1,
         ballWear: v ? v.ballWear : null, ballMaps: v ? v.ballMaps : [] };
     },
     /** Test only (window.GAME.debug.title): where the title's game is. */
@@ -472,6 +472,8 @@ export function startTitleDemo(canvas, opts = {}) {
     setQuality(name) { opts = { ...opts, quality: name }; if (view) view.setQuality(name); },
     /** Felt colour, at once. @param {string} name */
     setFelt(name) { opts = { ...opts, felt: name }; if (view) view.setFelt(name); },
+    /** Item 166: this player's table look, at once (the title's cue sticks stay today's: computer players). @param {string} id */
+    setTableLook(id) { opts = { ...opts, table: id }; if (view) view.setTableLook(id); },
     /** Item 79: the ball wear, at once. @param {import('./view/textures.js').BallLook|null} look */
     setBallLook(look) { opts = { ...opts, balls: look }; if (view) view.setBallLook(wearOnly(look)); },
     /** Stop drawing and free the picture (the game screen takes over). */

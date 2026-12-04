@@ -402,6 +402,15 @@ export function createOnline(o) {
     // item 84: the rule set; Tournament Rules have no nudge (cleanSettings already keeps it off, createGame does too)
     const opts = { size: settings.size, seed: (Date.now() % 4294967296) >>> 0, mode: 'match', rules: settings.rules, nudge: settings.nudge === true && settings.rules !== 'tournament', ballsBack: settings.ballsBack === true };
     if (players > 2) opts.players = players;   // item 75: 3 or 4 players on any table
+    // item 164 (Jon, 2026-12-04: "a human should always break first unless a bot won"): with computer players in the game,
+    // the first game is broken by one of the people, picked here at random (the friends get it in the start options, so
+    // every PC agrees); a rematch is broken by the winner, a computer too (maybeRematch in practice.js)
+    const seats = st && st.seats ? st.seats : [];
+    if (seats.slice(1, players).some(x => x === 'cpu')) {
+      const people = [0];
+      for (let p = 1; p < players; p++) if (seats[p] !== 'cpu') people.push(p);
+      opts.breaker = people[Math.floor(Math.random() * people.length)];
+    }
     if (settings.ballSize !== 'normal') opts.ballSize = settings.ballSize;   // item 62: only when not normal, like the game state
     net.send(make.start(1, opts, settings));
     openTable({ game: 1, opts, resume: null });

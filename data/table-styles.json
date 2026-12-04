@@ -1,6 +1,46 @@
 {
   "_about": "Drawing only (the rules never read this). Item 78: the looks of the table. Each style names its pictures (files under view/img/table/, baked in Blender by tools/blender/bake_classic.py) and the numbers of its look. A style changes only the wood, the cloth's finish, the metal, the pocket liners, the sights and the trim: the playing surface, the cushions and the pocket openings are always built from data/table.json, so the picture matches where the balls go. default: the style used when nothing asks for another. The test switch ?table=<name> wins for a test run (never saved). old: today's table, exactly as before item 78 (view/models.js buildTableModel), with no pictures to load.",
   "default": "classic",
+  "_aboutLooks": "Item 166, drawing only, each player's own (never sent): the table looks offered in Settings > Table and cue stick. A look recolours the style's finished table. cloth: the felt colour it comes with (a name in felts; used while the player's felt colour is 'matching'). wood: the rail stain as three sRGB colours (dark, mid, light; the wood picture's light and dark keep their place), or null for the style's own wood. metal: the castings' colour (sRGB; the brass picture recoloured), or null for the style's brass. liner: the pocket leather's colour, or null. design: its ONE design, on the cloth OR on the rails, never both (Jon, 2026-12-04): where 'felt' or 'rails', kind (the drawing in view/tableLooks.js), colour (the thread of a cloth design). swatch: the colours of its small picture in the list. classic: today's table, exactly. designSizes: the pictures a look is drawn at for each picture quality: felt (the cloth picture's width when it carries a design; its height is twice that) and wood (the rail picture's width when it carries a rail design; a stain alone keeps the style's own size; its height an eighth of the width).",
+  "looks": {
+    "order": ["classic", "club-green", "burgundy-ebony", "blue-hour", "tobacco", "black-tie"],
+    "designSizes": {
+      "high":   { "felt": 2048, "wood": 8192 },
+      "medium": { "felt": 1536, "wood": 4096 },
+      "low":    { "felt": 1024, "wood": 2048 }
+    },
+    "list": {
+      "classic":        { "name": "Classic", "cloth": "green", "wood": null, "metal": null, "liner": null, "design": null,
+                          "swatch": { "wood": [92, 42, 22], "metal": [222, 172, 92] } },
+      "club-green":     { "name": "Club Green", "cloth": "club-green", "wood": [[26, 7, 4], [84, 26, 13], [140, 56, 28]], "metal": null, "liner": null,
+                          "design": { "where": "rails", "kind": "stringing" }, "swatch": { "wood": [84, 26, 13], "metal": [222, 172, 92] } },
+      "burgundy-ebony": { "name": "Burgundy & Ebony", "cloth": "burgundy", "wood": [[4, 3, 3], [11, 9, 8], [27, 22, 19]], "metal": null, "liner": [70, 22, 26],
+                          "design": { "where": "felt", "kind": "border", "colour": "#e2bd7c" }, "swatch": { "wood": [24, 20, 18], "metal": [222, 172, 92] } },
+      "blue-hour":      { "name": "Blue Hour", "cloth": "slate-blue", "wood": [[30, 27, 25], [78, 71, 64], [136, 126, 114]], "metal": [176, 178, 176], "liner": [38, 36, 38],
+                          "design": { "where": "felt", "kind": "trellis", "colour": "#a9cbe0" }, "swatch": { "wood": [78, 71, 64], "metal": [176, 178, 176] } },
+      "tobacco":        { "name": "Tobacco", "cloth": "tobacco", "wood": [[14, 8, 5], [44, 26, 15], [86, 56, 34]], "metal": [190, 132, 76], "liner": [58, 34, 22],
+                          "design": { "where": "rails", "kind": "banding" }, "swatch": { "wood": [44, 26, 15], "metal": [190, 132, 76] } },
+      "black-tie":      { "name": "Black Tie", "cloth": "charcoal", "wood": [[92, 52, 20], [146, 96, 44], [192, 146, 86]], "metal": null, "liner": [34, 30, 30],
+                          "design": { "where": "felt", "kind": "medallion", "colour": "#c9b388" }, "swatch": { "wood": [146, 96, 44], "metal": [222, 172, 92] } }
+    }
+  },
+  "_aboutFelts": "Item 166: the felt colours offered in Settings, in this order. matching: the table look's own cloth (the default). hex: the cloth colour (sRGB). The first five are today's colours (the same as view/models.js FELT_COLOURS); the rest are the cloths of the table looks.",
+  "felts": {
+    "order": ["matching", "green", "blue", "red", "purple", "black", "club-green", "burgundy", "slate-blue", "tobacco", "charcoal"],
+    "list": {
+      "matching":   { "name": "Matching" },
+      "green":      { "name": "Green", "hex": "#17643c" },
+      "blue":       { "name": "Blue", "hex": "#1a4f86" },
+      "red":        { "name": "Red", "hex": "#6e1822" },
+      "purple":     { "name": "Purple", "hex": "#38227a" },
+      "black":      { "name": "Black", "hex": "#0f141f" },
+      "club-green": { "name": "Club Green", "hex": "#14573a" },
+      "burgundy":   { "name": "Burgundy", "hex": "#4d0f19" },
+      "slate-blue": { "name": "Slate Blue", "hex": "#1d4268" },
+      "tobacco":    { "name": "Tobacco", "hex": "#684c2a" },
+      "charcoal":   { "name": "Charcoal", "hex": "#1b1e24" }
+    }
+  },
   "styles": {
     "old": {},
     "classic": {
