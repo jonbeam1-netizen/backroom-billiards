@@ -341,9 +341,8 @@
         <h2 class="mh1" id="settingsTitle"><span class="gold-text">Settings</span></h2>
         <div class="rule"></div>
         <div class="tabs" role="tablist" id="settingsTabs">
-          <button class="tab" type="button" role="tab" data-tab="sound"><span class="ticon"><svg><use href="#i-sound"/></svg></span><span class="ttext"><span class="tname">Sound</span><span class="tsum"></span></span></button>
+          <button class="tab" type="button" role="tab" data-tab="sound"><span class="ticon"><svg><use href="#i-sound"/></svg></span><span class="ttext"><span class="tname">Picture and Sound</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="aiming"><span class="ticon"><svg><use href="#i-aim"/></svg></span><span class="ttext"><span class="tname">Aiming</span><span class="tsum"></span></span></button>
-          <button class="tab" type="button" role="tab" data-tab="picture"><span class="ticon"><svg><use href="#i-picture"/></svg></span><span class="ttext"><span class="tname">Picture</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="looks"><span class="ticon"><svg><use href="#i-cuetable"/></svg></span><span class="ttext"><span class="tname">Table and cue stick</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="balls"><span class="ticon"><svg><use href="#i-balls2"/></svg></span><span class="ttext"><span class="tname">Ball Appearance</span><span class="tsum"></span></span></button>
           <button class="tab" type="button" role="tab" data-tab="practice"><span class="ticon"><svg><use href="#i-practice"/></svg></span><span class="ttext"><span class="tname">Practice table</span><span class="tsum"></span></span></button>
@@ -351,8 +350,14 @@
       </nav>
       <section class="sright">
         <div class="spane" data-pane="sound" role="tabpanel">
-          <div class="phead"><h3><i></i>Sound</h3></div>
+          <div class="phead"><h3><i></i>Picture and Sound</h3></div>
           <div class="cards">
+            <!-- item 168: Picture Quality sits on the "Picture and Sound" page -->
+            <div class="card">
+              <div class="ctop"><span class="cic"><svg><use href="#i-quality"/></svg></span><span class="cname">Picture Quality</span></div>
+              <fieldset class="seg" id="qualityChoice" aria-label="Picture Quality"><button type="button" data-v="low">low</button><button type="button" data-v="medium">medium</button><button type="button" data-v="high">high</button></fieldset>
+            </div>
+            <p class="snote" id="lookNote" hidden>The address set some picture choices for this run.</p>
             <div class="card">
               <div class="ctop"><span class="cic"><svg><use href="#i-volume"/></svg></span><span class="cname">Volume</span></div>
               <div class="slide"><div class="track"><input id="volSlider" type="range" min="0" max="100" step="1" value="80" aria-label="Volume"></div><span class="val" id="volVal">80%</span></div>
@@ -383,16 +388,6 @@
               <div class="ctop"><span class="cic"><svg><use href="#i-aim"/></svg></span><span class="cname">Power pull</span><span class="chelp">How far you pull the mouse back for a full-power shot</span></div>
               <div class="slide"><span class="end">shorter</span><div class="track"><input id="powerSlider" type="range" min="160" max="210" step="5" value="180" aria-label="Power pull"></div><span class="end">longer</span><span class="val" id="powerVal">180 px</span></div>
             </div>
-          </div>
-        </div>
-        <div class="spane" data-pane="picture" role="tabpanel">
-          <div class="phead"><h3><i></i>Picture</h3></div>
-          <div class="cards">
-            <div class="card">
-              <div class="ctop"><span class="cic"><svg><use href="#i-quality"/></svg></span><span class="cname">Picture quality</span></div>
-              <fieldset class="seg" id="qualityChoice" aria-label="Picture quality"><button type="button" data-v="low">low</button><button type="button" data-v="medium">medium</button><button type="button" data-v="high">high</button></fieldset>
-            </div>
-            <p class="snote" id="lookNote" hidden>The address set some picture choices for this run.</p>
           </div>
         </div>
         <!-- item 166: this player's table look, felt color and cue stick (never sent) -->

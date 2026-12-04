@@ -83,9 +83,9 @@ export function createSettingsScreen(o) {
     if (!tabs.length) return;
     if (tab === 'practice' && !s.practiceOpen) tab = 'sound';
     const sums = {
-      sound: Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice) + (ui.musicChoice ? ' · music ' + word(ui.musicChoice) : ''),
+      // item 168: picture quality and sound share one tab: "high · 80% · sound ON · music ON"
+      sound: word(ui.qualityChoice) + ' · ' + Math.round(s.volume * 100) + '% · sound ' + word(ui.soundChoice) + (ui.musicChoice ? ' · music ' + word(ui.musicChoice) : ''),
       aiming: s.aimSpeed.toFixed(2) + 'x · fine aim ' + word(ui.fineChoice) + (s.powerPull ? ' · pull ' + s.powerPull + ' px' : ''),
-      picture: word(ui.qualityChoice) + ' quality',
       // item 166: "Blue Hour · Pinstripe", the felt only when it is not the table's own ("Classic table · Red felt · Classic cue")
       looks: ui.tableLookChoice ? (s.table === 'classic' ? 'Classic table' : word(ui.tableLookChoice)) + (s.felt && s.felt !== 'matching' ? ' · ' + word(ui.feltChoice) + ' felt' : '')
         + ' · ' + (s.cue === 'classic' ? 'Classic cue' : word(ui.cueChoice)) : '',
