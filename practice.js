@@ -1098,8 +1098,6 @@ export function startPractice(o) {
   /** Where each thing went (for the checks): the name of the place it took. */
   const places = { buttons: '', names: '', hint: '', power: '', fine: '', spin: '', note: '' };
   const LAYOUT_CLASSES = ['above', 'cols', 'bands', 'edges', 'tight', 'compact', 'compact2'];
-  /** The text lines of an element as boxes. */
-  const textLines = el => { const r = doc.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter(q => q.width > 0.5).map(boxOf); };
 
   /**
    * Lays out everything on the screen (the buttons, the names, the message line, the help line, the power gauge, the

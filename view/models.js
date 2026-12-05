@@ -82,7 +82,6 @@ export function heightShade(geo, yTop, yBottom, top, bottom) {
   geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
   return geo;
 }
-function whiteColours(geo) { return heightShade(geo, 1, 0, 1, 1); }
 
 /** Points along an arc in the flat (x, z) plane. */
 export function arc(cx, cz, r, a0, a1, step = 0.004) {
@@ -385,8 +384,6 @@ export function buildTableModel(geom, table, feltColour, opts = {}) {
 
   // ---- the wooden rails: six boards between the pockets, mitred through the corner pockets
   const corners = geom.pockets.filter(p => p.kind === 'corner'), sides = geom.pockets.filter(p => p.kind === 'side');
-  const cornerAt = (sx, sz) => corners.find(p => Math.sign(p.x) === sx && Math.sign(p.z) === sz);
-  const sideAt = sx => sides.find(p => Math.sign(p.x) === sx);
   const Ain = hw + d, Bin = hl + d;
   const c0 = corners[0], ca = Math.abs(c0.x), cb = Math.abs(c0.z), Rc = c0.r + lip, Ro = ox - ca;
   const s0 = sides[0], sa = Math.abs(s0.x), Rs = s0.r + lip;

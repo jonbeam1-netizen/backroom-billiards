@@ -18,9 +18,6 @@
   "power": {
     "_about": "pullPixels: mouse travel for a full pull (item 102, Jon 2026-11-30: 320 -> 180; the settings screen's Power pull sets it per player from 160 to 210, save.js POWER_PULL_*). curve: above 1 gives more room for soft shots. minShare: the softest shot as a share of the hardest. minPullToShoot: a smaller pull than this cancels the shot.",
     "pullPixels": 180,
-    "_aboutCenter": "Power is the cursor's distance from the cue ball on the screen. deadPixels: within this distance of the ball the power is nothing. Full power is at pullPixels beyond that, or at screenShare of the window's shorter side if that is less (so a small window still reaches full power).",
-    "deadPixels": 14,
-    "screenShare": 0.42,
     "curve": 1.7,
     "minShare": 0.015,
     "minPullToShoot": 0.03,
@@ -72,9 +69,8 @@
     "resetAfterShot": true
   },
   "spin": {
-    "_about": "Where the tip hits the cue ball. sideSpin: false locks the hit point to the up-down line (top and back spin only). dragPixels: mouse travel, with the right button held, from the middle of the ball to its edge. keyPerSec: how fast W and S (and A and D) move the hit point, in ball radii per second. resetAfterShot: the hit point goes back to the middle after every shot.",
+    "_about": "Where the tip hits the cue ball. sideSpin: false locks the hit point to the up-down line (top and back spin only). keyPerSec: how fast W and S (and A and D) move the hit point, in ball radii per second. resetAfterShot: the hit point goes back to the middle after every shot.",
     "sideSpin": true,
-    "dragPixels": 160,
     "keyPerSec": 0.6,
     "resetAfterShot": true
   },
@@ -110,10 +106,6 @@
     "dots": { "dash": 0.007, "gap": 0.008 },
     "_aboutWidth": "Note 10 (Jon, 2026-12-02: far away the aim lines were barely visible): the width of each aim line on the felt in metres (cue: the cue ball's line to the contact, after: its line after the contact, target: the hit ball's line), but never thinner on screen than minPx pixels: far from the camera, or seen at a slant, a line widens, up to maxWidth metres.",
     "width": { "cue": 0.004, "after": 0.003, "target": 0.004, "minPx": 3, "maxWidth": 0.03 }
-  },
-  "place": {
-    "_about": "How far the cue ball in hand moves per pixel of mouse movement.",
-    "metresPerPixel": 0.002
   },
   "practice": {
     "_aboutAutoRack": "Item 22 (Jon, 2026-12-02): once every numbered ball is down in practice, the table racks again by itself after this many seconds.",

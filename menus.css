@@ -180,8 +180,6 @@ html { font-size: 15px; }
 .crest .welcome::before, .crest .welcome::after { content: ""; width: 2.2rem; height: 1px; background: linear-gradient(90deg, transparent, var(--c-gold-line)); }
 .crest .welcome::after { transform: scaleX(-1); }
 .crest .th1 { margin: .35rem 0 0; font: 700 3.05rem/1 var(--c-serif); letter-spacing: .01em; white-space: nowrap; }
-/* (class "sub" is kept for the checks; this undoes the old felt look of .sub) */
-#titlePanel .tagline { margin: .4rem 0 0; font: italic 400 max(12px, 1.08rem)/1.2 var(--c-serif); color: var(--c-bone-2); letter-spacing: .03em; }
 .crest-rule { display: flex; align-items: center; gap: .5rem; margin: .85rem 0 .2rem; }
 .crest-rule::before, .crest-rule::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--c-gold-line)); }
 .crest-rule::after { background: linear-gradient(90deg, var(--c-gold-line), transparent); }
@@ -377,7 +375,7 @@ html { font-size: 15px; }
 .club .cic svg { width: 1.55rem; height: 1.55rem; }
 .club .cname { font: 700 1.08rem/1.12 var(--c-serif); color: var(--c-bone); text-shadow: 0 1px 1px rgba(0,0,0,.6); }
 .club .cname kbd:first-of-type { margin-left: .45rem; }
-.club .caside, .club .chelp { margin-left: auto; font-size: max(12px, .82rem); line-height: 1.3; color: var(--c-muted); text-align: right; }
+.club .chelp { margin-left: auto; font-size: max(12px, .82rem); line-height: 1.3; color: var(--c-muted); text-align: right; }
 .club .chelp kbd { margin: 0 .1rem; }
 /* the choices: a sunken tray; the chosen one a smoked-ivory tile */
 .club .seg { display: flex; width: 100%; gap: .18rem; padding: .2rem; border-radius: .5rem;

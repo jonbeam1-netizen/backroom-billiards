@@ -11,6 +11,8 @@ const TAU = Math.PI * 2;
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const finCss = f => 'rgb(' + Math.round(f[0] * 255) + ',' + Math.round(f[1] * 255) + ',' + Math.round(f[2] * 255) + ')';
+/** '#rrggbb' as [r, g, b], 0-255. @param {string} hex */
+const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const hash = (i, j, k) => { const h = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return h - Math.floor(h); };
 /** A colour from three stops (dark, mid, light) by t, 0 to 1. */
 function pal3(pal, t, o) {
@@ -89,57 +91,113 @@ function figureBirdseye(seed) {
   };
 }
 /**
- * A shaft's figure (item 170), in millimetres so it keeps its size as the shaft swells toward the joint: for each point
- * t, 0 to 1 (dark to light), and sh, about -0.5 to 0.5, how the point's lacquer catches the light (used by curly).
- *  straight: fine long grain.  curly: soft tiger-stripe ripples across the shaft every `wave` mm, fading in and out.
- *  birdseye: pale with small scattered eyes (eyesRound, eyePitch mm, eyeShare, eyeSize).  open: bold grain lines down the shaft, `lines` of them round, with pores.
- * @param {Object} S  colours.shaft from data/cue-sticks.json  @param {number} seed  @param {(s:number) => number} circAt  mm round at s
+ * Growth rings (item 173). A shaft is turned from a billet cut from a log, so its grain lines are where the tree's
+ * yearly rings cross the shaft's surface. The pith lies far off to one side (pith mm away, toward pithAt turns round):
+ * the rings cross the top as close, near-straight lines down the shaft and open into wider bands toward the sides.
+ * The years differ in width (yearVary); the billet runs a touch off the shaft's line (runout mm per metre, so the lines
+ * drift round and now and then end in a long thin point) and meanders a little (wander mm). Each year is pale earlywood
+ * darkening into a band of latewood (of its own width) that ends sharply where the next year starts.
+ * @param {Object} S  colours.shaft from data/cue-sticks.json  @param {number} seed  @param {(s:number) => number} radAt  mm radius at s
+ * @returns {(a:number, s:number) => {year:number, f:number, late:number}}  year: which ring; f: how far through it, 0 to 1; late: its latewood, 0 to 1
+ */
+function growthRings(S, seed, radAt) {
+  const ring = S.ring || 2.2, pith = S.pith || 110, vary = S.yearVary == null ? 1 : S.yearVary;
+  const runout = (S.runout == null ? 6 : S.runout) / 1000, wander = S.wander == null ? 0.35 : S.wander;
+  const ang = TAU * (S.pithAt == null ? 0.25 : S.pithAt), px = pith * Math.cos(ang), py = pith * Math.sin(ang);
+  const nY = makeNoise(seed + 41, 64, 1), nW = makeNoise(seed + 42, 4, 64), nV = makeNoise(seed + 43, 8, 512), nL = makeNoise(seed + 44, 64, 1), nF = makeNoise(seed + 45, 64, 64);
+  const out = { year: 0, f: 0, late: 0 };
+  return (a, s) => {
+    const r = radAt(s), th = TAU * a, mm = s * 1000;
+    let d = Math.hypot(r * Math.cos(th) - px, r * Math.sin(th) - py) - pith + r;
+    d += runout * mm + wander * ((nW(a * 4, mm / 140) - 0.5) * 1.6 + (nV(a * 8, mm / 25) - 0.5) * 0.5);
+    // years of uneven width: a slow wobble in where each year reaches (gentle enough that no ring folds back)
+    const y0 = d / ring, year = y0 + vary * 1.1 * (nY(y0 * 0.37, 0) - 0.5), yi = Math.floor(year), f = year - yi;
+    const ls = 0.5 + 0.34 * nL(yi * 0.73, 0);   // where this year's latewood starts: a narrower or wider dark line
+    // each line stronger in places and fainter in others along the shaft, as real grain comes and goes
+    const show = 0.35 + 0.9 * smooth(0.2, 0.8, nF(yi * 0.9, mm / 70));
+    out.late = show * smooth(ls, Math.min(0.97, ls + 0.24), f) * (1 - smooth(0.955, 1, f));
+    out.year = yi; out.f = f;
+    return out;
+  };
+}
+
+/**
+ * A shaft's figure (items 170, 173), in millimetres so it keeps its size as the shaft swells toward the joint: for each
+ * point t, 0 to 1 (dark to light), and sh, about -0.5 to 0.5, how the point's lacquer catches the light (used by curly).
+ * Every figure grows from the growth rings (see growthRings), with fine fibre, a soft long colour drift (drift) and each
+ * year its own shade (yearTone); late: how dark the latewood lines are.
+ *  straight: the rings alone.  curly: ripples across the shaft every `wave` mm that lean, bend and grow stronger and
+ *  fainter along it (curly maple).  birdseye: small pale-centred eyes with soft darker rims (eyesRound, eyePitch mm,
+ *  eyeShare, eyeSize), the grain bending round them.  open: the rings with a band of open pores (short dark dashes) at
+ *  the start of each year (an open-grained wood).
+ * @param {Object} S  colours.shaft from data/cue-sticks.json  @param {number} seed  @param {(s:number) => number} radAt  mm radius at s
  * @returns {(a:number, s:number) => {t:number, sh:number}}
  */
-function shaftFigure(S, seed, circAt) {
+function shaftFigure(S, seed, radAt) {
   const out = { t: 0.5, sh: 0 }, kind = S.figure || 'straight', depth = S.depth == null ? 1 : S.depth;
-  const base = figureStraight(seed, S.streak == null ? 0.55 : S.streak);
+  const late = S.late == null ? 0.4 : S.late, yearTone = S.yearTone == null ? 0.1 : S.yearTone, drift = S.drift == null ? 0.12 : S.drift;
+  const rings = growthRings(S, seed, radAt);
+  const fib = makeNoise(seed + 51, 192, 256), mot = makeNoise(seed + 52, 3, 64);
+  /** The plain wood at a point (a may be pushed round a little by a bird's eye). */
+  const grain = (a, s) => {
+    const R = rings(a, s), mm = s * 1000;
+    return 0.6 - late * R.late + (hash(R.year, 7, seed) - 0.5) * yearTone
+      + (fib(a * 192, mm / 3) - 0.5) * 0.07 + (mot(a * 3, mm / 60) - 0.5) * drift;
+  };
   if (kind === 'curly') {
-    const wave = S.wave || 7, n1 = makeNoise(seed + 11, 3, 64), n2 = makeNoise(seed + 12, 6, 256), n3 = makeNoise(seed + 13, 2, 64), n4 = makeNoise(seed + 14, 4, 64);
+    const wave = S.wave || 7, lean = S.lean == null ? 0.35 : S.lean;
+    const cw = makeNoise(seed + 61, 2, 64), ca = makeNoise(seed + 62, 64, 1), cx = makeNoise(seed + 63, 3, 64), cs = makeNoise(seed + 64, 64, 1);
     return (a, s) => {
-      // the bands lean and bend a little round the shaft, sit closer and further apart, and come and go along it, as
-      // curly maple's figure does (an even row of bands would look like a threaded rod)
-      const ph = s * 1000 / wave + 2.2 * n1(a * 3, s * 10) + 0.4 * n2(a * 6, s * 60);
-      let v = 0.62 * Math.sin(TAU * ph) + 0.38 * Math.sin(TAU * (ph * 0.617 + 1.6 * n4(a * 4, s * 8)));
-      v = Math.pow(clamp01(0.5 + 0.5 * v), 1.3);
-      const amp = 0.15 + 0.85 * smooth(0.3, 0.75, n3(a * 2, s * 14));
-      out.t = 0.5 + (base(a, s) - 0.5) * 0.45 + (v - 0.5) * depth * amp; out.sh = (v - 0.5) * amp;
+      const mm = s * 1000;
+      // each ripple leans round the shaft (a slanted plane cut by a cylinder: a sine round it) and bends; the spacing
+      // swells and closes slowly along it, so no two ripples sit the same distance apart
+      const ph = mm / wave + lean * Math.sin(TAU * (a + 0.13)) + 2.8 * (cw(a * 2, mm / 90) - 0.5) + 0.9 * (cs(mm / 28, 0) - 0.5);
+      const ri = Math.floor(ph);
+      let f = ph - ri; f += 0.1 * Math.sin(TAU * f);   // a slightly steeper edge on one side
+      const v = 0.5 - 0.5 * Math.cos(TAU * f);
+      // each ripple its own strength (blended into the next, so never a hard step), stronger and fainter stretches
+      // along the shaft (smoothly, never in blotches), a little uneven round it
+      const own = 0.45 + 0.55 * (hash(ri, 3, seed) + (hash(ri + 1, 3, seed) - hash(ri, 3, seed)) * smooth(0.3, 1, f));
+      const amp = own * (0.45 + 0.55 * smooth(0.25, 0.75, ca(mm / 80, 0))) * (0.88 + 0.24 * (cx(a * 3, mm / 50) - 0.5));
+      out.t = grain(a, s) + (v - 0.5) * depth * amp * 0.5; out.sh = (v - 0.5) * amp;
       return out;
     };
   }
   if (kind === 'birdseye') {
-    const NA = S.eyesRound || 11, pitch = S.eyePitch || 6, share = S.eyeShare == null ? 0.36 : S.eyeShare, size = S.eyeSize || 1, cloud = makeNoise(seed + 21, 4, 64);
+    const NA = S.eyesRound || 9, pitch = S.eyePitch || 6, share = S.eyeShare == null ? 0.5 : S.eyeShare, size = S.eyeSize || 1;
     return (a, s) => {
-      let t = 0.5 + (base(a, s) - 0.5) * 0.45 + (cloud(a * 4, s * 14) - 0.5) * 0.25;
-      const circ = circAt(s), ca = a * NA, cs = s * 1000 / pitch, i0 = Math.floor(ca), j0 = Math.floor(cs);
+      const mm = s * 1000, circ = TAU * radAt(s), ca = a * NA, cs = mm / pitch, i0 = Math.floor(ca), j0 = Math.floor(cs);
+      let push = 0, eye = 0;
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
         const i = i0 + di, j = j0 + dj, ii = ((i % NA) + NA) % NA;
         if (hash(ii, j, seed) > share) continue;
-        const ex = i + 0.15 + 0.7 * hash(ii, j, seed + 1), ey = j + 0.15 + 0.7 * hash(ii, j, seed + 2);
-        const d = Math.hypot((ca - ex) * circ / NA, (cs - ey) * pitch), rad = (0.5 + 0.45 * hash(ii, j, seed + 3)) * size;
-        // each eye: a small soft dark middle in a faint pale halo (a drawn ring reads as a bubble)
-        t += depth * (-0.42 * Math.exp(-((d / rad) ** 2)) + 0.08 * Math.exp(-(((d - rad * 1.5) / 0.5) ** 2)));
+        const ex = i + 0.1 + 0.8 * hash(ii, j, seed + 1), ey = j + 0.1 + 0.8 * hash(ii, j, seed + 2);
+        const dx = (ca - ex) * circ / NA, dz = (cs - ey) * pitch / 1.35;   // a touch longer along the grain
+        const d = Math.hypot(dx, dz), rad = (0.55 + 0.5 * hash(ii, j, seed + 3)) * size;
+        // the grain lines bow out round the eye
+        push += Math.sign(dx) * rad * 0.45 * Math.exp(-((d / (rad * 2.2)) ** 2));
+        // the eye: a small pale middle, a little off centre, in a soft darker rim that is heavier on one side and
+        // trails a touch along the grain (an even ring all round reads as a bubble)
+        const ox = (hash(ii, j, seed + 4) - 0.5) * rad * 0.6, side = 0.55 + 0.45 * Math.cos(Math.atan2(dz, dx) - TAU * hash(ii, j, seed + 5));
+        const tail = Math.exp(-((dx / (rad * 0.5)) ** 2)) * Math.exp(-((Math.max(0, Math.abs(dz) - rad) / (rad * 1.6)) ** 2));
+        eye += 0.15 * Math.exp(-((Math.hypot(dx - ox, dz) / (rad * 0.5)) ** 2)) - 0.2 * side * Math.exp(-(((d - rad) / (rad * 0.36)) ** 2)) - 0.05 * tail;
       }
-      out.t = t; out.sh = 0;
+      out.t = grain(a - push / circ, s) + depth * eye; out.sh = 0;
       return out;
     };
   }
   if (kind === 'open') {
-    const N = S.lines || 9, wv = makeNoise(seed + 31, 6, 64), pr = makeNoise(seed + 32, 9 * 16, 512);
+    const pr = makeNoise(seed + 32, 160, 512);
     return (a, s) => {
-      const u = a * N + 0.8 * (wv(a * 6, s * 3) - 0.5), f = u - Math.floor(u);
-      const line = Math.exp(-(((f - 0.5) / 0.13) ** 2));   // the darker band of each year's growth
-      const pore = line * smooth(0.5, 0.78, pr(a * 9 * 16, s * 400));   // the open pores in it: short dark dashes
-      out.t = 0.56 + (base(a, s) - 0.5) * 0.5 - depth * (0.34 * line + 0.22 * pore); out.sh = 0;
+      const R = rings(a, s), mm = s * 1000;
+      // the open pores of each year's earlywood: a band just after the sharp line, flecked with short dark dashes
+      const band = smooth(0, 0.05, R.f) * (1 - smooth(0.12, 0.3, R.f));
+      const pore = band * smooth(0.52, 0.72, pr(a * 160, mm / 1.4));
+      out.t = grain(a, s) - depth * (0.12 * band + 0.24 * pore); out.sh = 0;
       return out;
     };
   }
-  return (a, s) => { out.t = base(a, s); out.sh = 0; return out; };
+  return (a, s) => { out.t = grain(a, s); out.sh = 0; return out; };
 }
 /** A wood: its three colours, its figure, and its lacquer. */
 const wood = (pal, fig, fin = [0.9, 0.27]) => (a, s, o) => { pal3(pal, fig(a, s), o); o.cc = fin[0]; o.ro = fin[1]; };
@@ -397,22 +455,84 @@ class CuePainter {
     }
     return z;
   }
-  /** The leather tip and the ferrule. */
-  front(ferrule = IVORY) {
-    const M = this.M;
-    this.band(0, M.ferrule, TIP); this.band(0, 0.0025, mat('#6e4a33', [0, 0.95, 0]));
-    this.band(M.ferrule, M.shaft, mat(ferrule.fill, [0.6, 0.3, 0]));
+  /**
+   * The leather tip and the ivory ferrule (items 171, 174), from the design's colours: tip (its leather: dark, mid,
+   * light) and ferrule (its ivory's colour); how they are drawn is in data/cue-sticks.json tipLeather and ivory.
+   * @param {Object} C  the design's colours  @param {number} seed
+   */
+  front(C, seed) {
+    this.tip(C.tip, seed);
+    this.ivory(C.ferrule || IVORY.fill, seed + 1);
   }
   /**
-   * The shaft (item 170): each design's own wood, from its colours.shaft in data/cue-sticks.json: wood (dark, mid, light),
-   * figure ('straight', 'curly', 'birdseye' or 'open'; see shaftFigure), contrast, finish [clear coat, roughness], and
+   * Dyed leather pressed in layers: each layer a slightly different shade with a fine darker seam between, a fine
+   * fibre over it, matte; the domed face a little paler, greyer and duller from chalk and play.
+   * @param {number[][]|undefined} pal  dark, mid, light (0-255); none: the brown of today's tip  @param {number} seed
+   */
+  tip(pal, seed) {
+    const M = this.M, T = (data && data.tipLeather) || {};
+    if (!pal) { this.band(0, M.ferrule, TIP); this.band(0, 0.0025, mat('#6e4a33', [0, 0.95, 0])); return; }
+    const layer = T.layer || 1.2, seam = T.seam == null ? 0.3 : T.seam, tone = T.layerTone == null ? 0.16 : T.layerTone;
+    const wear = T.face == null ? 0.35 : T.face, fibre = makeNoise(seed + 71, 96, 64), wob = makeNoise(seed + 72, 3, 64), thick = makeNoise(seed + 73, 64, 1);
+    this.pixels(0, M.ferrule, (a, s, o) => {
+      // the layers differ a little in thickness and are not quite level round the tip
+      const mm = s * 1000, q0 = mm / layer, q = q0 + 0.7 * (thick(q0 * 0.6, 0) - 0.5) + 0.3 * (wob(a * 3, mm * 0.4) - 0.5), li = Math.floor(q), f = q - li;
+      const sm = Math.max(Math.exp(-((f / 0.09) ** 2)), Math.exp(-(((1 - f) / 0.09) ** 2)));   // the seam between two layers
+      const fb = fibre(a * 96, mm * 3) - 0.5;
+      pal3(pal, 0.55 + (hash(li, 5, seed) - 0.5) * tone + fb * 0.14 - seam * sm, o);
+      // the face (the dome, the first 3 mm): chalk and wear take some of the dye's depth
+      const w = wear * (1 - smooth(1.8, 3.2, mm));
+      if (w > 0) {
+        const y = 0.3 * o.r + 0.59 * o.g + 0.11 * o.b + 18;
+        o.r += (y - o.r) * w; o.g += (y - o.g) * w; o.b += (y - o.b) * w;
+      }
+      o.cc = 0; o.ro = 0.84 + 0.1 * w + fb * 0.06; o.me = 0; o.h = 0.5 - 0.22 * sm + fb * 0.1;
+    });
+  }
+  /**
+   * The ferrule: its own shade of ivory with a faint natural texture, very fine streaks down its length and a soft
+   * unevenness (data/cue-sticks.json ivory: streak, mottle, how strong). @param {string} hex  @param {number} seed
+   */
+  ivory(hex, seed) {
+    const M = this.M, I = (data && data.ivory) || {}, [r, g, b] = hexRgb(hex);
+    const streak = I.streak == null ? 0.03 : I.streak, mottle = I.mottle == null ? 0.02 : I.mottle;
+    const ns = makeNoise(seed + 81, 160, 16), nf = makeNoise(seed + 82, 48, 16), nm = makeNoise(seed + 83, 4, 16);
+    this.pixels(M.ferrule, M.shaft, (a, s, o) => {
+      const mm = s * 1000;
+      const k = 1 + streak * ((ns(a * 160, mm / 9) - 0.5) * 0.7 + (nf(a * 48, mm / 14) - 0.5) * 1.3) + mottle * (nm(a * 4, mm / 8) - 0.5) * 2;
+      // a darker streak is a touch more yellow, as old ivory is
+      o.r = r * k; o.g = g * k; o.b = b * Math.pow(k, 1.6);
+      o.cc = 0.6; o.ro = 0.3 + (k - 1) * 0.4; o.me = 0;
+    });
+  }
+  /**
+   * The ring just behind the ferrule (items 169, 172): the design's rings, each one wider by frontRing.width and its
+   * colours a touch brighter and shinier by frontRing.lift (data/cue-sticks.json; width 1 and lift 0: as in 0.506).
+   * Black hairlines keep their colour. @param {Array} list  rings as for rings()
+   */
+  frontRing(list) {
+    const F = (data && data.frontRing) || {}, w = F.width || 1, lift = F.lift || 0;
+    const up = m => {
+      if (!lift || m === BLACK || m === EBONY) return m;
+      // a little richer (further from its own grey) and a little brighter
+      const c = hexRgb(m.fill), y = (c[0] + c[1] + c[2]) / 3, k = 1 + 0.35 * lift;
+      const v = c.map(x => Math.round(Math.max(0, Math.min(255, (y + (x - y) * (1 + 0.6 * lift)) * k))));
+      const fin = m.fin || [0.9, 0.27, 0];
+      return mat('rgb(' + v.join(',') + ')', [Math.min(1, fin[0] + 0.1 * lift), fin[1] * (1 - 0.4 * lift), fin[2]]);
+    };
+    return this.rings(this.M.shaft, list.map(([mm, kind, ...A]) => [mm * w, kind, ...A.map(x => (x && x.fill ? up(x) : x))]));
+  }
+  /**
+   * The shaft (items 170, 173): each design's own wood, from its colours.shaft in data/cue-sticks.json: wood (dark, mid,
+   * light), its growth rings and figure ('straight', 'curly', 'birdseye' or 'open'; see growthRings and shaftFigure),
+   * contrast, finish [clear coat, roughness], and
    * tipShade [r, g, b, strength]: the touch of hands and chalk toward the tip (none for a black shaft). A design
    * without one gets plain pale maple.
    */
   shaft(spec, seed = 5) {
     const M = this.M, S = spec || {};
     const P = S.wood || [[211, 182, 132], [232, 209, 163], [243, 227, 191]], fin = S.finish || [0.7, 0.35], k = S.contrast == null ? 0.7 : S.contrast;
-    const fig = shaftFigure(S, seed, s => TAU * this.r(s) * 1000), sheen = S.sheen || 0;
+    const fig = shaftFigure(S, seed, s => this.r(s) * 1000), sheen = S.sheen || 0;
     this.pixels(M.shaft, M.joint, (a, s, o) => {
       const f = fig(a, s);
       pal3(P, 0.5 + (f.t - 0.5) * k, o);
@@ -440,8 +560,8 @@ function tealFlame(p, C) {
   const M = p.M, teal = C.wood, TEAL = mat(C.accent), GOLD = mat(C.gold);
   const pack = [[0.5, 'line', BRASS], [0.4, 'line', BLACK], [0.9, 'line', IVORY], [0.4, 'line', BLACK], [3.2, 'dash', 12, TEAL, IVORY], [0.4, 'line', BLACK], [0.9, 'line', IVORY], [0.4, 'line', BLACK], [0.5, 'line', BRASS]];   // 7.6 mm
   const veneers = [[BLACK, 0], [IVORY, 0.35], [BLACK, 0.85], [GOLD, 1.1], [EBONY, 1.6]];
-  p.front(); p.shaft(C.shaft, 5);
-  p.rings(M.shaft, [[0.4, 'line', BLACK], [1.2, 'line', TEAL], [0.4, 'line', BRASS], [0.4, 'line', BLACK]]);
+  p.front(C, 5); p.shaft(C.shaft, 5);
+  p.frontRing([[0.4, 'line', BLACK], [1.2, 'line', TEAL], [0.4, 'line', BRASS], [0.4, 'line', BLACK]]);
   p.rings(M.joint, [[3, 'line', BLACK], [0.6, 'line', BRASS], [6.4, 'line', IVORY], [0.6, 'line', BRASS], ...pack, [5.8, 'line', BLACK]]);
   p.pixels(M.forearm, M.wrap, wood(teal, figureCurly(11, 9)));
   round(4, u => p.blade(u, M.forearm + 0.02, M.wrap - 0.006, 1.5, [[BLACK, 0], [IVORY, 0.3], [BLACK, 0.85]], 0.72, 0.5), 0.5);
@@ -482,9 +602,9 @@ function pinstripe(p, C) {
   const lines = (A, B) => [[GOLD, 0], [BLACK, 0.14], [A, 0.28], [BLACK, 1.46], [WHITE, 1.62], [BLACK, 2.0], [B, 2.16], [BLACK, 3.34], [EBONY, 3.5]];
   const lead = k => (k % 2 ? lines(TURQ, RED) : lines(RED, TURQ));
   const collar = [[0.5, 'line', BRASS], [1.2, 'line', IVORY], [0.5, 'line', BRASS]];
-  p.front(); p.shaft(C.shaft, 7);
+  p.front(C, 7); p.shaft(C.shaft, 7);
   // item 169: a thin ring of its own red, white and turquoise just behind the ferrule
-  p.rings(M.shaft, [[0.3, 'line', BLACK], [0.8, 'line', RED], [0.35, 'line', WHITE], [0.8, 'line', TURQ], [0.3, 'line', BLACK]]);
+  p.frontRing([[0.3, 'line', BLACK], [0.8, 'line', RED], [0.35, 'line', WHITE], [0.8, 'line', TURQ], [0.3, 'line', BLACK]]);
   p.rings(M.joint, [[2, 'line', BLACK], ...collar, [15.6, 'line', BLACK], ...collar, [2, 'line', BLACK]]);
   p.pixels(M.forearm, M.cap, wood(ebony, figureStraight(23, 0.8), [0.95, 0.22]));
   const T = 1 / 3, zA = M.forearm + 0.012, zB = M.sleeve + 0.022;
@@ -509,8 +629,8 @@ function oxblood(p, C) {
   const veneers = [[BLACK, 0], [IVORY, 0.35], [BLACK, 0.85], [GOLD, 1.1], [EBONY, 1.55]];
   const pack = [[0.4, 'line', BLACK], [2.4, 'line', BRASS], [0.4, 'line', BLACK], [1.0, 'line', IVORY], [0.4, 'line', BLACK], [3.0, 'dash', 10, IVORY, RED], [0.4, 'line', BLACK], [1.0, 'line', IVORY], [0.4, 'line', BLACK]];   // 9.4 mm
   const packBack = pack.slice().reverse();
-  p.front(C.ferrule ? mat(C.ferrule) : IVORY); p.shaft(C.shaft, 9);   // item 169: a warmer, older ivory ferrule
-  p.rings(M.shaft, [[0.4, 'line', BLACK], [1.1, 'line', RED], [0.4, 'line', BLACK]]);
+  p.front(C, 9); p.shaft(C.shaft, 9);
+  p.frontRing([[0.4, 'line', BLACK], [1.1, 'line', RED], [0.4, 'line', BLACK]]);
   p.rings(M.joint, [[2.6, 'line', BLACK], [4, 'line', BRASS], ...pack.slice(2), [0.4, 'line', BLACK], [2.4, 'line', BRASS], [8, 'line', BLACK]]);
   p.pixels(M.forearm, M.wrap, wood(red, figureCurly(31, 8.5)));
   round(4, u => {   // short points down from the joint, between the long ones
@@ -541,9 +661,9 @@ function parquet(p, C) {
   const pq = [[0.5, 'line', BRASS], [0.45, 'line', BLACK], [0.9, 'line', IVORY], [0.45, 'line', BLACK], [4.2, 'chevron', 14, ROSE, MAPLE], [0.45, 'line', BLACK],
     [3.0, 'check', 16, 2, EBONY, IVORY], [0.45, 'line', BLACK], [4.2, 'chevron', 14, MAPLE, ROSE], [0.45, 'line', BLACK], [0.9, 'line', IVORY], [0.45, 'line', BLACK], [0.5, 'line', BRASS]];   // 16.9 mm
   const pqLen = 0.0169;
-  p.front(); p.shaft(C.shaft, 13);
+  p.front(C, 13); p.shaft(C.shaft, 13);
   // item 169: a tiny two-tone ring of its rosewood and maple, like its inlay
-  p.rings(M.shaft, [[0.3, 'line', BLACK], [1.6, 'check', 12, 1, ROSE, MAPLE], [0.3, 'line', BLACK]]);
+  p.frontRing([[0.3, 'line', BLACK], [1.6, 'check', 12, 1, ROSE, MAPLE], [0.3, 'line', BLACK]]);
   p.rings(M.joint, [[2.6, 'line', BLACK], ...pq, [4.5, 'line', BLACK]]);
   p.pixels(M.forearm, M.wrap, wood(honey, figureBirdseye(47)));
   const fz = (M.forearm + M.wrap - pqLen) / 2;
@@ -571,8 +691,8 @@ function parquet(p, C) {
 function brassSnake(p, C) {
   const M = p.M, walnut = C.wood;
   const ring = [[0.4, 'line', BLACK], [3.2, 'line', BRASS], [0.4, 'line', BLACK]];   // 4 mm
-  p.front(); p.shaft(C.shaft, 17);
-  p.rings(M.shaft, [[0.3, 'line', BLACK], [1.5, 'line', BRASS], [0.3, 'line', BLACK]]);
+  p.front(C, 17); p.shaft(C.shaft, 17);
+  p.frontRing([[0.3, 'line', BLACK], [1.5, 'line', BRASS], [0.3, 'line', BLACK]]);
   p.rings(M.joint, [[1.5, 'line', BLACK], [3.2, 'line', BRASS], [0.4, 'line', BLACK], [1.0, 'line', BRASS], [0.4, 'line', BLACK], [11, 'line', BRASS], [0.4, 'line', BLACK], [1.0, 'line', BRASS], [0.4, 'line', BLACK], [3.2, 'line', BRASS], [1.5, 'line', BLACK]]);
   p.pixels(M.forearm, M.wrap, wood(walnut, figureStraight(61, 0.8)));
   round(6, (u, k) => {
@@ -600,8 +720,8 @@ function brassSnake(p, C) {
 function greenRoom(p, C) {
   const M = p.M, green = C.wood, GREEN = mat(C.accent);
   const deco = [[0.5, 'line', BRASS], [0.4, 'line', BLACK], [1.5, 'dash', 16, IVORY, BLACK], [0.4, 'line', BLACK], [2.4, 'line', IVORY], [0.4, 'line', BLACK], [1.5, 'dash', 16, BLACK, IVORY], [0.4, 'line', BLACK], [0.5, 'line', BRASS]];   // 8 mm
-  p.front(); p.shaft(C.shaft, 19);
-  p.rings(M.shaft, [[0.4, 'line', BLACK], [1.1, 'line', GREEN], [0.4, 'line', BRASS], [0.4, 'line', BLACK]]);
+  p.front(C, 19); p.shaft(C.shaft, 19);
+  p.frontRing([[0.4, 'line', BLACK], [1.1, 'line', GREEN], [0.4, 'line', BRASS], [0.4, 'line', BLACK]]);
   p.rings(M.joint, [[3, 'line', BLACK], ...deco, [7.8, 'line', BLACK], [0.5, 'line', BRASS], [4.7, 'line', BLACK]]);
   p.pixels(M.forearm, M.wrap, wood(green, figureCurly(73, 10)));
   const base = M.wrap - 0.008;

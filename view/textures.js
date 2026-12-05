@@ -713,13 +713,6 @@ export function ballTexture(id, W, look, wear) {
 const BIG_INK0 = [22, 22, 24];
 /** The colours of the new kinds (index 1 to 7, like BALL_RGB): the solids' colours with a deeper yellow. */
 export const BIG_RGB = BALL_RGB.slice(0, 8).map((c, i) => (i === 1 ? [220, 166, 0] : c));
-/**
- * The colour of ball `id` as drawn (sRGB), for any ball: the cue ball, solids, stripes, the 8 and the new kinds.
- * @param {number} id  @param {BallLook|null} [look]  this player's look (items 52 and 55)
- */
-export function ballColour(id, look) {
-  return ballPaint(id, look).col;
-}
 const RIM_ANG = 2.0 * Math.PI / 180;    // the dark rim's width on the ball (an angle)
 const RIM_SHADE = 0.34;                 // the rim is the ball's colour times this
 const SPOT_ANG = 18 * Math.PI / 180;    // a white spot's radius
